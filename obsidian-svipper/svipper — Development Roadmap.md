@@ -7,7 +7,7 @@
 
 svipper will be developed incrementally, with the initial priority being the creation of a platform capable of managing its own development.
 
-The first checkpoint is to use svipper to make and test a single change to itself. The broader v1 target is a self-hosted version that can develop competing candidates, compare their results and incorporate the selected implementation into itself.
+The first checkpoint is to use svipper to make, test and apply a live update to itself. The broader v1 target is a self-hosted version that can develop competing candidates, compare their results and incorporate the selected implementation into itself.
 
 Once the first checkpoint works, further development should increasingly happen through svipper itself.
 
@@ -19,7 +19,7 @@ The roadmap describes intended capabilities rather than a fixed implementation s
 
 ### Milestone 1 — Basic Self-Hosted Platform
 
-Create the initial application and connect it to OpenCode.
+Create the initial application with a Svelte frontend built by Vite, a Fastify backend on Node.js and a connection to OpenCode.
 
 Initial capabilities:
 
@@ -41,7 +41,8 @@ Initial capabilities:
 #### Minimal Self-Development Checkpoint
 
 - Save a draft Work Item with one persistent OpenCode chat and attach it to a dedicated Git worktree. Start and stop one active run at a time and preserve its chat and partial work.
-- Use svipper to implement a small change, such as showing the last run result on a Work Item. Inspect the changes and use the project's existing checks. Merge and activate the update with the existing Git and launch workflow, then reopen the same Work Item in the updated app.
+- Use svipper to implement and check an update to its own Work Item page and a core API handler. Apply the build while an OpenCode run is streaming in an open Work Item tab.
+- Verify that the updated page and API behavior are usable in the same tab without a refresh or manual restart. The current view and draft are preserved, and agent output continues.
 
 A basic queue for ready tasks is a first candidate to build through this loop. The same workflow can grow into dependency-aware scheduling, configurable agent capacity, structured planning, branching and Graph views. The [initial feature-complete goal](#4-initial-feature-complete-goal) describes the fuller intake and backlog workflow.
 
@@ -80,7 +81,7 @@ Initial capabilities:
     
 - Validate and build the integrated version.
     
-- Activate a new svipper version.
+- Activate compatible updates across the running UI and backend, including core changes and project-specific features. Support planned restarts for major changes.
     
 - Preserve application state through updates.
     

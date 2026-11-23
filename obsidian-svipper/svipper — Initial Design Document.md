@@ -246,6 +246,8 @@ svipper consists conceptually of several cooperating subsystems.
 
 ### 6.1 Web Interface
 
+The browser UI uses Svelte and builds with Vite.
+
 The self-development foundation uses top-level tabs for **Dashboard**, **New Work Item**, **Work Items** and **Graph**. The [initial feature-complete goal](#11-initial-feature-complete-goal) adds **Inbox** and **Ideas**.
 
 - **Dashboard** shows active agents and tasks and which work needs attention.
@@ -257,7 +259,7 @@ The interface also supports candidate comparison, previews, inspection and proje
 
 ### 6.2 Application Backend
 
-The main platform service.
+The main platform service uses Fastify on Node.js. It serves the built UI, the API and live event streams.
 
 Responsibilities include:
 
@@ -282,7 +284,7 @@ Integrates external AI agent runtimes with svipper.
 
 The platform owns project-level state and orchestration, while an agent runtime is responsible for its supported agent operations.
 
-The initial runtime is OpenCode.
+The initial runtime is OpenCode. It runs independently of the web app so active agent runs can continue through svipper updates.
 
 A narrow internal integration boundary should be maintained, without prematurely implementing a comprehensive multi-runtime abstraction.
 
@@ -317,13 +319,11 @@ The specific storage technology is not yet defined.
 
 ### 6.6 Platform Lifecycle Management
 
-Because svipper develops itself, it requires a reliable mechanism for replacing its running application.
+App-wide hot reload covers the running application's core UI, backend behavior and project-specific features. A compatible update takes effect automatically after the accepted build passes its checks. The open tab picks up the new UI without a refresh, keeps its current view and unsent drafts, and continues receiving output from active agent runs.
 
-A small external supervisor or launcher should be responsible for starting, restarting and recovering the platform.
+A small external supervisor manages startup, recovery and backend handoffs. svipper builds and checks new versions separately from the active deployment. When a backend handoff is needed, the supervisor switches to the replacement only after it is ready, keeping the working version active if startup fails.
 
-New platform versions can be built and tested independently before being activated.
-
-The running application should not rely on modifying its own deployed files in place.
+Major changes, such as an incompatible database migration or an update to the supervisor itself, can use a planned restart.
 
 ## 7. Project-Specific Capabilities
 
@@ -409,29 +409,33 @@ Initial choices:
 |Area|Initial direction|
 |---|---|
 |Product|Browser-first, self-hosted application|
+|Web UI|Svelte with Vite|
+|HTTP server|Fastify on Node.js|
 |Agent runtime|OpenCode|
 |Source management|Git with worktrees for parallel candidates|
 |Execution|Local, trusted machine or VM|
 |Parallel development|Independent candidates and sessions|
 |Persistence|Local persistent application state|
 |Self-development|svipper manages its own repository|
-|Updating|External process supervision with recoverable deployment|
+|Updating|App-wide hot reload with supervised backend handoff and recovery|
 |Other runtimes|Deferred|
 |Remote workers|Deferred|
 |External integrations|Deferred|
 
-The application language, framework, storage engine and detailed service architecture remain open decisions.
+The application language, storage engine and detailed service architecture remain open decisions.
 
 ## 10. Success Criteria
 
 ### 10.1 Minimal Self-Development Checkpoint
 
-The first checkpoint is to use svipper to make, review and test one change to its own source, then reopen that work in the updated app.
+The first checkpoint is to use svipper to make, review and test a change to itself, then use the update in the already-open app.
 
 - **Intake.** Save a Work Item as a prompt with one persistent OpenCode chat. Discussion, planning and implementation can happen in that chat, with a single implicit task. Saving the Work Item and starting a run are separate actions, so other requests can wait as drafts.
 - **Scheduling.** Allow one active agent run at a time. The user starts runs explicitly and can request cancellation while keeping the chat and partial changes. A run waiting for a reply frees the slot.
-- **Source and results.** Attach the Work Item to a dedicated Git worktree. Show agent output, make source changes easy to inspect and let the agent run the project's existing checks. Worktree creation, merging and activation can use the existing Git and launch workflow.
+- **Source and results.** Attach the Work Item to a dedicated Git worktree. Show agent output, make source changes easy to inspect and let the agent run the project's existing checks. Worktree creation and merging can use the existing Git workflow.
 - **Continuity.** Keep the running app and its persistent state outside the worktree. A browser reload can reconnect to an active run. After an app restart, the user can reopen the Work Item and see whether its run finished or was interrupted.
+
+**Live-update test.** Change svipper's own Work Item page and a core API handler. Apply the checked build while an OpenCode run streams in an open Work Item tab. Verify that the updated page and API behavior are usable in that same tab without a browser refresh or manual restart, the current view and draft are preserved, and agent output continues.
 
 Use this loop to build a basic queue that starts ready tasks when a slot opens, using the same start action. Prerequisite-aware dispatch and configurable agent capacity can follow as concurrent candidate work becomes useful. Structured planning, task graphs and branching from partial work can also be built through this loop. The Inbox, Ideas, suggestion cards and deferral are part of the [initial feature-complete goal](#11-initial-feature-complete-goal).
 
