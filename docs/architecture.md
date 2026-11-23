@@ -22,6 +22,6 @@ Fastify delivers ordered output batches over server-sent events. The browser ret
 - `pnpm test` checks automatic worktree creation, review of untracked files, rejection of a stale review, same-run output replay and startup failure recovery.
 - `pnpm smoke:agent <worktree> <provider/model>` verifies a streaming turn through the SDK with a working provider.
 
-On macOS ARM64, Svipper used a saved OpenAI API key to plan and implement a change in a managed worktree, verify it, apply the build and create a follow-up from the accepted revision. The ChatGPT OAuth handoff was started and cancelled. The release, OpenAI connection and model choice survived a restart. End-to-end ChatGPT sign-in remains to be verified. The earlier live browser check preserved a draft and all 140 expected output markers during backend replacement.
+On macOS ARM64, Svipper used a saved OpenAI API key to plan and implement a change in a managed worktree, verify it, apply the build and create a follow-up from the accepted revision. The release, OpenAI connection and model choice survived a restart. Sign in with ChatGPT also completed in the internal browser, and a GPT-6 Luna test turn succeeded with the subscription connection active. The earlier live browser check preserved a draft and all 140 expected output markers during backend replacement.
 
 The lockfile uses pinned transitive fixes for Zod, glob and minimatch advisories in the SDK dependency tree. Package installs run with lifecycle scripts disabled.
