@@ -366,8 +366,10 @@
 
   .home {
     justify-content: center;
-    width: 36px;
+    width: 44px;
+    min-height: 44px;
     padding-inline: 0;
+    border-color: #4c5c7c;
   }
 
   summary.nav-control {
@@ -423,22 +425,27 @@
     content: "";
   }
 
+  .nav-icon.house {
+    width: 22px;
+    height: 22px;
+  }
+
   .nav-icon.house::before {
-    top: 3px;
-    left: 3px;
-    width: 9px;
-    height: 9px;
-    border-top: 1px solid currentColor;
-    border-left: 1px solid currentColor;
+    top: 4px;
+    left: 4px;
+    width: 14px;
+    height: 14px;
+    border-top: 2px solid currentColor;
+    border-left: 2px solid currentColor;
     transform: rotate(45deg);
   }
 
   .nav-icon.house::after {
-    top: 6px;
-    left: 3px;
-    width: 9px;
-    height: 8px;
-    border: 1px solid currentColor;
+    top: 9px;
+    left: 4px;
+    width: 14px;
+    height: 12px;
+    border: 2px solid currentColor;
     border-top: 0;
     border-radius: 0 0 2px 2px;
   }
