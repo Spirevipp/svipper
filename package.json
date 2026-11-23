@@ -12,7 +12,7 @@
     "test": "node --test \"test/*.test.ts\"",
     "build": "pnpm check && node scripts/build.ts",
     "start": "node dist/server/src/server/supervisor.js",
-    "apply": "node scripts/apply.ts",
+    "apply": "node dist/server/scripts/apply.js",
     "smoke:agent": "node scripts/smoke-agent.ts"
   },
   "dependencies": {
