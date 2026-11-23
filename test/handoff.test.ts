@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { test } from "node:test";
+import type { Output, Run, RunSnapshot, WorkItem } from "../src/shared/protocol.ts";
+
+async function until<T>(probe: () => Promise<T | undefined>): Promise<T> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const result = await probe();
+    if (result !== undefined) return result;
+    await delay(100);
+  }
+  throw new Error("Timed out waiting for Svipper.");
+}
+
+async function* snapshots(origin: string, item: string, after: number) {
+  const response = await fetch(`${origin}/api/work-items/${item}/events?after=${after}`);
+  assert(response.ok, await (response.ok ? Promise.resolve("") : response.text()));
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) return;
+      buffer += part.value;
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const data = frame.split("\n").find((line) => line.startsWith("data: "));
+        if (data && frame.includes("event: update")) yield JSON.parse(data.slice(6)) as RunSnapshot;
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+test("live release handoff keeps the run and replays its output once", { timeout: 30000 }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "svipper-handoff-"));
+  const source = resolve("dist");
+  const first = join(temporary, "first");
+  const next = join(temporary, "next");
+  const bad = join(temporary, "bad");
+  const state = join(temporary, "state");
+  const worktree = join(temporary, "repository");
+  const entry = "server/src/server";
+  let child: ReturnType<typeof spawn> | undefined;
+  let logs = "";
+  try {
+    await cp(source, first, { recursive: true });
+    await writeFile(join(first, entry, "agent-host.js"), 'import "../../test/fixtures/agent-host.js";');
+    await cp(first, next, { recursive: true });
+    await cp(first, bad, { recursive: true });
+    const nextId = randomUUID();
+    for (const [directory, id] of [[next, nextId], [bad, randomUUID()]]) {
+      const manifest = JSON.parse(await readFile(join(directory, "manifest.json"), "utf8"));
+      await writeFile(join(directory, "manifest.json"), JSON.stringify({ ...manifest, id }));
+    }
+    const backendPath = join(next, entry, "web-backend.js");
+    const backend = await readFile(backendPath, "utf8");
+    assert(backend.includes("=> ({ release })"));
+    await writeFile(backendPath, backend.replace("=> ({ release })", '=> ({ release, check: "updated" })'));
+    await writeFile(join(bad, entry, "web-backend.js"), 'throw new Error("expected fixture startup failure");');
+    execFileSync("git", ["init", "-q", worktree]);
+
+    child = spawn(process.execPath, [join(source, entry, "supervisor.js"), first], {
+      env: { ...process.env, SVIPPER_STATE_DIR: state, SVIPPER_PORT: "0" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout!.on("data", (chunk) => { logs += chunk; });
+    child.stderr!.on("data", (chunk) => { logs += chunk; });
+    const { origin, token } = await until(async () => {
+      if (child!.exitCode !== null) throw new Error(logs);
+      try {
+        return JSON.parse(await readFile(join(state, "control.json"), "utf8")) as { origin: string; token: string };
+      } catch {
+        return undefined;
+      }
+    });
+    const post = (endpoint: string, data: unknown, authorization?: string) => fetch(origin + endpoint, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json", ...(authorization ? { authorization } : {}) },
+      body: JSON.stringify(data),
+    });
+    const created = await post("/api/work-items", { title: "Live continuity", worktree, prompt: "Stream fixture output" });
+    assert.equal(created.status, 201);
+    const item = await created.json() as WorkItem;
+    const started = await post(`/api/work-items/${item.id}/start`, { prompt: item.prompt });
+    assert.equal(started.status, 200);
+    const turn = (await started.json() as { run: Run }).run;
+    const received: Output[] = [];
+    const firstStream = snapshots(origin, item.id, 0);
+    for await (const update of firstStream) {
+      received.push(...update.outputs);
+      if (received.some((entry) => entry.kind === "text")) break;
+    }
+    const apply = await post("/_svipper/apply", { directory: next }, `Bearer ${token}`);
+    assert.equal(apply.status, 200, await apply.text());
+    const status = await fetch(`${origin}/api/health`).then((response) => response.json());
+    assert.deepEqual(status, { release: nextId, check: "updated" });
+    const last = received.at(-1)!.sequence;
+    for await (const update of snapshots(origin, item.id, last)) {
+      assert.equal(update.run?.id, turn.id);
+      received.push(...update.outputs);
+      if (update.run?.status === "completed" && received.filter((entry) => entry.kind === "text").length === 40) break;
+    }
+    assert.deepEqual(received.filter((entry) => entry.kind === "text").map((entry) => entry.text),
+      Array.from({ length: 40 }, (_, index) => `fixture-${index + 1}\n`));
+    assert.equal(new Set(received.map((entry) => entry.sequence)).size, received.length);
+    const failed = await post("/_svipper/apply", { directory: bad }, `Bearer ${token}`);
+    assert.equal(failed.status, 409);
+    assert.deepEqual(await fetch(`${origin}/_svipper/release`).then((response) => response.json()), { id: nextId });
+    assert.equal((await fetch(`${origin}/api/work-items`).then((response) => response.json()) as WorkItem[])[0].id, item.id);
+  } finally {
+    if (child && child.exitCode === null) {
+      const done = new Promise<void>((resolve) => child!.once("exit", () => resolve()));
+      child.kill("SIGTERM");
+      await done;
+    }
+    await rm(temporary, { recursive: true, force: true });
+  }
+});

@@ -1,12 +1,9 @@
 # svipper
 
-Personal agentic project harness
+Svipper is a self-hosted tool for developing software projects with AI agents.
+Each project can customize its own source-level fork. Svipper is its first managed project.
 
-
-This project is going to be a ai agentic tool for project development and management.
-The goal is to create a tool which you copy/fork into your project, and specialize it to that specific project.
-It will have all features you need for ai agentic driven workflows, and easy interface for extending the tool itself.
-
-Initial design and plans are documented in
-[svipper — Initial Design Document.md](./obsidian-svipper/svipper — Initial Design Document.md) and
-[svipper — Development Roadmap.md](./obsidian-svipper/svipper — Development Roadmap.md)
+- [Current implementation](docs/README.md)
+- [Feature plans](plans/README.md)
+- [Product design](<obsidian-svipper/svipper — Initial Design Document.md>)
+- [Development roadmap](<obsidian-svipper/svipper — Development Roadmap.md>)

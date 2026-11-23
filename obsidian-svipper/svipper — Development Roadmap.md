@@ -3,6 +3,8 @@
 **Status:** Initial roadmap / Draft  
 **Planning approach:** Capability-based milestones, without fixed dates
 
+See the [feature plans](../plans/README.md) for the work breakdown and [implementation documentation](../docs/README.md) for the current checkout.
+
 ## 1. Development Strategy
 
 svipper will be developed incrementally, with the initial priority being the creation of a platform capable of managing its own development.

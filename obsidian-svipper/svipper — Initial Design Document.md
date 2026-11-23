@@ -259,7 +259,7 @@ The interface also supports candidate comparison, previews, inspection and proje
 
 ### 6.2 Application Backend
 
-The main platform service uses Fastify on Node.js. It serves the built UI, the API and live event streams.
+The main platform service uses Fastify on Node.js for the API and live event streams. The supervisor serves the browser entry point and built UI assets at the same address.
 
 Responsibilities include:
 
@@ -313,7 +313,7 @@ svipper requires persistent storage for project metadata, Work Items, tasks, can
 
 Application state must be independent from the source worktrees under development.
 
-The specific storage technology is not yet defined.
+The initial implementation uses local SQLite databases for Svipper state and the embedded OpenCode session store.
 
 ### 6.6 Platform Lifecycle Management
 
@@ -425,7 +425,7 @@ Initial choices:
 |Remote workers|Deferred|
 |External integrations|Deferred|
 
-The storage engine and detailed service architecture remain open decisions.
+See the [implementation documentation](../docs/README.md) for the current service layout and operating instructions.
 
 ## 10. Success Criteria
 
