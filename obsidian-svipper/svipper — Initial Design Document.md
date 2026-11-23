@@ -280,15 +280,13 @@ Responsibilities include:
 
 ### 6.3 Agent Runtime Layer
 
-Integrates external AI agent runtimes with svipper.
+Hosts and integrates AI agent runtimes for svipper.
 
-The platform owns project-level state and orchestration, while an agent runtime is responsible for its supported agent operations.
+svipper owns project state and decides when to start a run. A separate, long-lived agent host embeds OpenCode through `@opencode/sdk` and owns sessions, transcripts and tool execution. Fastify uses a narrow local interface to start and interrupt turns, inspect their state and replay output. The agent host stays active while Fastify is replaced.
 
-The initial runtime is OpenCode. It runs independently of the web app so active agent runs can continue through svipper updates.
+The agent host preserves the output shown to the user across a backend handoff. It uses OpenCode's saved session data and retains any output that OpenCode cannot replay. A reconnect resumes from the last received position so the user sees complete output without duplicates.
 
-A narrow internal integration boundary should be maintained, without prematurely implementing a comprehensive multi-runtime abstraction.
-
-Future runtime support should account for different capabilities rather than enforcing an unnecessarily restrictive common feature set.
+The initial interface covers the operations needed for OpenCode. Future runtime support can expose additional capabilities as needed.
 
 ### 6.4 Workspace and Execution Management
 
@@ -319,11 +317,13 @@ The specific storage technology is not yet defined.
 
 ### 6.6 Platform Lifecycle Management
 
-App-wide hot reload covers the running application's core UI, backend behavior and project-specific features. A compatible update takes effect automatically after the accepted build passes its checks. The open tab picks up the new UI without a refresh, keeps its current view and unsent drafts, and continues receiving output from active agent runs.
+App-wide hot reload covers the running application's core UI, backend behavior and project-specific features. A compatible update takes effect automatically after the accepted build passes its checks. The open tab picks up the new UI without a refresh and keeps its current view and unsent drafts. Active agent runs continue, and a brief automatic reconnect can recover all output produced during the handoff.
 
 A small external supervisor manages startup, recovery and backend handoffs. svipper builds and checks new versions separately from the active deployment. When a backend handoff is needed, the supervisor switches to the replacement only after it is ready, keeping the working version active if startup fails.
 
-Major changes, such as an incompatible database migration or an update to the supervisor itself, can use a planned restart.
+Changes that require restarting a service use a scheduled restart. Examples include incompatible changes to the agent host interface, SDK or shared server dependency upgrades, incompatible database migrations and updates to the supervisor itself. An added dependency follows the needs of the code that loads it. A browser-only addition can ship with a live UI update.
+
+After the replacement build passes its checks, svipper shows **Restart pending** and the reason. It holds new turns and preserves queued work while active turns finish. The supervisor restarts the affected services, and dispatch resumes when they are ready. **Restart now** interrupts any remaining turns and proceeds. An optional deadline can trigger the same behavior. The default is to wait for active turns to finish.
 
 ## 7. Project-Specific Capabilities
 
@@ -411,13 +411,13 @@ Initial choices:
 |Product|Browser-first, self-hosted application|
 |Web UI|Svelte with Vite|
 |HTTP server|Fastify on Node.js|
-|Agent runtime|OpenCode|
+|Agent runtime|Embedded OpenCode SDK in a separate agent host|
 |Source management|Git with worktrees for parallel candidates|
 |Execution|Local, trusted machine or VM|
 |Parallel development|Independent candidates and sessions|
 |Persistence|Local persistent application state|
 |Self-development|svipper manages its own repository|
-|Updating|App-wide hot reload with supervised backend handoff and recovery|
+|Updating|App-wide hot reload with lossless reconnect and scheduled restarts|
 |Other runtimes|Deferred|
 |Remote workers|Deferred|
 |External integrations|Deferred|
@@ -435,7 +435,7 @@ The first checkpoint is to use svipper to make, review and test a change to itse
 - **Source and results.** Attach the Work Item to a dedicated Git worktree. Show agent output, make source changes easy to inspect and let the agent run the project's existing checks. Worktree creation and merging can use the existing Git workflow.
 - **Continuity.** Keep the running app and its persistent state outside the worktree. A browser reload can reconnect to an active run. After an app restart, the user can reopen the Work Item and see whether its run finished or was interrupted.
 
-**Live-update test.** Change svipper's own Work Item page and a core API handler. Apply the checked build while an OpenCode run streams in an open Work Item tab. Verify that the updated page and API behavior are usable in that same tab without a browser refresh or manual restart, the current view and draft are preserved, and agent output continues.
+**Live-update test.** Change svipper's own Work Item page and a core API handler. Apply the checked build while an OpenCode run streams in an open Work Item tab and make the stream reconnect during the handoff. The updated page and API behavior are usable in the same tab without a browser refresh or manual restart. The tab keeps its view and draft, the same run continues, and all output arrives without gaps or duplicates.
 
 Use this loop to build a basic queue that starts ready tasks when a slot opens, using the same start action. Prerequisite-aware dispatch and configurable agent capacity can follow as concurrent candidate work becomes useful. Structured planning, task graphs and branching from partial work can also be built through this loop. The Inbox, Ideas, suggestion cards and deferral are part of the [initial feature-complete goal](#11-initial-feature-complete-goal).
 

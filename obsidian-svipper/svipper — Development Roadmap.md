@@ -19,7 +19,7 @@ The roadmap describes intended capabilities rather than a fixed implementation s
 
 ### Milestone 1 — Basic Self-Hosted Platform
 
-Create the initial application with a Svelte frontend built by Vite, a Fastify backend on Node.js and a connection to OpenCode.
+Create the initial application with a Svelte frontend built by Vite, a Fastify backend on Node.js and a separate agent host that embeds `@opencode/sdk`.
 
 Initial capabilities:
 
@@ -27,7 +27,7 @@ Initial capabilities:
     
 - Application backend and persistent state.
     
-- OpenCode integration.
+- Embedded OpenCode sessions that stay active through web backend updates.
     
 - Chat sessions and streamed agent output.
     
@@ -41,8 +41,8 @@ Initial capabilities:
 #### Minimal Self-Development Checkpoint
 
 - Save a draft Work Item with one persistent OpenCode chat and attach it to a dedicated Git worktree. Start and stop one active run at a time and preserve its chat and partial work.
-- Use svipper to implement and check an update to its own Work Item page and a core API handler. Apply the build while an OpenCode run is streaming in an open Work Item tab.
-- Verify that the updated page and API behavior are usable in the same tab without a refresh or manual restart. The current view and draft are preserved, and agent output continues.
+- Use svipper to implement and check an update to its own Work Item page and a core API handler. Apply the build while an OpenCode run is streaming and make the browser stream reconnect during the handoff.
+- Verify that the updated page and API behavior are usable in the same tab without a refresh or manual restart. The tab keeps its view and draft, the same run continues, and all output arrives without gaps or duplicates.
 
 A basic queue for ready tasks is a first candidate to build through this loop. The same workflow can grow into dependency-aware scheduling, configurable agent capacity, structured planning, branching and Graph views. The [initial feature-complete goal](#4-initial-feature-complete-goal) describes the fuller intake and backlog workflow.
 
@@ -81,7 +81,8 @@ Initial capabilities:
     
 - Validate and build the integrated version.
     
-- Activate compatible updates across the running UI and backend, including core changes and project-specific features. Support planned restarts for major changes.
+- Activate compatible updates across the running UI and backend, including core changes and project-specific features.
+- Schedule restarts for changes such as SDK upgrades, incompatible agent host interface changes or incompatible migrations. Show the pending restart, let active turns finish, and hold new turns until the replacement is ready. Support **Restart now** and an optional deadline to interrupt remaining turns.
     
 - Preserve application state through updates.
     
@@ -89,6 +90,8 @@ Initial capabilities:
     
 
 **Completion target:** svipper can use its own development workflow to implement, compare, select and deploy an improvement to itself.
+
+Verify scheduled restart separately by requesting one during an active turn. The turn finishes before the affected services restart, and dispatch resumes after recovery.
 
 ### Milestone 5 — Dependencies and Task Queues
 
