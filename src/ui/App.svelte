@@ -14,10 +14,8 @@
   let { tab }: { tab: TabState } = $props();
   const initial = untrack(() => tab);
   const navigation = [
-    { view: "dashboard", label: "Dashboard" },
-    { view: "work", label: "Work Items" },
     { view: "new", label: "New Work Item" },
-    { view: "providers", label: "Providers" },
+    { view: "work", label: "Work Items" },
   ] as const;
   let items = $state<readonly WorkItem[]>([]);
   let selected = $state(initial.selected);
@@ -30,6 +28,9 @@
   let disconnected = $state(false);
   let busy = $state(false);
   let showReview = $state(initial.showReview);
+  let settingsOpen = $state(false);
+  let settingsMenu: HTMLDetailsElement;
+  let settingsTrigger: HTMLElement;
 
   const item = $derived(items.find((entry) => entry.id === selected));
   const outputGroups = $derived.by(() => {
@@ -46,7 +47,20 @@
   });
 
   function setView(next: TabState["view"]) {
+    settingsOpen = false;
     view = tab.view = next;
+  }
+
+  function dismissSettings(event: FocusEvent | PointerEvent) {
+    const target = event instanceof FocusEvent ? event.relatedTarget : event.target;
+    if (settingsOpen && !(target instanceof Node && settingsMenu.contains(target))) settingsOpen = false;
+  }
+
+  function handleSettingsKey(event: KeyboardEvent) {
+    if (!settingsOpen || event.key !== "Escape") return;
+    event.preventDefault();
+    settingsOpen = false;
+    settingsTrigger.focus();
   }
 
   function select(id: string) {
@@ -153,22 +167,40 @@
 
 </script>
 
+<svelte:window onpointerdown={dismissSettings} onkeydown={handleSettingsKey} />
+
 <div class="shell">
   <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <strong>Svipper</strong>
+    <nav class="topbar-inner" aria-label="Main navigation">
+      <div class="brand-home">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <strong>Svipper</strong>
+        </div>
+        <button class="nav-control home" class:current={view === "dashboard"} aria-current={view === "dashboard" ? "page" : undefined} aria-label="Home" title="Home" onclick={() => setView("dashboard")}>
+          <span class="nav-icon house" aria-hidden="true"></span>
+        </button>
       </div>
-      <nav aria-label="Main navigation">
+      <div class="nav-actions">
         {#each navigation as entry (entry.view)}
-          <button class:current={view === entry.view} aria-current={view === entry.view ? "page" : undefined} onclick={() => setView(entry.view)}>
+          <button class="nav-control" class:current={view === entry.view} aria-current={view === entry.view ? "page" : undefined} onclick={() => setView(entry.view)}>
             <span class="nav-icon {entry.view}" aria-hidden="true"></span>
             {entry.label}
           </button>
         {/each}
-      </nav>
-    </div>
+        <details bind:this={settingsMenu} bind:open={settingsOpen} onfocusout={dismissSettings}>
+          <summary class="nav-control" class:current={view === "providers"} bind:this={settingsTrigger}>
+            Settings <span class="chevron" aria-hidden="true"></span>
+          </summary>
+          <div class="settings-options">
+            <button class="nav-control" class:current={view === "providers"} aria-current={view === "providers" ? "page" : undefined} onclick={() => { setView("providers"); settingsTrigger.focus(); }}>
+              <span class="nav-icon providers" aria-hidden="true"></span>
+              Providers
+            </button>
+          </div>
+        </details>
+      </div>
+    </nav>
   </header>
 
   <div class="layout">
@@ -211,12 +243,15 @@
         <section class="conversation" aria-label="Agent output">
           {#each outputGroups as entry (entry.sequence)}
             <div class="entry" class:user={entry.kind === "prompt"} class:tool={entry.kind === "tool"}>
-              {#if entry.kind === "prompt"}<strong>You</strong>{/if}
-              {#if entry.kind === "tool"}<strong>Tool output</strong>{/if}
+              {#if entry.kind === "tool"}
+                <strong>Tool output</strong>
+              {:else if entry.kind === "prompt" || entry.kind === "text"}
+                <span class="message-author">{entry.kind === "prompt" ? "You" : "Agent"}</span>
+              {/if}
               <pre>{entry.text}</pre>
             </div>
           {:else}
-            <div class="entry user"><strong>Initial prompt</strong><pre>{item.prompt}</pre></div>
+            <div class="entry user"><span class="message-author">Your initial prompt</span><pre>{item.prompt}</pre></div>
           {/each}
         </section>
         <div class="composer">
@@ -258,6 +293,12 @@
     padding: 9px var(--gutter);
   }
 
+  .brand-home {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
   .brand {
     display: inline-flex;
     align-items: center;
@@ -286,14 +327,15 @@
     content: "";
   }
 
-  nav {
+  .nav-actions {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
 
-  nav button {
+  .nav-control {
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -308,17 +350,65 @@
     white-space: nowrap;
   }
 
-  nav button:enabled:hover {
+  button.nav-control:enabled:hover, summary.nav-control:hover {
     border-color: var(--outline);
+    background: var(--raised);
     color: var(--blue);
     box-shadow: none;
   }
 
-  nav button.current, nav button.current:hover {
+  .nav-control.current, .nav-control.current:hover {
     border-color: var(--outline);
     background: var(--blue-surface);
     color: var(--focus);
     box-shadow: 0 0 13px rgb(91 139 248 / 15%);
+  }
+
+  .home {
+    justify-content: center;
+    width: 36px;
+    padding-inline: 0;
+  }
+
+  summary.nav-control {
+    border: 1px solid transparent;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary.nav-control::-webkit-details-marker {
+    display: none;
+  }
+
+  .chevron {
+    width: 6px;
+    height: 6px;
+    margin: -3px 2px 0;
+    border-right: 1px solid currentColor;
+    border-bottom: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  details[open] .chevron {
+    transform: translateY(3px) rotate(225deg);
+  }
+
+  .settings-options {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: calc(100% + 6px);
+    inset-inline-end: 0;
+    min-width: 136px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 25%);
+  }
+
+  .settings-options .nav-control {
+    width: 100%;
+    border-radius: calc(var(--radius) - 2px);
   }
 
   .nav-icon {
@@ -333,14 +423,24 @@
     content: "";
   }
 
-  .nav-icon.dashboard::before {
-    top: 2px;
-    left: 2px;
-    width: 4px;
-    height: 4px;
-    border-radius: 1px;
-    background: currentColor;
-    box-shadow: 7px 0, 0 7px, 7px 7px;
+  .nav-icon.house::before {
+    top: 3px;
+    left: 3px;
+    width: 9px;
+    height: 9px;
+    border-top: 1px solid currentColor;
+    border-left: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .nav-icon.house::after {
+    top: 6px;
+    left: 3px;
+    width: 9px;
+    height: 8px;
+    border: 1px solid currentColor;
+    border-top: 0;
+    border-radius: 0 0 2px 2px;
   }
 
   .nav-icon.work::before {
@@ -547,16 +647,20 @@
     color: var(--lavender);
   }
 
-  .entry strong {
+  .entry.tool strong {
     display: block;
     margin-bottom: 4px;
-    color: var(--blue);
     font-size: 12px;
     font-weight: 620;
   }
 
-  .entry.tool strong {
-    color: inherit;
+  .message-author {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .composer {

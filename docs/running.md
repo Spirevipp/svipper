@@ -10,7 +10,7 @@ pnpm build
 pnpm start
 ```
 
-Open **Providers**, choose a provider and connect with an API key or an available browser sign-in. Continue OAuth at the provider, then return to Svipper for status. When OpenCode asks for a code or offers a pasted redirect URL, submit it in Svipper. Select an available chat model and click **Use this model**. OpenCode owns the credentials. Svipper saves the model for new turns.
+Open **Settings → Providers**, choose a provider and connect with an API key or an available browser sign-in. Continue OAuth at the provider, then return to Svipper for status. When OpenCode asks for a code or offers a pasted redirect URL, submit it in Svipper. Select an available chat model and click **Use this model**. OpenCode owns the credentials. Svipper saves the model for new turns.
 
 The screen supports OpenCode API-key and OAuth methods that can start without additional provider-specific forms. Environment credentials and `SVIPPER_MODEL=provider/model` also work. A saved model selection takes precedence over the launch setting.
 
@@ -19,6 +19,8 @@ The screen supports OpenCode API-key and OAuth methods that can start without ad
 ## Web interface
 
 The web interface defaults to a charcoal dark theme with blue accents, muted text and visible keyboard focus. The theme covers navigation, chat, forms, provider setup and change review.
+
+The **Home** icon next to the Svipper name opens the Dashboard. **New Work Item** appears before **Work Items** in the top bar. Your chat messages appear on the right and agent replies on the left.
 
 ## Develop Svipper in the browser
 

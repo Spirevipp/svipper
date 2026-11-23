@@ -248,12 +248,13 @@ Effect v4 provides a common model for application logic across the Fastify backe
 
 The browser UI uses Svelte and builds with Vite. Svelte manages rendering and view state. Effect handles API requests, validates shared messages and manages stream reconnections in the browser.
 
-The self-development foundation uses top-level tabs for **Dashboard**, **New Work Item**, **Work Items** and **Graph**. The [initial feature-complete goal](#11-initial-feature-complete-goal) adds **Inbox** and **Ideas**.
+The self-development foundation uses top-level navigation for **Home**, **New Work Item**, **Work Items**, **Graph** and **Settings**. The [initial feature-complete goal](#11-initial-feature-complete-goal) adds **Inbox** and **Ideas**.
 
-- **Dashboard** shows active agents and tasks and which work needs attention.
+- **Home**, shown as an icon beside the Svipper name, opens the Dashboard for active agents, tasks and work that needs attention.
 - **New Work Item** is the direct entry point for a work request. Discussion, planning and task splitting are selected by default and can be toggled individually above the prompt.
 - **Work Items** provides a searchable list of requests.
 - **Graph** opens a top-down overview of all Work Items that are still open. Each appears with its full graph, including completed tasks and candidates passed over. Clicking a node opens that Work Item's graph in a dedicated detail view with the clicked node selected. An information block shows that node's status, chat, outputs and available actions. Selecting another node updates the block in place.
+- **Settings** groups app configuration, including the **Providers** screen for connections and model selection.
 
 The interface also supports candidate comparison, previews, inspection and project-specific extensions.
 
