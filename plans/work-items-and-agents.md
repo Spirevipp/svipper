@@ -14,6 +14,12 @@ The first usable browser workflow connects a provider and model, creates a manag
 
 Add guided planning and task splitting inside Work Items. Create candidates from a shared revision or a checkpoint of partial work, with separate worktrees and a chat handoff. Show all open Work Items in Graph and open the selected node with its details. Compare previews and recorded results before selecting and integrating a candidate.
 
+### Browser and computer-use testing
+
+Give Svipper built-in tools to interact with and test the web interfaces it develops, including Svipper itself. Direct testing to the preview for the intended Work Item or Candidate and link the results to that work.
+
+Evaluate embedded Playwright tooling for browser automation and open computer-use systems for visual interaction. The integration choice is open.
+
 ## Provider connections
 
 Add a provider setup screen in v1. Initialize the project context and discover providers and their available methods through the embedded OpenCode SDK. Support entry of API keys and hand off supported subscription sign-ins to the provider. Show the authorization instructions, progress, cancellation and errors in Svipper. Let the user select an available model after connecting.
