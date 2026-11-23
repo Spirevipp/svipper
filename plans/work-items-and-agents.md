@@ -12,6 +12,6 @@ Add guided planning and task splitting inside Work Items. Create candidates from
 
 ## Provider connections
 
-Add a provider setup screen in v1. Discover providers and their available methods through the embedded OpenCode SDK. Support entry of API keys and hand off supported subscription sign-ins to the provider. Show the authorization instructions, progress, cancellation and errors in Svipper. Let the user select an available model after connecting.
+Add a provider setup screen in v1. Initialize the project context and discover providers and their available methods through the embedded OpenCode SDK. Support entry of API keys and hand off supported subscription sign-ins to the provider. Show the authorization instructions, progress, cancellation and errors in Svipper. Let the user select an available model after connecting.
 
 The agent host calls the SDK to connect, check or complete the attempt. OpenCode handles the provider protocol and stores credentials. Svipper keeps connection status and model selection separate from credentials. Verify an API-key flow and the advertised ChatGPT subscription flow with the pinned SDK, including returning to the same browser tab.

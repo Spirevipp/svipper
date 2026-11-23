@@ -20,7 +20,7 @@ Create a Git worktree for the repository you want an agent to work on. In **New 
 
 ## Apply a live update
 
-In the development worktree, build the checked change with `pnpm build`. From the launch checkout, run:
+In the development worktree, install the checked lockfile with lifecycle scripts disabled and build the change with `pnpm build`. Keep each checkout’s own `node_modules` directory. From the launch checkout, run:
 
 ```sh
 pnpm apply /absolute/path/to/worktree/dist
