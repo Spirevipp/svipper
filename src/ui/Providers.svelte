@@ -4,6 +4,7 @@
     Attempt, AttemptState, Connection, ModelPreference, Models, ProviderCatalog, type ModelChoice,
   } from "../shared/providers.ts";
   import { requestJson, runRequest } from "../shared/protocol.ts";
+  import SearchSelect from "./SearchSelect.svelte";
   import type { TabState } from "./entry.ts";
   import { describeError, jsonBody } from "./forms.ts";
 
@@ -22,6 +23,14 @@
   let notice = $state("");
   let failure = $state("");
   const provider = $derived(catalog.find((entry) => entry.id === selected));
+  const providerOptions = $derived([
+    { value: "", label: "Select a provider" },
+    ...catalog.map((entry) => ({ value: entry.id, label: entry.name, keywords: entry.id, connected: entry.connected })),
+  ]);
+  const modelOptions = $derived([
+    { value: "", label: "Select a model" },
+    ...models.map((model, index) => ({ value: String(index), label: `${model.name} · ${model.model}` })),
+  ]);
 
   async function loadModels(id: string) {
     const result = await runRequest(requestJson(Models, "/api/providers/models?provider=" + encodeURIComponent(id)));
@@ -137,14 +146,10 @@
   <p role="status">Loading providers…</p>
 {:else}
   <div class="provider-picker panel">
-    <label>Provider
-      <select value={selected} onchange={(event) => selectProvider(event.currentTarget.value)} disabled={!!attempt || busy}>
-        <option value="">Select a provider</option>
-        {#each catalog as entry (entry.id)}
-          <option value={entry.id}>{entry.name}{entry.connected ? " · Connected" : ""}</option>
-        {/each}
-      </select>
-    </label>
+    <div class="provider-field">
+      <SearchSelect label="Provider" value={selected} placeholder="Select a provider" options={providerOptions}
+        disabled={!!attempt || busy} onselect={selectProvider} />
+    </div>
     <button onclick={() => handle(refresh)} disabled={busy || !!attempt}>Refresh providers</button>
   </div>
   {#if provider?.methods.length && !attempt}
@@ -179,14 +184,10 @@
   {/if}
   {#if provider?.connected}
     <section class="panel" aria-label="Model selection">
-      <label>Model
-        <select bind:value={selection} disabled={busy}>
-          <option value="">Select a model</option>
-          {#each models as model, index}
-            <option value={String(index)}>{model.name} · {model.model}</option>
-          {/each}
-        </select>
-      </label>
+      <div class="model-field">
+        <SearchSelect label="Model" value={selection} placeholder="Select a model" options={modelOptions}
+          disabled={busy} onselect={(value) => { selection = value; }} />
+      </div>
       <button class="primary" onclick={saveModel} disabled={!selection || busy}>Use this model</button>
     </section>
   {/if}
@@ -200,9 +201,14 @@
     gap: 10px;
   }
 
-  .provider-picker label {
+  .provider-field {
     flex: 1 1 min(100%, 17rem);
-    margin-bottom: 0;
+    min-width: 0;
+  }
+
+  .model-field {
+    max-width: 520px;
+    margin-bottom: 14px;
   }
 
   .provider-actions {

@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { requestJson, runRequest, WorkItem } from "../shared/protocol.ts";
   import { Repository, WorkspaceDefaults } from "../shared/workspace.ts";
+  import SearchSelect from "./SearchSelect.svelte";
   import type { TabState } from "./entry.ts";
   import { describeError, jsonBody } from "./forms.ts";
 
@@ -15,6 +16,9 @@
   let loaded = $state("");
   let busy = $state(false);
   let message = $state("");
+  const branchOptions = $derived(branches.map((name) => ({
+    value: name, label: name === "refs/svipper/accepted" ? "Accepted Svipper revision" : name, keywords: name,
+  })));
 
   async function loadBranches() {
     if (!repository.trim()) return;
@@ -52,7 +56,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (loaded !== repository) return;
+    if (loaded !== repository || !branches.includes(branch)) return;
     busy = true;
     message = "";
     try {
@@ -78,9 +82,10 @@
   {#if loaded !== repository || !branches.length}
     <button type="button" onclick={loadBranches} disabled={busy || !repository.trim()}>Load branches</button>
   {:else}
-    <label>Base branch<select required bind:value={branch} onchange={(event) => { tab.newItem.branch = event.currentTarget.value; }}>
-      {#each branches as name (name)}<option value={name}>{name === "refs/svipper/accepted" ? "Accepted Svipper revision" : name}</option>{/each}
-    </select></label>
+    <div class="branch-field">
+      <SearchSelect label="Base branch" value={branch} placeholder="Select a base branch" options={branchOptions}
+        disabled={busy} onselect={(value) => { branch = tab.newItem.branch = value; }} />
+    </div>
   {/if}
   <label>Prompt<textarea rows="5" required bind:value={prompt} oninput={(event) => { tab.newItem.prompt = event.currentTarget.value; }}></textarea></label>
   <button class="primary" type="submit" disabled={busy || loaded !== repository || !branch}>Create Work Item</button>
@@ -92,6 +97,10 @@
   }
 
   button[type="button"] {
+    margin-bottom: 14px;
+  }
+
+  .branch-field {
     margin-bottom: 14px;
   }
 </style>

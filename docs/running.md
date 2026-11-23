@@ -22,6 +22,8 @@ The web interface defaults to a charcoal dark theme with blue accents, muted tex
 
 The **Home** icon next to the Svipper name opens the Dashboard. **New Work Item** appears before **Work Items** in the top bar. Your chat messages appear on the right and agent replies on the left.
 
+Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
+
 ## Develop Svipper in the browser
 
 1. Open **New Work Item**. Use the prefilled Svipper repository or load the local branches of another Git repository. Pick a branch and enter a title and prompt. Svipper creates a dedicated worktree.
