@@ -1,0 +1,11 @@
+workspace.json
+workspace-mobile.json
+# ignore all plugin directories
+plugins/*/*
+# do not ignore plugin config
+#!plugins/*/data.json # this blanket allows all plugin data config, but some plugins may store secrets in the data.
+# un-ignore specific plugins instead
+!plugins/advanced-exclude/data.json
+!plugins/custom-note-width/data.json
+# ignore themes folder
+themes/*/*
