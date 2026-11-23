@@ -115,7 +115,16 @@ A secondary demonstration should verify that a dependent task remains queued unt
 
 Together, these demonstrate the essential v1 capabilities.
 
-## 4. Longer-Term Development Directions
+## 4. Initial Feature-Complete Goal
+
+Build on the self-development foundation with a workflow for capturing, shaping, prioritizing and executing work. Delivery order remains open.
+
+- **Intake.** Capture Thoughts in the Inbox, check them off as to-dos or convert them to Ideas. Agent triage moves an Idea toward clarification, suggestions or a draft plan. A shaped Idea can become a Work Item, with execution starting when the user authorizes it.
+- **Scheduling.** Start, queue and stop tasks. Dispatch ready work within the configured maximum number of running agents, taking prerequisites and available capacity into account. Free slots while chats wait for user input.
+- **Suggestion cards.** Select proposals with optional notes or request revisions to one card or the whole set. Carry the resulting decisions into planning and execution.
+- **Deferral.** Move unfinished Ideas, discussions, plans or Work Items to the backlog while preserving context and dependencies. Use the Ideas tab to find and prioritize blocking, stale and deferred Ideas and those awaiting input.
+
+## 5. Longer-Term Development Directions
 
 The following are intended capability areas rather than committed release assignments.
 
@@ -157,7 +166,7 @@ Each instance must remain independently customizable.
 
 Expand candidate comparison to include automated testing, benchmarks, agent-generated evaluations, visual comparison and synthesis of multiple implementations.
 
-## 5. Scope Boundaries for V1
+## 6. Scope Boundaries for V1
 
 The initial version should avoid unnecessary infrastructure and abstractions.
 
@@ -184,7 +193,7 @@ The architecture should leave room for these capabilities without implementing t
 
 The priority is a complete, usable core workflow rather than broad but incomplete functionality.
 
-## 6. Guiding Development Principle
+## 7. Guiding Development Principle
 
 **Build the minimum platform necessary to use svipper to develop svipper.**
 

@@ -246,10 +246,10 @@ svipper consists conceptually of several cooperating subsystems.
 
 ### 6.1 Web Interface
 
-The web interface uses top-level tabs for **Dashboard**, **New Work Item**, **Work Items** and **Graph**.
+The self-development foundation uses top-level tabs for **Dashboard**, **New Work Item**, **Work Items** and **Graph**. The [initial feature-complete goal](#11-initial-feature-complete-goal) adds **Inbox** and **Ideas**.
 
 - **Dashboard** shows active agents and tasks and which work needs attention.
-- **New Work Item** is the main entry point for a request. Discussion, planning and task splitting are selected by default and can be toggled individually above the prompt.
+- **New Work Item** is the direct entry point for a work request. Discussion, planning and task splitting are selected by default and can be toggled individually above the prompt.
 - **Work Items** provides a searchable list of requests.
 - **Graph** opens a top-down overview of all Work Items that are still open. Each appears with its full graph, including completed tasks and candidates passed over. Clicking a node opens that Work Item's graph in a dedicated detail view with the clicked node selected. An information block shows that node's status, chat, outputs and available actions. Selecting another node updates the block in place.
 
@@ -440,6 +440,32 @@ The initial architectural direction is validated when svipper can:
     
 
 This establishes the foundation for svipper to participate directly in its own continued development.
+
+## 11. Initial Feature-Complete Goal
+
+### 11.1 Inbox, Ideas and Work Items
+
+The **Inbox** is a quick-capture and to-do list for **Thoughts**. The user can check off a Thought or use **Convert to Idea** to start shaping it, preserving the original text. Users can also create Ideas directly.
+
+An **Idea** holds a request while its requirements, decisions and completion goals are being shaped. An agent assesses how developed and complex it is, then starts the next useful step. It can ask a focused question, offer suggestions or draft a plan with Tasks and Candidates where useful.
+
+A developed Idea can become a **Work Item** with its discussion and decisions available. The user authorizes execution explicitly. A Work Item can start with a discovery task when its solution or outcome still needs exploration.
+
+### 11.2 Scheduling and Agent Capacity
+
+The user can **Start**, **Queue** or **Stop** a task. Start gives a ready task priority for the next available slot. Queue lets a task wait for prerequisites or capacity. The scheduler dispatches ready work in queue order and skips blocked tasks so unrelated work can proceed. Stop removes a queued task from dispatch or requests cancellation of an active run, preserving its chat, workspace and partial work for an explicit restart.
+
+**Max running agents** limits active runs across Idea triage, planning and implementation. A chat awaiting user input frees its slot. Task readiness and the reason a task is waiting are visible to the user.
+
+### 11.3 Suggestion Cards
+
+In discussion or planning, the agent can present proposals as suggestion cards. The user can select a suggestion with or without a note, or ask the agent to try again on one card or the whole set with optional feedback. A selected suggestion and its notes become a recorded decision that later planning and tasks can use.
+
+### 11.4 Deferral and the Ideas View
+
+The user can **Defer** an Idea, a discussion or plan, or a Work Item. Deferred work stays in the backlog with its progress preserved until the user resumes it. Unresolved work can still block dependents. Where possible, a dependency identifies the specific decision or outcome it needs, so resolving it makes dependent tasks eligible once their other prerequisites are satisfied.
+
+The **Ideas** tab prioritizes Ideas that block other work and supports manual pinning. Filters surface blocking, stale and deferred Ideas and those awaiting user input. Opening a blocking Idea shows the unresolved decision and the work waiting on it.
 
 ---
 
