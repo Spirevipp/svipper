@@ -242,11 +242,11 @@ Dependencies, readiness, completion and execution state should remain explicit a
 
 ## 6. High-Level Architecture
 
-svipper consists conceptually of several cooperating subsystems.
+Effect v4 provides a common model for application logic across the Fastify backend, supervisor, agent host and browser API code. It handles asynchronous operations, resource lifetimes and expected failures.
 
 ### 6.1 Web Interface
 
-The browser UI uses Svelte and builds with Vite.
+The browser UI uses Svelte and builds with Vite. Svelte manages rendering and view state. Effect handles API requests, validates shared messages and manages stream reconnections in the browser.
 
 The self-development foundation uses top-level tabs for **Dashboard**, **New Work Item**, **Work Items** and **Graph**. The [initial feature-complete goal](#11-initial-feature-complete-goal) adds **Inbox** and **Ideas**.
 
@@ -282,7 +282,7 @@ Responsibilities include:
 
 Hosts and integrates AI agent runtimes for svipper.
 
-svipper owns project state and decides when to start a run. A separate, long-lived agent host embeds OpenCode through `@opencode/sdk` and owns sessions, transcripts and tool execution. Fastify uses a narrow local interface to start and interrupt turns, inspect their state and replay output. The agent host stays active while Fastify is replaced.
+svipper owns project state and decides when to start a run. A separate, long-lived agent host embeds OpenCode through `@opencode/sdk/effect` and owns sessions, transcripts and tool execution. Fastify uses a narrow local interface to start and interrupt turns, inspect their state and replay output. The agent host stays active while Fastify is replaced.
 
 The agent host preserves the output shown to the user across a backend handoff. It uses OpenCode's saved session data and retains any output that OpenCode cannot replay. A reconnect resumes from the last received position so the user sees complete output without duplicates.
 
@@ -409,9 +409,12 @@ Initial choices:
 |Area|Initial direction|
 |---|---|
 |Product|Browser-first, self-hosted application|
+|Package manager|pnpm|
+|Language|TypeScript|
 |Web UI|Svelte with Vite|
 |HTTP server|Fastify on Node.js|
-|Agent runtime|Embedded OpenCode SDK in a separate agent host|
+|Application logic|Effect v4|
+|Agent runtime|OpenCode via the Effect SDK in a separate agent host|
 |Source management|Git with worktrees for parallel candidates|
 |Execution|Local, trusted machine or VM|
 |Parallel development|Independent candidates and sessions|
@@ -422,7 +425,7 @@ Initial choices:
 |Remote workers|Deferred|
 |External integrations|Deferred|
 
-The application language, storage engine and detailed service architecture remain open decisions.
+The storage engine and detailed service architecture remain open decisions.
 
 ## 10. Success Criteria
 

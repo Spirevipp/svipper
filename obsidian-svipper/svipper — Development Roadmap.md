@@ -19,7 +19,9 @@ The roadmap describes intended capabilities rather than a fixed implementation s
 
 ### Milestone 1 — Basic Self-Hosted Platform
 
-Create the initial application with a Svelte frontend built by Vite, a Fastify backend on Node.js and a separate agent host that embeds `@opencode/sdk`.
+Build the initial application in TypeScript and manage packages with pnpm. Build the browser UI with Svelte and Vite, and serve it with Fastify on Node.js.
+
+Use Effect v4 for application logic across the backend, supervisor, agent host and browser API code. The separate agent host embeds OpenCode through `@opencode/sdk/effect`.
 
 Initial capabilities:
 
