@@ -7,9 +7,9 @@
 
 svipper will be developed incrementally, with the initial priority being the creation of a platform capable of managing its own development.
 
-The first major target is a functional, self-hosted version that can develop competing candidates for an improvement, compare their results and incorporate the selected implementation into itself.
+The first checkpoint is to use svipper to make and test a single change to itself. The broader v1 target is a self-hosted version that can develop competing candidates, compare their results and incorporate the selected implementation into itself.
 
-Once this workflow is operational, further development should increasingly happen through svipper itself.
+Once the first checkpoint works, further development should increasingly happen through svipper itself.
 
 The roadmap describes intended capabilities rather than a fixed implementation sequence for all future features. Priorities may evolve as svipper becomes capable of contributing to its own development.
 
@@ -37,6 +37,13 @@ Initial capabilities:
     
 
 **Completion target:** A user can open svipper, interact with an OpenCode agent and perform development work on the svipper project through its interface.
+
+#### Minimal Self-Development Checkpoint
+
+- Save a draft Work Item with one persistent OpenCode chat and attach it to a dedicated Git worktree. Start and stop one active run at a time and preserve its chat and partial work.
+- Use svipper to implement a small change, such as showing the last run result on a Work Item. Inspect the changes and use the project's existing checks. Merge and activate the update with the existing Git and launch workflow, then reopen the same Work Item in the updated app.
+
+A basic queue for ready tasks is a first candidate to build through this loop. The same workflow can grow into dependency-aware scheduling, configurable agent capacity, structured planning, branching and Graph views. The [initial feature-complete goal](#4-initial-feature-complete-goal) describes the fuller intake and backlog workflow.
 
 ### Milestone 2 — Work Items, Task Splitting and Parallel Candidates
 

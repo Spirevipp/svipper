@@ -424,7 +424,20 @@ The application language, framework, storage engine and detailed service archite
 
 ## 10. Success Criteria
 
-The initial architectural direction is validated when svipper can:
+### 10.1 Minimal Self-Development Checkpoint
+
+The first checkpoint is to use svipper to make, review and test one change to its own source, then reopen that work in the updated app.
+
+- **Intake.** Save a Work Item as a prompt with one persistent OpenCode chat. Discussion, planning and implementation can happen in that chat, with a single implicit task. Saving the Work Item and starting a run are separate actions, so other requests can wait as drafts.
+- **Scheduling.** Allow one active agent run at a time. The user starts runs explicitly and can request cancellation while keeping the chat and partial changes. A run waiting for a reply frees the slot.
+- **Source and results.** Attach the Work Item to a dedicated Git worktree. Show agent output, make source changes easy to inspect and let the agent run the project's existing checks. Worktree creation, merging and activation can use the existing Git and launch workflow.
+- **Continuity.** Keep the running app and its persistent state outside the worktree. A browser reload can reconnect to an active run. After an app restart, the user can reopen the Work Item and see whether its run finished or was interrupted.
+
+Use this loop to build a basic queue that starts ready tasks when a slot opens, using the same start action. Prerequisite-aware dispatch and configurable agent capacity can follow as concurrent candidate work becomes useful. Structured planning, task graphs and branching from partial work can also be built through this loop. The Inbox, Ideas, suggestion cards and deferral are part of the [initial feature-complete goal](#11-initial-feature-complete-goal).
+
+### 10.2 Version 1 Foundation
+
+The broader foundation is validated when svipper can do the following.
 
 1. Open and manage its own source repository.
     
