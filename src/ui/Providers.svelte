@@ -136,28 +136,34 @@
 {#if loading}
   <p role="status">Loading providers…</p>
 {:else}
-  <label>Provider
-    <select value={selected} onchange={(event) => selectProvider(event.currentTarget.value)} disabled={!!attempt || busy}>
-      <option value="">Select a provider</option>
-      {#each catalog as entry (entry.id)}
-        <option value={entry.id}>{entry.name}{entry.connected ? " · Connected" : ""}</option>
-      {/each}
-    </select>
-  </label>
-  <button onclick={() => handle(refresh)} disabled={busy || !!attempt}>Refresh providers</button>
-  {#if provider && !attempt}
-    {#if provider.methods.some((method) => method.kind === "key")}
-      <form onsubmit={connectKey}>
-        <label>API key<input type="password" bind:value={key} autocomplete="off" required /></label>
-        <button type="submit" disabled={busy}>Connect API key</button>
-      </form>
-    {/if}
-    {#each provider.methods.filter((method) => method.kind === "oauth") as method (method.id)}
-      <button onclick={() => connectOauth(method.id)} disabled={busy}>{method.label}</button>
-    {/each}
+  <div class="provider-picker panel">
+    <label>Provider
+      <select value={selected} onchange={(event) => selectProvider(event.currentTarget.value)} disabled={!!attempt || busy}>
+        <option value="">Select a provider</option>
+        {#each catalog as entry (entry.id)}
+          <option value={entry.id}>{entry.name}{entry.connected ? " · Connected" : ""}</option>
+        {/each}
+      </select>
+    </label>
+    <button onclick={() => handle(refresh)} disabled={busy || !!attempt}>Refresh providers</button>
+  </div>
+  {#if provider?.methods.length && !attempt}
+    <section class="panel" aria-label="Connection methods">
+      {#if provider.methods.some((method) => method.kind === "key")}
+        <form class="key-form" onsubmit={connectKey}>
+          <label>API key<input type="password" bind:value={key} autocomplete="off" required /></label>
+          <button type="submit" disabled={busy}>Connect API key</button>
+        </form>
+      {/if}
+      <div class="provider-actions">
+        {#each provider.methods.filter((method) => method.kind === "oauth") as method (method.id)}
+          <button onclick={() => connectOauth(method.id)} disabled={busy}>{method.label}</button>
+        {/each}
+      </div>
+    </section>
   {/if}
   {#if attempt}
-    <section aria-label="Provider sign-in">
+    <section class="panel" aria-label="Provider sign-in">
       <p>{attempt.instructions}</p>
       <a href={attempt.url} target="_blank" rel="noopener noreferrer">Open provider sign-in</a>
       {#if attempt.mode === "code" || attempt.paste}
@@ -172,7 +178,7 @@
     </section>
   {/if}
   {#if provider?.connected}
-    <section aria-label="Model selection">
+    <section class="panel" aria-label="Model selection">
       <label>Model
         <select bind:value={selection} disabled={busy}>
           <option value="">Select a model</option>
@@ -181,19 +187,49 @@
           {/each}
         </select>
       </label>
-      <button onclick={saveModel} disabled={!selection || busy}>Use this model</button>
+      <button class="primary" onclick={saveModel} disabled={!selection || busy}>Use this model</button>
     </section>
   {/if}
 {/if}
 
 <style>
-  h1 { margin: 0 0 14px; font-size: clamp(24px, 3vw, 32px); line-height: 1.2; letter-spacing: -.03em; }
-  label { display: grid; font-weight: 600; gap: 6px; max-width: 520px; margin: 12px 0; }
-  button, input, select { background: #fff; border: 1px solid #aab4a9; border-radius: 6px; padding: 7px 10px; font: inherit; color: #29362e; }
-  button { cursor: pointer; margin: 0 6px 6px 0; }
-  button:disabled { opacity: .5; cursor: default; }
-  section { margin-top: 18px; padding: 10px 14px; border: 1px solid #d8dacf; border-radius: 6px; }
-  a { display: inline-block; color: #385a48; margin-bottom: 10px; }
-  .error { background: #fce8e4; border-left: 3px solid #a54a3b; padding: 8px; }
-  .notice { color: #355446; }
+  .provider-picker {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .provider-picker label {
+    flex: 1 1 min(100%, 17rem);
+    margin-bottom: 0;
+  }
+
+  .provider-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .key-form:has(+ .provider-actions button) {
+    margin-bottom: 14px;
+  }
+
+  section {
+    margin-top: 14px;
+  }
+
+  section label {
+    max-width: 520px;
+  }
+
+  section a {
+    display: inline-block;
+    margin: 0 12px 10px 0;
+  }
+
+  strong {
+    color: var(--lavender);
+    overflow-wrap: anywhere;
+  }
 </style>

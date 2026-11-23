@@ -13,6 +13,12 @@
 
   let { tab }: { tab: TabState } = $props();
   const initial = untrack(() => tab);
+  const navigation = [
+    { view: "dashboard", label: "Dashboard" },
+    { view: "work", label: "Work Items" },
+    { view: "new", label: "New Work Item" },
+    { view: "providers", label: "Providers" },
+  ] as const;
   let items = $state<readonly WorkItem[]>([]);
   let selected = $state(initial.selected);
   let view = $state(initial.view);
@@ -148,21 +154,30 @@
 </script>
 
 <div class="shell">
-  <header>
-    <strong>Svipper</strong>
-    <nav aria-label="Main navigation">
-      <button class:current={view === "dashboard"} onclick={() => setView("dashboard")}>Dashboard</button>
-      <button class:current={view === "work"} onclick={() => setView("work")}>Work Items</button>
-      <button class:current={view === "new"} onclick={() => setView("new")}>New Work Item</button>
-      <button class:current={view === "providers"} onclick={() => setView("providers")}>Providers</button>
-    </nav>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <strong>Svipper</strong>
+      </div>
+      <nav aria-label="Main navigation">
+        {#each navigation as entry (entry.view)}
+          <button class:current={view === entry.view} aria-current={view === entry.view ? "page" : undefined} onclick={() => setView(entry.view)}>
+            <span class="nav-icon {entry.view}" aria-hidden="true"></span>
+            {entry.label}
+          </button>
+        {/each}
+      </nav>
+    </div>
   </header>
 
   <div class="layout">
-    <aside aria-label="Work Items">
+    <aside aria-label="Work Items" class="work-rail">
       <h2>Work Items</h2>
       {#each items as entry (entry.id)}
-        <button class:current={selected === entry.id && view === "work"} onclick={() => select(entry.id)}>{entry.title}</button>
+        <button class:current={selected === entry.id && view === "work"} aria-current={selected === entry.id && view === "work" ? "true" : undefined} onclick={() => select(entry.id)}>
+          {entry.title}
+        </button>
       {:else}
         <p>No work items yet.</p>
       {/each}
@@ -177,10 +192,12 @@
       {:else if view === "dashboard"}
         <h1>Dashboard</h1>
         {#if active}
-          <p>An agent turn is {active.status}.</p>
-          <button onclick={() => select(active!.workItemId)}>Open active Work Item</button>
+          <div class="panel dashboard-state">
+            <p>An agent turn is <span class="run-indicator" data-state={active.status}>{active.status}</span>.</p>
+            <button onclick={() => select(active!.workItemId)}>Open active Work Item</button>
+          </div>
         {:else}
-          <p>No active agent turn.</p>
+          <div class="panel dashboard-state"><p>No active agent turn.</p></div>
         {/if}
       {:else if item}
         <div class="heading">
@@ -188,7 +205,7 @@
           <button onclick={() => { showReview = tab.showReview = true; }}>Review changes</button>
         </div>
         <div class="status">
-          <span>{run?.status ?? "draft"}</span>
+          <span class="run-indicator" data-state={run?.status ?? "draft"}>{run?.status ?? "draft"}</span>
           {#if disconnected}<span role="status">Reconnecting output…</span>{/if}
         </div>
         <section class="conversation" aria-label="Agent output">
@@ -202,13 +219,14 @@
             <div class="entry user"><strong>Initial prompt</strong><pre>{item.prompt}</pre></div>
           {/each}
         </section>
-        <label>Follow-up prompt
-          <textarea placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
-        </label>
-        <div class="controls">
-          <button onclick={() => start("plan")} disabled={busy || !!active}>Discuss / plan</button>
-          <button class="primary" onclick={() => start("build")} disabled={busy || !!active}>Start implementation</button>
-          <button onclick={stop} disabled={busy || run?.status !== "running"}>Stop</button>
+        <div class="composer">
+          <label for="follow-up">Follow-up prompt</label>
+          <textarea id="follow-up" placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
+          <div class="controls">
+            <button onclick={() => start("plan")} disabled={busy || !!active}>Discuss / plan</button>
+            <button class="primary" onclick={() => start("build")} disabled={busy || !!active}>Start implementation</button>
+            <button class="danger" onclick={stop} disabled={busy || run?.status !== "running"}>Stop</button>
+          </div>
         </div>
         {#if showReview}
           {#key item.id}
@@ -224,44 +242,389 @@
 </div>
 
 <style>
-  .shell { min-height: 100vh; background: #f8f7f2; color: #242b25; font: 15px/1.5 system-ui, sans-serif; }
-  header { display: flex; align-items: center; gap: 28px; padding: 10px 26px; min-height: 49px; background: #263a33; color: #f1f7f0; }
-  header strong { font-size: 19px; letter-spacing: -.04em; }
-  nav { display: flex; flex-wrap: wrap; gap: 7px; }
-  button { cursor: pointer; padding: 7px 12px; border: 1px solid #aab4a9; border-radius: 6px; background: #fff; color: #29362e; font: inherit; }
-  button:disabled { opacity: .5; cursor: default; }
-  nav button { border-color: transparent; background: transparent; color: inherit; }
-  nav button.current { background: #466256; }
-  .layout { display: grid; grid-template-columns: minmax(175px, 235px) minmax(0, 1fr); min-height: calc(100vh - 69px); }
-  aside { padding: 20px 16px; background: #efeee6; border-right: 1px solid #dadbd1; }
-  aside h2 { margin: 0 0 12px; font-size: 14px; }
-  aside button { width: 100%; text-align: left; margin-bottom: 5px; background: transparent; border-color: transparent; overflow-wrap: anywhere; }
-  aside button.current { background: #dbe7dc; border-color: #bbcabc; }
-  aside p { font-size: 13px; color: #576057; }
-  main { width: min(850px, 100%); box-sizing: border-box; padding: 25px 34px 40px; }
-  h1 { font-size: clamp(24px, 3vw, 32px); line-height: 1.2; margin: 0 0 13px; letter-spacing: -.03em; }
-  .heading { display: flex; gap: 10px; align-items: start; justify-content: space-between; }
-  .path { color: #59665d; font: 12px/1.5 ui-monospace, monospace; margin: 0 0 14px; overflow-wrap: anywhere; }
-  .status { display: flex; gap: 12px; font-size: 12px; margin-bottom: 10px; color: #355446; }
-  .status span:first-child { background: #dfeae0; border-radius: 5px; padding: 1px 6px; }
-  .conversation { min-height: 150px; border: 1px solid #d8dacf; padding: 14px; border-radius: 9px; background: #fffefa; margin-bottom: 18px; }
-  .entry { padding: 9px 12px; margin: 0 0 7px; overflow-wrap: anywhere; }
-  .entry.user { background: #eaf1e9; border-radius: 6px; }
-  .entry.tool { border-left: 2px solid #bfcbbd; color: #495d51; }
-  .entry strong { font-size: 12px; }
-  pre { font: 13px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; }
-  label { display: grid; gap: 5px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
-  textarea { background: #fff; border: 1px solid #c5cbc2; border-radius: 6px; padding: 9px; font: inherit; font-weight: 400; min-width: 0; }
-  textarea { resize: vertical; }
-  .primary { background: #385a48; border-color: #385a48; color: white; }
-  .controls { display: flex; gap: 8px; }
-  .error { padding: 10px 12px; background: #fce8e4; border-left: 3px solid #a54a3b; }
-  @media (max-width: 620px) {
-    header { padding: 10px 14px; gap: 10px; }
-    .layout { grid-template-columns: 1fr; }
-    aside { padding: 8px 12px; border-right: 0; border-bottom: 1px solid #dadbd1; }
-    aside h2 { margin-bottom: 2px; }
-    aside button { width: auto; }
-    main { padding: 17px; }
+  .topbar {
+    border-bottom: 1px solid var(--line);
+    background: var(--chrome);
+  }
+
+  .topbar-inner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    max-width: 1450px;
+    min-height: 65px;
+    margin-inline: auto;
+    padding: 9px var(--gutter);
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: #ccdaf8;
+    letter-spacing: -.035em;
+    font-size: 19px;
+  }
+
+  .brand-mark {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    place-items: center;
+    border: 1px solid #7095e5;
+    border-radius: 7px;
+    background: #222c44;
+    box-shadow: 0 0 14px rgb(99 150 255 / 19%);
+  }
+
+  .brand-mark::after {
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--blue);
+    transform: rotate(45deg);
+    content: "";
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  nav button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 5px 11px;
+    border-color: transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 560;
+    white-space: nowrap;
+  }
+
+  nav button:enabled:hover {
+    border-color: var(--outline);
+    color: var(--blue);
+    box-shadow: none;
+  }
+
+  nav button.current, nav button.current:hover {
+    border-color: var(--outline);
+    background: var(--blue-surface);
+    color: var(--focus);
+    box-shadow: 0 0 13px rgb(91 139 248 / 15%);
+  }
+
+  .nav-icon {
+    position: relative;
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+
+  .nav-icon::before, .nav-icon::after {
+    position: absolute;
+    content: "";
+  }
+
+  .nav-icon.dashboard::before {
+    top: 2px;
+    left: 2px;
+    width: 4px;
+    height: 4px;
+    border-radius: 1px;
+    background: currentColor;
+    box-shadow: 7px 0, 0 7px, 7px 7px;
+  }
+
+  .nav-icon.work::before {
+    top: 4px;
+    left: 1px;
+    width: 13px;
+    height: 9px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+  }
+
+  .nav-icon.work::after {
+    top: 2px;
+    left: 2px;
+    width: 5px;
+    height: 3px;
+    border: 1px solid currentColor;
+    border-bottom: 0;
+    border-radius: 2px 2px 0 0;
+  }
+
+  .nav-icon.new::before {
+    top: 7px;
+    left: 1px;
+    width: 13px;
+    height: 1px;
+    background: currentColor;
+  }
+
+  .nav-icon.new::after {
+    top: 1px;
+    left: 7px;
+    width: 1px;
+    height: 13px;
+    background: currentColor;
+  }
+
+  .nav-icon.providers::before {
+    top: 4px;
+    left: 3px;
+    width: 9px;
+    height: 8px;
+    border: 1px solid currentColor;
+    border-radius: 2px 2px 4px 4px;
+  }
+
+  .nav-icon.providers::after {
+    top: 1px;
+    left: 5px;
+    width: 1px;
+    height: 3px;
+    background: currentColor;
+    box-shadow: 4px 0, 2px 11px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(180px, 232px) minmax(0, 1fr);
+    max-width: 1450px;
+    min-height: calc(100dvh - 66px);
+    margin-inline: auto;
+  }
+
+  .work-rail {
+    padding: 25px 15px;
+    border-inline-end: 1px solid var(--line);
+    background: var(--rail);
+  }
+
+  .work-rail h2 {
+    margin: 0 9px 10px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 630;
+  }
+
+  .work-rail p {
+    margin: 0 9px;
+    color: var(--subtle);
+    font-size: 13px;
+  }
+
+  .work-rail button {
+    width: 100%;
+    margin-bottom: 5px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .work-rail button.current {
+    border-color: var(--outline);
+    background: var(--blue-surface);
+    color: #bfd1f6;
+  }
+
+  main {
+    width: min(100%, 950px);
+    margin-inline: auto;
+    padding: clamp(19px, 4vw, 43px) var(--gutter) 50px;
+  }
+
+  .heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    gap: 14px;
+  }
+
+  .heading h1 {
+    overflow-wrap: anywhere;
+  }
+
+  .heading button {
+    flex: none;
+  }
+
+  .path {
+    margin: 0 0 14px;
+    color: var(--subtle);
+    font: 12px/1.5 var(--mono);
+    overflow-wrap: anywhere;
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .run-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font: 12px/1.4 var(--mono);
+  }
+
+  .run-indicator::before {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+  }
+
+  .run-indicator:is([data-state="starting"], [data-state="running"]) {
+    border-color: var(--outline);
+    color: var(--blue);
+  }
+
+  .run-indicator[data-state="completed"] {
+    color: var(--mint);
+  }
+
+  .run-indicator:is([data-state="stopping"], [data-state="stopped"], [data-state="interrupted"], [data-state="failed"]) {
+    color: var(--rose);
+  }
+
+  .dashboard-state {
+    max-width: 580px;
+  }
+
+  .conversation {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-height: 145px;
+    margin-bottom: 18px;
+    padding: 13px;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--inset);
+  }
+
+  .entry {
+    min-width: 0;
+    padding: 9px 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .entry.user {
+    justify-self: end;
+    width: fit-content;
+    max-width: min(100%, 680px);
+    border: 1px solid #3b4f79;
+    border-radius: 10px;
+    background: #242d42;
+  }
+
+  .entry.tool {
+    border-inline-start: 2px solid #746391;
+    background: #22212a;
+    color: var(--lavender);
+  }
+
+  .entry strong {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 620;
+  }
+
+  .entry.tool strong {
+    color: inherit;
+  }
+
+  .composer {
+    padding: 12px;
+    border: 1px solid var(--field-line);
+    border-radius: var(--panel-radius);
+    background: var(--surface);
+  }
+
+  .composer:focus-within {
+    border-color: var(--outline);
+  }
+
+  .composer label {
+    margin-bottom: 7px;
+  }
+
+  .composer textarea {
+    display: block;
+    min-height: 71px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .controls .danger {
+    margin-inline-start: auto;
+  }
+
+  @media (max-width: 740px) {
+    .topbar-inner {
+      align-items: start;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .layout {
+      grid-template-columns: 1fr;
+      min-height: auto;
+    }
+
+    .work-rail {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 9px var(--gutter);
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .work-rail h2, .work-rail p, .work-rail button {
+      margin: 0;
+    }
+
+    .work-rail button {
+      width: auto;
+      max-width: 100%;
+    }
+
+    .heading {
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
   }
 </style>

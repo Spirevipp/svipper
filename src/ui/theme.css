@@ -1,0 +1,191 @@
+:root {
+  color-scheme: dark;
+  background: #151619;
+}
+
+.shell {
+  --canvas: #151619;
+  --chrome: #191a1f;
+  --rail: #1a1b20;
+  --surface: #202127;
+  --raised: #272932;
+  --inset: #18191e;
+  --line: #353743;
+  --field-line: #626b81;
+  --text: #cdd2e4;
+  --muted: #a4adc2;
+  --subtle: #929bb0;
+  --blue: #9abaff;
+  --outline: #627eb9;
+  --focus: #a4c6ff;
+  --blue-surface: #26334f;
+  --lavender: #c1afe6;
+  --mint: #9acdbb;
+  --rose: #e7a1b4;
+  --radius: 8px;
+  --panel-radius: 12px;
+  --mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --gutter: clamp(16px, 3vw, 36px);
+  min-height: 100dvh;
+  background: var(--canvas);
+  color: var(--text);
+  font: 15px/1.55 system-ui, sans-serif;
+  accent-color: var(--blue);
+  scrollbar-color: #535c74 var(--canvas);
+}
+
+.shell *, .shell *::before, .shell *::after {
+  box-sizing: border-box;
+}
+
+.shell ::selection {
+  background: #364b75;
+  color: #dbe4fa;
+}
+
+.shell h1 {
+  margin: 0 0 14px;
+  color: #d4d9eb;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 680;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+}
+
+.shell p {
+  margin: 0 0 12px;
+}
+
+.shell button, .shell input, .shell select, .shell textarea {
+  color: var(--text);
+  font: inherit;
+}
+
+.shell button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--blue);
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+
+.shell button:enabled:hover {
+  border-color: var(--blue);
+  background: var(--raised);
+  box-shadow: 0 0 13px rgb(99 150 255 / 16%);
+}
+
+.shell button:disabled {
+  border-color: var(--line);
+  background: var(--chrome);
+  color: var(--subtle);
+  cursor: default;
+}
+
+.shell button.primary:enabled {
+  border-color: #7e9ce3;
+  background: var(--blue-surface);
+  color: #c8d9ff;
+  box-shadow: inset 0 0 12px rgb(111 157 255 / 9%), 0 0 12px rgb(111 157 255 / 12%);
+}
+
+.shell button.primary:enabled:hover {
+  border-color: var(--focus);
+  background: #314269;
+}
+
+.shell button.danger:enabled {
+  border-color: #8c6479;
+  color: var(--rose);
+}
+
+.shell button.danger:enabled:hover {
+  border-color: var(--rose);
+  background: #362834;
+  box-shadow: 0 0 13px rgb(231 161 180 / 13%);
+}
+
+.shell :is(button, input, select, textarea, a, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.shell label {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.shell :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  padding: 8px 10px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--inset);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.shell select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.shell textarea {
+  resize: vertical;
+}
+
+.shell ::placeholder {
+  color: var(--subtle);
+  opacity: 1;
+}
+
+.shell a {
+  color: var(--blue);
+  text-underline-offset: .22em;
+}
+
+.shell a:hover {
+  color: var(--focus);
+}
+
+.shell .panel {
+  padding: clamp(14px, 2.5vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+}
+
+.shell .error {
+  padding: 10px 12px;
+  border: 1px solid #704c60;
+  border-inline-start: 3px solid var(--rose);
+  border-radius: var(--radius);
+  background: #30232d;
+  color: var(--rose);
+}
+
+.shell .notice {
+  color: var(--mint);
+}
+
+.shell pre {
+  margin: 0;
+  font: 13px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell button {
+    transition: none;
+  }
+}

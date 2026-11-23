@@ -1,5 +1,6 @@
 import { mount, unmount } from "svelte";
 import App from "./App.svelte";
+import theme from "./theme.css?inline";
 import type { Attempt } from "../shared/providers.ts";
 import type { Output, Run } from "../shared/protocol.ts";
 
@@ -17,5 +18,14 @@ export interface TabState {
 
 export function mountApp(target: HTMLElement, tab: TabState) {
   const app = mount(App, { target, props: { tab } });
-  return () => unmount(app);
+  const stylesheet = document.createElement("style");
+  stylesheet.textContent = theme;
+  document.head.append(stylesheet);
+  return async () => {
+    try {
+      await unmount(app);
+    } finally {
+      stylesheet.remove();
+    }
+  };
 }

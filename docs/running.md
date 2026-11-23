@@ -16,6 +16,10 @@ The screen supports OpenCode API-key and OAuth methods that can start without ad
 
 `SVIPPER_PORT` overrides the port. `SVIPPER_STATE_DIR` defaults to `~/.local/state/svipper`. The checkout that starts Svipper defaults to the repository used for its own updates. `SVIPPER_REPOSITORY` overrides it. Keep state and the launch checkout separate from agent worktrees.
 
+## Web interface
+
+The web interface defaults to a charcoal dark theme with blue accents, muted text and visible keyboard focus. The theme covers navigation, chat, forms, provider setup and change review.
+
 ## Develop Svipper in the browser
 
 1. Open **New Work Item**. Use the prefilled Svipper repository or load the local branches of another Git repository. Pick a branch and enter a title and prompt. Svipper creates a dedicated worktree.
@@ -33,4 +37,4 @@ The local command remains available for checked artifacts built outside the brow
 pnpm apply /absolute/path/to/worktree/dist
 ```
 
-Build in a checkout with its own `node_modules` directory. The installed instance accepts compatible artifacts built with the same lockfile, agent host and supervisor.
+Run `pnpm apply` from a built Svipper checkout. Build the candidate in a checkout with its own `node_modules` directory. The installed instance accepts compatible artifacts built with the same lockfile, agent host and supervisor.

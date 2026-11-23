@@ -69,8 +69,8 @@
   }
 </script>
 
-<form onsubmit={submit}>
-  <h1>New Work Item</h1>
+<h1>New Work Item</h1>
+<form class="panel" onsubmit={submit}>
   {#if message}<p class="error" role="alert">{message}</p>{/if}
   <label>Title<input required bind:value={title} oninput={(event) => { tab.newItem.title = event.currentTarget.value; }} /></label>
   <label>Git repository<input required bind:value={repository}
@@ -87,12 +87,11 @@
 </form>
 
 <style>
-  form { max-width: 580px; }
-  h1 { margin: 0 0 14px; font-size: clamp(24px, 3vw, 32px); line-height: 1.2; letter-spacing: -.03em; }
-  label { display: grid; font-weight: 600; gap: 6px; margin: 12px 0; }
-  button, input, select, textarea { background: #fff; border: 1px solid #aab4a9; border-radius: 6px; padding: 7px 10px; font: inherit; color: #29362e; }
-  button { cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  .primary { background: #385a48; border-color: #385a48; color: white; }
-  .error { background: #fce8e4; border-left: 3px solid #a54a3b; padding: 8px; }
+  form {
+    max-width: 650px;
+  }
+
+  button[type="button"] {
+    margin-bottom: 14px;
+  }
 </style>

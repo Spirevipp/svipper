@@ -63,7 +63,7 @@
   }
 </script>
 
-<section aria-label="Review changes">
+<section class="panel review-panel" aria-label="Review changes">
   <div class="top"><h2>Review changes</h2><button onclick={onclose}>Close review</button></div>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <button onclick={refresh} disabled={busy}>Refresh changes</button>
@@ -85,12 +85,37 @@
 </section>
 
 <style>
-  section { margin-top: 22px; padding: 14px; border: 1px solid #d8dacf; border-radius: 6px; }
-  .top { display: flex; gap: 10px; justify-content: space-between; align-items: start; }
-  h2 { margin: 0 0 10px; font-size: 19px; }
-  button { cursor: pointer; padding: 7px 12px; border: 1px solid #aab4a9; border-radius: 6px; background: #fff; color: #29362e; font: inherit; margin-bottom: 7px; }
-  button:disabled { opacity: .5; cursor: default; }
-  .primary { background: #385a48; border-color: #385a48; color: white; }
-  .error { background: #fce8e4; border-left: 3px solid #a54a3b; padding: 8px; }
-  pre { font: 13px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+  .review-panel {
+    margin-top: 22px;
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: start;
+    gap: 10px;
+  }
+
+  h2 {
+    margin: 0 0 10px;
+    font-size: 19px;
+  }
+
+  button {
+    margin-bottom: 7px;
+  }
+
+  pre {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--inset);
+  }
+
+  summary {
+    color: var(--blue);
+    cursor: pointer;
+  }
 </style>
