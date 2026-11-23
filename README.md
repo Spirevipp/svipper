@@ -1,0 +1,2 @@
+# vipper
+Agentic project harness
