@@ -20,7 +20,7 @@ The screen supports OpenCode API-key and OAuth methods that can start without ad
 
 The web interface defaults to a charcoal dark theme with blue accents, muted text and visible keyboard focus. The theme covers navigation, chat, forms, provider setup and change review.
 
-The **Home** icon next to the Svipper name opens the Dashboard. **New Work Item** appears before **Work Items** in the top bar. Your chat messages appear on the right and agent replies on the left.
+Click the Svipper logo, name or **Home** icon to open the Dashboard. The Home icon highlights when the Dashboard is selected. **New Work Item** appears before **Work Items** in the top bar. Your chat messages appear on the right and agent replies on the left.
 
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
 

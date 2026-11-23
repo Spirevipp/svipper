@@ -250,7 +250,7 @@ The browser UI uses Svelte and builds with Vite. Svelte manages rendering and vi
 
 The self-development foundation uses top-level navigation for **Home**, **New Work Item**, **Work Items**, **Graph** and **Settings**. The [initial feature-complete goal](#11-initial-feature-complete-goal) adds **Inbox** and **Ideas**.
 
-- **Home**, shown as an icon beside the Svipper name, opens the Dashboard for active agents, tasks and work that needs attention.
+- **Home** groups the Svipper logo, name and house icon into a single control that opens the Dashboard for active agents, tasks and work that needs attention.
 - **New Work Item** is the direct entry point for a work request. Discussion, planning and task splitting are selected by default and can be toggled individually above the prompt.
 - **Work Items** provides a searchable list of requests.
 - **Graph** opens a top-down overview of all Work Items that are still open. Each appears with its full graph, including completed tasks and candidates passed over. Clicking a node opens that Work Item's graph in a dedicated detail view with the clicked node selected. An information block shows that node's status, chat, outputs and available actions. Selecting another node updates the block in place.

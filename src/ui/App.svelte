@@ -172,15 +172,14 @@
 <div class="shell">
   <header class="topbar">
     <nav class="topbar-inner" aria-label="Main navigation">
-      <div class="brand-home">
-        <div class="brand">
+      <button type="button" class="brand-home" aria-current={view === "dashboard" ? "page" : undefined}
+        aria-label="Svipper Home" title="Go to Dashboard" onclick={() => setView("dashboard")}>
+        <span class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <strong>Svipper</strong>
-        </div>
-        <button class="nav-control home" class:current={view === "dashboard"} aria-current={view === "dashboard" ? "page" : undefined} aria-label="Home" title="Home" onclick={() => setView("dashboard")}>
-          <span class="nav-icon house" aria-hidden="true"></span>
-        </button>
-      </div>
+        </span>
+        <span class="home" aria-hidden="true"><span class="nav-icon house"></span></span>
+      </button>
       <div class="nav-actions">
         {#each navigation as entry (entry.view)}
           <button class="nav-control" class:current={view === entry.view} aria-current={view === entry.view ? "page" : undefined} onclick={() => setView(entry.view)}>
@@ -293,10 +292,25 @@
     padding: 9px var(--gutter);
   }
 
-  .brand-home {
-    display: flex;
+  button.brand-home, button.brand-home:enabled:hover {
+    display: inline-flex;
     align-items: center;
     gap: 12px;
+    padding: 5px 10px 5px 12px;
+    border-color: #4c5c7c;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  button.brand-home:focus-visible {
+    outline: none;
+  }
+
+  .brand-home:focus-visible .home {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
   }
 
   .brand {
@@ -365,11 +379,22 @@
   }
 
   .home {
-    justify-content: center;
-    width: 44px;
-    min-height: 44px;
-    padding-inline: 0;
-    border-color: #4c5c7c;
+    display: grid;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border-radius: var(--radius);
+  }
+
+  .brand-home:hover .home {
+    background: var(--raised);
+    color: var(--blue);
+  }
+
+  .brand-home[aria-current="page"] .home {
+    background: var(--blue-surface);
+    color: var(--focus);
   }
 
   summary.nav-control {
