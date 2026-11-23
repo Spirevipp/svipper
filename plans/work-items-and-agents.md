@@ -9,3 +9,9 @@ Embed the OpenCode Effect SDK in a long-lived agent host. Verify session creatio
 ## Candidates and inspection
 
 Add guided planning and task splitting inside Work Items. Create candidates from a shared revision or a checkpoint of partial work, with separate worktrees and a chat handoff. Show all open Work Items in Graph and open the selected node with its details. Compare previews and recorded results before selecting and integrating a candidate.
+
+## Provider connections
+
+Add a provider setup screen in v1. Discover providers and their available methods through the embedded OpenCode SDK. Support entry of API keys and hand off supported subscription sign-ins to the provider. Show the authorization instructions, progress, cancellation and errors in Svipper. Let the user select an available model after connecting.
+
+The agent host calls the SDK to connect, check or complete the attempt. OpenCode handles the provider protocol and stores credentials. Svipper keeps connection status and model selection separate from credentials. Verify an API-key flow and the advertised ChatGPT subscription flow with the pinned SDK, including returning to the same browser tab.

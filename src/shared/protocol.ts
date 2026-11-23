@@ -69,15 +69,13 @@ export const requestJson = <S extends Schema.Decoder<unknown>>(
     const message = typeof data === "object" && data !== null && "message" in data && typeof data.message === "string"
       ? data.message
       : "The request failed.";
-    return yield* newRequestError(response.status, message);
+    return yield* Effect.fail(new RequestError(response.status, message));
   }
   return yield* Effect.try({
     try: () => Schema.decodeUnknownSync(schema)(data),
     catch: () => new RequestError(502, "The service returned an unexpected response."),
   });
 });
-
-const newRequestError = (status: number, message: string) => Effect.fail(new RequestError(status, message));
 
 // Preserve typed failures at the Promise boundary used by Fastify and Svelte.
 export const runRequest = <A>(effect: Effect.Effect<A, RequestError>): Promise<A> =>

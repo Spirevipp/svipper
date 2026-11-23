@@ -32,6 +32,8 @@ Initial capabilities:
 - Application backend and persistent state.
     
 - Embedded OpenCode sessions that stay active through web backend updates.
+
+- Provider setup in the web UI for API keys and supported subscription sign-ins, using the OpenCode SDK's connection flow.
     
 - Chat sessions and streamed agent output.
     

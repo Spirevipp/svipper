@@ -1,5 +1,4 @@
 ignoreScripts: true
-minimumReleaseAgeStrict: true
 # Patched versions for advisory findings in the OpenCode SDK dependency tree.
 overrides:
   'zod@<4.6.6': 4.6.7

@@ -15,6 +15,7 @@ const releases = join(stateDir, "releases");
 const token = randomBytes(32).toString("hex");
 const agentToken = randomBytes(32).toString("hex");
 const control = join(stateDir, "control.json");
+const shutdown = shutdownSignal();
 await mkdir(releases, { recursive: true, mode: 0o700 });
 
 const initialManifest = await readManifest(source);
@@ -160,7 +161,7 @@ try {
   origin = `http://127.0.0.1:${address.port}`;
   await writeFile(control, JSON.stringify({ origin, token }), { mode: 0o600 });
   console.log(`Svipper is ready at ${origin}`);
-  await Effect.runPromise(Effect.promise(shutdownSignal));
+  await Effect.runPromise(Effect.promise(() => shutdown));
 } finally {
   server.close();
   server.closeAllConnections();

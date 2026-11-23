@@ -18,4 +18,6 @@ Fastify delivers ordered output batches over server-sent events. The browser ret
 - `pnpm test` checks a live Fastify handoff with deterministic agent output. It verifies same-run replay and keeps the working release active when a replacement fails.
 - `pnpm smoke:agent <worktree> <provider/model>` runs a real streaming turn through the SDK. This needs working provider credentials.
 
+On macOS ARM64, a real embedded OpenAI turn edited Svipper’s Work Item UI and health endpoint in an isolated Git checkout. A second turn stayed active while that build was applied. The same Chrome tab retained its Work Item and draft, loaded both changes and showed all 140 expected output markers in order and exactly once.
+
 The lockfile uses pinned transitive fixes for known Zod, glob and minimatch advisories in the SDK dependency tree. Package installs use lifecycle scripts disabled.

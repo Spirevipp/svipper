@@ -10,7 +10,7 @@ pnpm build
 SVIPPER_MODEL=openai/gpt-5.4-mini pnpm start
 ```
 
-Configure credentials for your selected provider in the environment or through OpenCode project configuration before starting. For an OpenAI API model, set `OPENAI_API_KEY` in the launching shell. `SVIPPER_MODEL` takes a `provider/model` value. With no value, the SDK selects its configured default.
+Configure credentials for your selected provider in the environment or through OpenCode project configuration before starting. For an OpenAI API model, set `OPENAI_API_KEY` in the launching shell. `SVIPPER_MODEL` takes a `provider/model` value. With no value, the SDK selects its configured default. [Browser-based provider setup](../plans/work-items-and-agents.md#provider-connections) is planned.
 
 `SVIPPER_PORT` overrides the local port. `SVIPPER_STATE_DIR` overrides the state directory, which defaults to `~/.local/state/svipper`. Keep the state directory and the checkout used to launch Svipper separate from the worktrees assigned to agents. Each running instance needs its own state directory.
 

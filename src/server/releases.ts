@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { cp, mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 
@@ -14,6 +14,8 @@ export async function readManifest(directory: string) {
 
 export async function stageRelease(source: string, root: string, dependencies: string) {
   const manifest = await readManifest(source);
+  const app = await stat(join(source, "ui", "app.js"));
+  if (!app.isFile() || app.size === 0) throw new Error("The release has no browser bundle.");
   const directory = join(root, manifest.id);
   await mkdir(directory, { recursive: false });
   try {
@@ -53,17 +55,24 @@ export function startService(directory: string, entry: string, env: NodeJS.Proce
       });
       try {
         const port = await new Promise<number>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error(`${entry} did not report readiness.`)), 30000);
-          child.once("error", reject);
-          child.once("exit", (code) => reject(new Error(`${entry} exited during startup (${code ?? "signal"}).`)));
-          child.on("message", (message) => {
-            if (typeof message === "object" && message !== null && "port" in message && typeof message.port === "number") {
-              resolve(message.port);
-            }
-          });
-          child.once("exit", () => clearTimeout(timeout));
-          child.once("message", () => clearTimeout(timeout));
-          child.once("error", () => clearTimeout(timeout));
+          const cleanup = () => {
+            clearTimeout(timeout);
+            child.off("error", onError);
+            child.off("exit", onExit);
+            child.off("message", onMessage);
+          };
+          const onError = (error: Error) => { cleanup(); reject(error); };
+          const onExit = (code: number | null) => onError(new Error(`${entry} exited during startup (${code ?? "signal"}).`));
+          const onMessage = (message: unknown) => {
+            if (typeof message !== "object" || message === null || !("port" in message)) return;
+            if (typeof message.port !== "number" || !Number.isInteger(message.port) || message.port < 1 || message.port > 65535) return;
+            cleanup();
+            resolve(message.port);
+          };
+          const timeout = setTimeout(() => onError(new Error(`${entry} did not report readiness.`)), 30000);
+          child.once("error", onError);
+          child.once("exit", onExit);
+          child.on("message", onMessage);
         });
         return { child, port };
       } catch (error) {
