@@ -4,4 +4,4 @@
 - [Architecture and checks](architecture.md) describes process ownership, storage, output replay and verification.
 - [Feature plans](../plans/README.md) describe work in progress and later capabilities.
 
-The current implementation provides a local Work Item list, manual Start and Stop for one OpenCode turn, Git inspection and compatible live updates. The [development roadmap](<../obsidian-svipper/svipper — Development Roadmap.md>) defines the wider v1 foundation.
+The current implementation supports browser-based provider setup, Work Item creation with a dedicated Git worktree, planning and implementation turns, review, checked builds and compatible live activation. The [development roadmap](<../obsidian-svipper/svipper — Development Roadmap.md>) defines the wider v1 foundation.

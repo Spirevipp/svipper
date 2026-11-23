@@ -1,29 +1,36 @@
 # Run Svipper
 
-Svipper runs locally. The initial implementation uses Node.js 26, pnpm, Git and a provider supported by OpenCode. The local supervisor listens on `http://127.0.0.1:7410` by default.
+Svipper runs locally with Node.js 26, pnpm and Git. The supervisor listens on `http://127.0.0.1:7410` by default.
 
 ## Build and start
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm build
-SVIPPER_MODEL=openai/gpt-5.4-mini pnpm start
+pnpm start
 ```
 
-Configure credentials for your selected provider in the environment or through OpenCode project configuration before starting. For an OpenAI API model, set `OPENAI_API_KEY` in the launching shell. `SVIPPER_MODEL` takes a `provider/model` value. With no value, the SDK selects its configured default. [Browser-based provider setup](../plans/work-items-and-agents.md#provider-connections) is planned.
+Open **Providers**, choose a provider and connect with an API key or an available browser sign-in. Continue OAuth at the provider, then return to Svipper for status. When OpenCode asks for a code or offers a pasted redirect URL, submit it in Svipper. Select an available chat model and click **Use this model**. OpenCode owns the credentials. Svipper saves the model for new turns.
 
-`SVIPPER_PORT` overrides the local port. `SVIPPER_STATE_DIR` overrides the state directory, which defaults to `~/.local/state/svipper`. Keep the state directory and the checkout used to launch Svipper separate from the worktrees assigned to agents. Each running instance needs its own state directory.
+The screen supports OpenCode API-key and OAuth methods that can start without additional provider-specific forms. Environment credentials and `SVIPPER_MODEL=provider/model` also work. A saved model selection takes precedence over the launch setting.
 
-## Work Items
+`SVIPPER_PORT` overrides the port. `SVIPPER_STATE_DIR` defaults to `~/.local/state/svipper`. The checkout that starts Svipper defaults to the repository used for its own updates. `SVIPPER_REPOSITORY` overrides it. Keep state and the launch checkout separate from agent worktrees.
 
-Create a Git worktree for the repository you want an agent to work on. In **New Work Item**, enter its absolute path, a title and a prompt. Save the draft, then click **Start**. A finished turn leaves the chat available for follow-ups. **Stop** requests interruption of a running turn. **Inspect Git changes** shows Git status and the tracked diff from HEAD.
+## Develop Svipper in the browser
 
-## Apply a live update
+1. Open **New Work Item**. Use the prefilled Svipper repository or load the local branches of another Git repository. Pick a branch and enter a title and prompt. Svipper creates a dedicated worktree.
+2. Use **Discuss / plan** to talk through the change with OpenCode's planning agent. Use **Start implementation** to switch to the implementation agent. **Stop** interrupts an active turn and keeps its partial work.
+3. Open **Review changes** to inspect edits and new files. For a managed Svipper Work Item, click **Check and build**. Svipper builds the reviewed revision in a separate checkout, using the existing reviewed lockfile and packages in the local pnpm store. The review panel shows progress, the result and build output.
+4. Click **Accept and apply** after the checks pass. Svipper checks that the worktree still matches the reviewed changes and activates the checked release. New Work Items default to **Accepted Svipper revision** after the first update. This is a local Git ref, `refs/svipper/accepted`. Your checked-out branch stays where it was.
 
-In the development worktree, install the checked lockfile with lifecycle scripts disabled and build the change with `pnpm build`. Keep each checkout’s own `node_modules` directory. From the launch checkout, run:
+An accepted compatible release remains active after a normal restart. Build or dependency changes that require a restart are handled separately from live application. The [scheduled restart flow](../plans/live-updates.md#scheduled-restart) is planned.
+
+## Apply a checked build from the command line
+
+The local command remains available for checked artifacts built outside the browser flow:
 
 ```sh
 pnpm apply /absolute/path/to/worktree/dist
 ```
 
-The existing browser tab loads the new UI. The agent host keeps running, and the new backend reconnects to its recorded output. A build that changes the agent host, supervisor, shared protocol or lockfile needs a restart with the active turn finished. The automated [scheduled restart flow](../plans/live-updates.md#scheduled-restart) is planned.
+Build in a checkout with its own `node_modules` directory. The installed instance accepts compatible artifacts built with the same lockfile, agent host and supervisor.

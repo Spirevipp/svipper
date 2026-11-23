@@ -1,5 +1,6 @@
 import { mount, unmount } from "svelte";
 import App from "./App.svelte";
+import type { Attempt } from "../shared/providers.ts";
 import type { Output, Run } from "../shared/protocol.ts";
 
 export interface TabState {
@@ -7,8 +8,11 @@ export interface TabState {
   draft: string;
   outputs: Output[];
   run: Run | null;
-  view: "work" | "new" | "dashboard";
-  newItem: { title: string; worktree: string; prompt: string };
+  view: "work" | "new" | "dashboard" | "providers";
+  provider: string;
+  signIn: Attempt | null;
+  showReview: boolean;
+  newItem: { title: string; repository: string; branch: string; prompt: string };
 }
 
 export function mountApp(target: HTMLElement, tab: TabState) {

@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { Effect } from "effect";
+  import NewWorkItem from "./NewWorkItem.svelte";
+  import Providers from "./Providers.svelte";
+  import Review from "./Review.svelte";
+  import { describeError, jsonBody } from "./forms.ts";
   import type { TabState } from "./entry.ts";
   import {
-    Changes, isActive, parse, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItem, WorkItems,
-    type Output, type Run,
+    isActive, parse, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItem, WorkItems,
+    type Output, type Run, type TurnMode,
   } from "../shared/protocol.ts";
 
   let { tab }: { tab: TabState } = $props();
@@ -19,10 +23,7 @@
   let message = $state("");
   let disconnected = $state(false);
   let busy = $state(false);
-  let title = $state(initial.newItem.title);
-  let worktree = $state(initial.newItem.worktree);
-  let prompt = $state(initial.newItem.prompt);
-  let changes = $state<typeof Changes.Type | null>(null);
+  let showReview = $state(initial.showReview);
 
   const item = $derived(items.find((entry) => entry.id === selected));
   const outputGroups = $derived.by(() => {
@@ -48,23 +49,15 @@
       outputs = tab.outputs = [];
       run = tab.run = null;
       draft = tab.draft = "";
-      changes = null;
+      showReview = tab.showReview = false;
     }
     message = "";
     setView("work");
   }
 
-  function describe(error: unknown) {
-    return error instanceof Error ? error.message : "The request failed.";
-  }
-
   const loadItems = () => runRequest(requestJson(WorkItems, "/api/work-items"));
   async function refreshActive() {
     active = (await runRequest(requestJson(RunResult, "/api/active"))).run;
-  }
-
-  function body(value: unknown): RequestInit {
-    return { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) };
   }
 
   onMount(() => {
@@ -73,7 +66,7 @@
       if (!mounted) return;
       items = result;
       if (!selected && result.length && view === "work") select(result[0].id);
-    }).catch((error) => { if (mounted) message = describe(error); });
+    }).catch((error) => { if (mounted) message = describeError(error); });
     const timer = setInterval(() => { void refreshActive().catch(() => {}); }, 1200);
     void refreshActive().catch(() => {});
     return () => {
@@ -104,7 +97,7 @@
         if (run && isActive(run.status)) active = run;
         else if (active?.workItemId === id) active = null;
         disconnected = false;
-      }).catch((error) => { if (watching) message = describe(error); });
+      }).catch((error) => { if (watching) message = describeError(error); });
     });
     return () => {
       watching = false;
@@ -112,38 +105,27 @@
     };
   });
 
-  async function createItem(event: SubmitEvent) {
-    event.preventDefault();
-    busy = true;
-    message = "";
-    try {
-      const created = await runRequest(requestJson(WorkItem, "/api/work-items", body({
-        title: title.trim(), worktree: worktree.trim(), prompt: prompt.trim(),
-      })));
-      items = [created, ...items];
-      title = prompt = worktree = "";
-      tab.newItem = { title, prompt, worktree };
-      select(created.id);
-    } catch (error) {
-      message = describe(error);
-    } finally {
-      busy = false;
-    }
+  function created(item: WorkItem) {
+    items = [item, ...items];
+    select(item.id);
   }
 
-  async function start() {
+  async function start(mode: TurnMode) {
     if (!item) return;
+    const id = item.id;
+    const draftAtStart = draft;
     busy = true;
     message = "";
-    const next = draft.trim() || (!outputs.length ? item.prompt : "");
-    if (!next) { busy = false; return; }
+    const next = draft.trim() || (!outputs.length ? item.prompt :
+      mode === "plan" ? "Continue discussing and planning this Work Item." : "Implement the agreed change for this Work Item.");
     try {
-      const { run: started } = await runRequest(requestJson(RunResult, `/api/work-items/${item.id}/start`, body({ prompt: next })));
-      draft = tab.draft = "";
+      const { run: started } = await runRequest(requestJson(RunResult, `/api/work-items/${id}/start`, jsonBody({ prompt: next, mode })));
+      if (tab.selected !== id) return;
+      if (tab.draft === draftAtStart) draft = tab.draft = "";
       run = tab.run = started;
       if (started && isActive(started.status)) active = started;
     } catch (error) {
-      message = describe(error);
+      message = describeError(error);
     } finally {
       busy = false;
     }
@@ -157,21 +139,12 @@
       const result = await runRequest(requestJson(RunResult, `/api/work-items/${item.id}/stop`, { method: "POST" }));
       run = tab.run = result.run;
     } catch (error) {
-      message = describe(error);
+      message = describeError(error);
     } finally {
       busy = false;
     }
   }
 
-  async function inspectChanges() {
-    if (!item) return;
-    message = "";
-    try {
-      changes = await runRequest(requestJson(Changes, `/api/work-items/${item.id}/changes`));
-    } catch (error) {
-      message = describe(error);
-    }
-  }
 </script>
 
 <div class="shell">
@@ -181,6 +154,7 @@
       <button class:current={view === "dashboard"} onclick={() => setView("dashboard")}>Dashboard</button>
       <button class:current={view === "work"} onclick={() => setView("work")}>Work Items</button>
       <button class:current={view === "new"} onclick={() => setView("new")}>New Work Item</button>
+      <button class:current={view === "providers"} onclick={() => setView("providers")}>Providers</button>
     </nav>
   </header>
 
@@ -197,13 +171,9 @@
     <main>
       {#if message}<p class="error" role="alert">{message}</p>{/if}
       {#if view === "new"}
-        <form onsubmit={createItem}>
-          <h1>New Work Item</h1>
-          <label>Title<input required bind:value={title} oninput={(event) => { tab.newItem.title = event.currentTarget.value; }} /></label>
-          <label>Git worktree path<input required bind:value={worktree} oninput={(event) => { tab.newItem.worktree = event.currentTarget.value; }} placeholder="/absolute/path/to/worktree" /></label>
-          <label>Prompt<textarea rows="5" required bind:value={prompt} oninput={(event) => { tab.newItem.prompt = event.currentTarget.value; }}></textarea></label>
-          <button class="primary" type="submit" disabled={busy}>Save Work Item</button>
-        </form>
+        <NewWorkItem {tab} oncreate={created} />
+      {:else if view === "providers"}
+        <Providers {tab} />
       {:else if view === "dashboard"}
         <h1>Dashboard</h1>
         {#if active}
@@ -215,7 +185,7 @@
       {:else if item}
         <div class="heading">
           <div><h1>{item.title}</h1><p class="path">{item.worktree}</p></div>
-          <button onclick={inspectChanges}>Inspect Git changes</button>
+          <button onclick={() => { showReview = tab.showReview = true; }}>Review changes</button>
         </div>
         <div class="status">
           <span>{run?.status ?? "draft"}</span>
@@ -236,15 +206,14 @@
           <textarea placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
         </label>
         <div class="controls">
-          <button class="primary" onclick={start} disabled={busy || !!active || (!!outputs.length && !draft.trim())}>Start</button>
+          <button onclick={() => start("plan")} disabled={busy || !!active}>Discuss / plan</button>
+          <button class="primary" onclick={() => start("build")} disabled={busy || !!active}>Start implementation</button>
           <button onclick={stop} disabled={busy || run?.status !== "running"}>Stop</button>
         </div>
-        {#if changes}
-          <section class="changes" aria-label="Git changes">
-            <div class="heading"><h2>Git changes</h2><button onclick={() => { changes = null; }}>Close</button></div>
-            <pre>{changes.status || "Clean worktree"}</pre>
-            {#if changes.diff}<pre>{changes.diff}</pre>{/if}
-          </section>
+        {#if showReview}
+          {#key item.id}
+            <Review id={item.id} agentActive={!!run && isActive(run.status)} onclose={() => { showReview = tab.showReview = false; }} />
+          {/key}
         {/if}
       {:else}
         <h1>Work Items</h1>
@@ -271,7 +240,6 @@
   aside p { font-size: 13px; color: #576057; }
   main { width: min(850px, 100%); box-sizing: border-box; padding: 25px 34px 40px; }
   h1 { font-size: clamp(24px, 3vw, 32px); line-height: 1.2; margin: 0 0 13px; letter-spacing: -.03em; }
-  h2 { font-size: 19px; }
   .heading { display: flex; gap: 10px; align-items: start; justify-content: space-between; }
   .path { color: #59665d; font: 12px/1.5 ui-monospace, monospace; margin: 0 0 14px; overflow-wrap: anywhere; }
   .status { display: flex; gap: 12px; font-size: 12px; margin-bottom: 10px; color: #355446; }
@@ -283,14 +251,11 @@
   .entry strong { font-size: 12px; }
   pre { font: 13px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; }
   label { display: grid; gap: 5px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
-  input, textarea { background: #fff; border: 1px solid #c5cbc2; border-radius: 6px; padding: 9px; font: inherit; font-weight: 400; min-width: 0; }
+  textarea { background: #fff; border: 1px solid #c5cbc2; border-radius: 6px; padding: 9px; font: inherit; font-weight: 400; min-width: 0; }
   textarea { resize: vertical; }
-  form { max-width: 580px; }
   .primary { background: #385a48; border-color: #385a48; color: white; }
   .controls { display: flex; gap: 8px; }
   .error { padding: 10px 12px; background: #fce8e4; border-left: 3px solid #a54a3b; }
-  .changes { margin-top: 22px; padding: 14px; border: 1px solid #d8dacf; border-radius: 6px; }
-  .changes h2 { margin: 0 0 10px; }
   @media (max-width: 620px) {
     header { padding: 10px 14px; gap: 10px; }
     .layout { grid-template-columns: 1fr; }

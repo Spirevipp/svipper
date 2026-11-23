@@ -41,7 +41,7 @@ async function* snapshots(origin: string, item: string, after: number) {
   }
 }
 
-test("live release handoff keeps the run and replays its output once", { timeout: 30000 }, async () => {
+test("managed Work Item review and live handoff preserve source and output", { timeout: 30000 }, async () => {
   const temporary = await mkdtemp(join(tmpdir(), "svipper-handoff-"));
   const source = resolve("dist");
   const first = join(temporary, "first");
@@ -67,10 +67,12 @@ test("live release handoff keeps the run and replays its output once", { timeout
     assert(backend.includes("=> ({ release })"));
     await writeFile(backendPath, backend.replace("=> ({ release })", '=> ({ release, check: "updated" })'));
     await writeFile(join(bad, entry, "web-backend.js"), 'throw new Error("expected fixture startup failure");');
-    execFileSync("git", ["init", "-q", worktree]);
+    execFileSync("git", ["init", "-q", "-b", "main", worktree]);
+    execFileSync("git", ["-C", worktree, "-c", "user.name=Svipper Test", "-c", "user.email=svipper@example.invalid", "commit", "--allow-empty", "-qm", "Baseline"]);
+    const original = execFileSync("git", ["-C", worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 
     child = spawn(process.execPath, [join(source, entry, "supervisor.js"), first], {
-      env: { ...process.env, SVIPPER_STATE_DIR: state, SVIPPER_PORT: "0" },
+      env: { ...process.env, SVIPPER_STATE_DIR: state, SVIPPER_PORT: "0", SVIPPER_REPOSITORY: worktree },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout!.on("data", (chunk) => { logs += chunk; });
@@ -88,9 +90,22 @@ test("live release handoff keeps the run and replays its output once", { timeout
       headers: { origin, "content-type": "application/json", ...(authorization ? { authorization } : {}) },
       body: JSON.stringify(data),
     });
-    const created = await post("/api/work-items", { title: "Live continuity", worktree, prompt: "Stream fixture output" });
+    const created = await post("/api/work-items", { title: "Live continuity", repository: worktree, branch: "main", prompt: "Stream fixture output" });
     assert.equal(created.status, 201);
     const item = await created.json() as WorkItem;
+    assert.notEqual(item.worktree, worktree);
+    assert.equal(execFileSync("git", ["-C", item.worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), original);
+    const added = join(item.worktree, "untracked.txt");
+    await writeFile(added, "first version");
+    const review = await fetch(origin + `/api/work-items/${item.id}/changes`).then((response) => response.json());
+    assert.match(review.diff, /untracked\.txt/);
+    assert.match(review.diff, /first version/);
+    assert.equal(execFileSync("git", ["-C", item.worktree, "diff", "--cached", "--name-only"], { encoding: "utf8" }), "");
+    await writeFile(added, "changed after review");
+    const stale = await post(`/api/work-items/${item.id}/build`, { tree: review.tree });
+    assert.equal(stale.status, 409);
+    assert.match(await stale.text(), /worktree changed/);
+    assert.equal(execFileSync("git", ["-C", worktree, "status", "--porcelain"], { encoding: "utf8" }), "");
     const started = await post(`/api/work-items/${item.id}/start`, { prompt: item.prompt });
     assert.equal(started.status, 200);
     const turn = (await started.json() as { run: Run }).run;
@@ -117,6 +132,7 @@ test("live release handoff keeps the run and replays its output once", { timeout
     assert.equal(failed.status, 409);
     assert.deepEqual(await fetch(`${origin}/_svipper/release`).then((response) => response.json()), { id: nextId });
     assert.equal((await fetch(`${origin}/api/work-items`).then((response) => response.json()) as WorkItem[])[0].id, item.id);
+    assert.equal(execFileSync("git", ["-C", worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), original);
   } finally {
     if (child && child.exitCode === null) {
       const done = new Promise<void>((resolve) => child!.once("exit", () => resolve()));

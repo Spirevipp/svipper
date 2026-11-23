@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { ModelChoice } from "./providers.ts";
 
 export const WorkItem = Schema.Struct({
   id: Schema.String,
@@ -8,11 +9,11 @@ export const WorkItem = Schema.Struct({
 });
 export type WorkItem = typeof WorkItem.Type;
 export const WorkItems = Schema.Array(WorkItem);
-export const WorkItemInput = Schema.Struct({
-  title: Schema.NonEmptyString,
-  prompt: Schema.NonEmptyString,
-  worktree: Schema.NonEmptyString,
-});
+const WorkItemFields = { title: Schema.NonEmptyString, prompt: Schema.NonEmptyString };
+export const WorkItemInput = Schema.Union([
+  Schema.Struct({ ...WorkItemFields, repository: Schema.NonEmptyString, branch: Schema.NonEmptyString }),
+  Schema.Struct({ ...WorkItemFields, worktree: Schema.NonEmptyString }),
+]);
 
 export const RunStatus = Schema.Literals(["starting", "running", "stopping", "completed", "stopped", "failed", "interrupted"]);
 export type RunStatus = typeof RunStatus.Type;
@@ -32,9 +33,11 @@ export const Output = Schema.Struct({
 });
 export type Output = typeof Output.Type;
 export const Outputs = Schema.Array(Output);
-export const TurnInput = Schema.Struct({ item: WorkItem, prompt: Schema.NonEmptyString });
-export const PromptInput = Schema.Struct({ prompt: Schema.NonEmptyString });
-export const Changes = Schema.Struct({ status: Schema.String, diff: Schema.String });
+export const TurnMode = Schema.Literals(["plan", "build"]);
+export type TurnMode = typeof TurnMode.Type;
+export const PromptInput = Schema.Struct({ prompt: Schema.NonEmptyString, mode: Schema.optionalKey(TurnMode) });
+export const TurnInput = Schema.Struct({ ...PromptInput.fields, item: WorkItem, model: Schema.optionalKey(ModelChoice) });
+export const Changes = Schema.Struct({ status: Schema.String, diff: Schema.String, tree: Schema.String });
 export const Release = Schema.Struct({ id: Schema.String });
 
 export const isActive = (status: RunStatus) =>

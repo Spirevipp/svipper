@@ -4,12 +4,25 @@ import { Effect } from "effect";
 import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 import { gitChanges, workItemStore } from "./work-items.ts";
+import { repositoryBranches } from "./git-worktrees.ts";
+import { reviewJobs } from "./review-jobs.ts";
+import { ReviewInput, RepositoryInput } from "../shared/workspace.ts";
+import {
+  Attempt, AttemptInput, AttemptState, ConnectInput, Connection, KeyInput, ModelChoice, Models, ProviderCatalog,
+} from "../shared/providers.ts";
 
-const { SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_PORT: port, SVIPPER_AGENT_TOKEN: token, SVIPPER_RELEASE: release } = process.env;
-if (!stateDir || !port || !token || !release) throw new Error("Start Fastify through the supervisor.");
+const {
+  SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_PORT: port, SVIPPER_AGENT_TOKEN: token, SVIPPER_RELEASE: release,
+  SVIPPER_REPOSITORY: ownRepository, SVIPPER_DEPENDENCY_ROOT: dependencyRoot, SVIPPER_BACKEND_TOKEN: backendToken,
+} = process.env;
+if (!stateDir || !port || !token || !release || !ownRepository || !dependencyRoot || !backendToken) throw new Error("Start Fastify through the supervisor.");
 
-const store = workItemStore(join(stateDir, "svipper.sqlite"));
+const store = workItemStore(join(stateDir, "svipper.sqlite"), stateDir, ownRepository);
+const reviews = reviewJobs(stateDir, ownRepository, dependencyRoot);
 const server = makeServer();
+server.addHook("onRequest", async (request) => {
+  if (request.headers["x-svipper-supervisor"] !== backendToken) throw new RequestError(403, "Use the Svipper supervisor.");
+});
 const closing = new AbortController();
 const endpoint = `http://127.0.0.1:${port}`;
 const agent = <S extends Parameters<typeof requestJson>[0]>(schema: S, path: string, init?: RequestInit) =>
@@ -18,7 +31,28 @@ const agent = <S extends Parameters<typeof requestJson>[0]>(schema: S, path: str
     headers: { authorization: `Bearer ${token}`, ...(init?.body ? { "content-type": "application/json" } : {}) },
   });
 
+const json = (data: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(data) });
 server.get("/api/health", async () => ({ release }));
+server.get("/api/workspace", async () => ({ repository: ownRepository }));
+server.post("/api/repository", ({ body }) => runRequest(Effect.gen(function* () {
+  const { repository } = yield* parse(RepositoryInput, body);
+  return yield* repositoryBranches(repository, ownRepository);
+})));
+server.get("/api/providers", () => runRequest(agent(ProviderCatalog, "/providers")));
+server.get<{ Querystring: { provider?: string } }>("/api/providers/models", ({ query }) =>
+  runRequest(agent(Models, "/providers/models?provider=" + encodeURIComponent(query.provider ?? ""))));
+server.get("/api/providers/model", async () => store.model());
+server.post("/api/providers/model", ({ body }) =>
+  runRequest(parse(ModelChoice, body).pipe(Effect.flatMap((choice) => agent(ModelChoice, "/providers/model/check", json(choice))), Effect.map(store.saveModel))));
+server.post("/api/providers/key", ({ body }) =>
+  runRequest(parse(KeyInput, body).pipe(Effect.flatMap((input) => agent(Connection, "/providers/key", json(input))))));
+server.post("/api/providers/oauth", ({ body }) =>
+  runRequest(parse(ConnectInput, body).pipe(Effect.flatMap((input) => agent(Attempt, "/providers/oauth", json(input))))));
+for (const action of ["status", "complete", "cancel"] as const) {
+  server.post("/api/providers/oauth/" + action, ({ body }) =>
+    runRequest(parse(AttemptInput, body).pipe(Effect.flatMap((input) =>
+      agent(AttemptState, "/providers/oauth/" + action, json(input))))));
+}
 server.get("/api/work-items", async () => store.list());
 server.post("/api/work-items", async (request, reply) => {
   const item = await runRequest(parse(WorkItemInput, request.body).pipe(Effect.flatMap(store.create)));
@@ -30,12 +64,33 @@ server.get<{ Params: { id: string } }>("/api/work-items/:id/changes", async ({ p
 server.post<{ Params: { id: string } }>("/api/work-items/:id/start", async ({ params, body }) =>
   runRequest(Effect.gen(function* () {
     const item = yield* store.get(params.id);
-    const { prompt } = yield* parse(PromptInput, body);
-    return yield* agent(RunResult, "/start", { method: "POST", body: JSON.stringify({ item, prompt }) });
+    if (reviews.busy(item.id)) return yield* Effect.fail(new RequestError(409, "Wait for this Work Item's checks or update to finish."));
+    const { prompt, mode } = yield* parse(PromptInput, body);
+    const { selected } = store.model();
+    return yield* agent(RunResult, "/start", json({ item, prompt, mode, model: selected ?? undefined }));
   })));
 server.post<{ Params: { id: string } }>("/api/work-items/:id/stop", async ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.flatMap((item) =>
     agent(RunResult, `/items/${item.id}/stop`, { method: "POST" })))));
+
+server.get<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params }) =>
+  runRequest(store.get(params.id).pipe(Effect.map(() => reviews.state(params.id, store.source(params.id))))));
+
+function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
+  return runRequest(Effect.gen(function* () {
+    const item = yield* store.get(id);
+    const { tree } = yield* parse(ReviewInput, body);
+    const { run } = yield* agent(RunResult, "/active");
+    if (run?.workItemId === id) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
+    const source = store.source(id);
+    return yield* (action === "start"
+      ? reviews.start(item, source, tree)
+      : reviews.apply(item, source, tree).pipe(Effect.map((release) => ({ release }))));
+  }));
+}
+
+server.post<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params, body }) => reviewRequest(params.id, body, "start"));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/apply", ({ params, body }) => reviewRequest(params.id, body, "apply"));
 
 server.get<{ Params: { id: string }; Querystring: { after?: string } }>("/api/work-items/:id/events", async (request, reply) => {
   const item = await runRequest(store.get(request.params.id));
@@ -82,5 +137,6 @@ try {
 } finally {
   closing.abort();
   await server.close();
+  await reviews.close();
   store.close();
 }

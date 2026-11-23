@@ -50,6 +50,8 @@ Initial capabilities:
 - Use svipper to implement and check an update to its own Work Item page and a core API handler. Apply the build while an OpenCode run is streaming and make the browser stream reconnect during the handoff.
 - Verify that the updated page and API behavior are usable in the same tab without a refresh or manual restart. The tab keeps its view and draft, the same run continues, and all output arrives without gaps or duplicates.
 
+The browser self-development workflow adds provider setup, managed Git worktree creation, planning and implementation turns, and explicit review and application of a checked build.
+
 A basic queue for ready tasks is a first candidate to build through this loop. The same workflow can grow into dependency-aware scheduling, configurable agent capacity, structured planning, branching and Graph views. The [initial feature-complete goal](#4-initial-feature-complete-goal) describes the fuller intake and backlog workflow.
 
 ### Milestone 2 — Work Items, Task Splitting and Parallel Candidates

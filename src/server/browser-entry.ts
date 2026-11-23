@@ -7,7 +7,7 @@ export const html = `<!doctype html>
 // The installed entry point survives replacement of the Svelte bundle.
 export const browserEntry = `
 const target = document.getElementById("app");
-const state = { selected: null, draft: "", outputs: [], run: null, view: "work", newItem: { title: "", worktree: "", prompt: "" } };
+const state = { selected: null, draft: "", outputs: [], run: null, view: "work", provider: "", signIn: null, showReview: false, newItem: { title: "", repository: "", branch: "", prompt: "" } };
 let active, dispose, checking = false;
 async function check() {
   if (checking) return;

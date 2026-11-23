@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import { AbsolutePath, Location, Model, OpenCode, Provider, Session } from "@opencode/sdk/effect";
+import { AbsolutePath, Agent, Location, Model, OpenCode, Provider, Session } from "@opencode/sdk/effect";
 import { Deferred, Effect, Fiber, Stream } from "effect";
 import { parse, RequestError, runRequest, TurnInput } from "../shared/protocol.ts";
+import { registerProviderConnections } from "./provider-connections.ts";
 import { agentStore } from "./agent-store.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 
-const { SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_TOKEN: token, SVIPPER_MODEL: model } = process.env;
+const { SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_TOKEN: token, SVIPPER_MODEL: model, SVIPPER_REPOSITORY: repository } = process.env;
 if (!stateDir || !token) throw new Error("Start the agent host through the supervisor.");
 
 function configuredModel() {
@@ -75,12 +76,13 @@ const program = Effect.scoped(Effect.gen(function* () {
   server.addHook("onRequest", async (request) => {
     if (request.headers.authorization !== `Bearer ${token}`) throw new RequestError(403, "Agent host access denied.");
   });
+  registerProviderConnections(server, sdk, repository ?? process.cwd());
   server.get("/health", async () => ({ ready: true }));
   server.get("/active", async () => ({ run: database.active() }));
   server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async (request) =>
     database.snapshot(request.params.item, cursor(request.query.after)));
   server.post("/start", async (request) => runRequest(Effect.gen(function* () {
-    const { item, prompt } = yield* parse(TurnInput, request.body);
+    const { item, prompt, mode, model } = yield* parse(TurnInput, request.body);
     const run = yield* Effect.try({
       try: () => database.reserve(item.id, prompt),
       catch: (error) => error instanceof RequestError ? error : new RequestError(500, "Could not reserve an agent slot."),
@@ -92,7 +94,9 @@ const program = Effect.scoped(Effect.gen(function* () {
         location: Location.Ref.make({ directory: AbsolutePath.make(item.worktree) }),
       })).id;
       if (!existing) database.rememberSession(item.id, sessionID);
-      if (selectedModel) yield* sdk.sessions.switchModel({ sessionID, model: selectedModel });
+      const choice = model ? { providerID: Provider.ID.make(model.provider), id: Model.ID.make(model.model) } : selectedModel;
+      if (choice) yield* sdk.sessions.switchModel({ sessionID, model: choice });
+      if (mode) yield* sdk.sessions.switchAgent({ sessionID, agent: Agent.ID.make(mode) });
       yield* sdk.sessions.prompt({ sessionID, text: prompt });
     }).pipe(Effect.mapError(() => {
       database.status(run, "failed", "OpenCode could not accept the prompt. Check the configured provider and model.");

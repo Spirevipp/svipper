@@ -2,8 +2,10 @@ import { randomBytes } from "node:crypto";
 import { createServer, request as proxyRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { access, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { Effect } from "effect";
+import { access, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { Effect, Schema } from "effect";
+import { acceptedRef, git, repositoryRoot } from "./git-worktrees.ts";
+import { runRequest } from "../shared/protocol.ts";
 import { browserEntry, html } from "./browser-entry.ts";
 import { readManifest, stageRelease, startService, stopService, type ProcessService } from "./releases.ts";
 import { shutdownSignal } from "./server.ts";
@@ -14,16 +16,44 @@ const dependencies = await realpath(resolve("node_modules"));
 const releases = join(stateDir, "releases");
 const token = randomBytes(32).toString("hex");
 const agentToken = randomBytes(32).toString("hex");
+const backendToken = randomBytes(32).toString("hex");
 const control = join(stateDir, "control.json");
+const releaseMarker = join(stateDir, "active-release");
 const shutdown = shutdownSignal();
 await mkdir(releases, { recursive: true, mode: 0o700 });
 
-const initialManifest = await readManifest(source);
+const launchManifest = await readManifest(source);
+async function savedRelease() {
+  if (process.argv[2]) return null;
+  try {
+    const id = (await readFile(releaseMarker, "utf8")).trim();
+    if (!/^[a-f0-9-]{36}$/.test(id)) return null;
+    const manifest = await readManifest(join(releases, id));
+    return manifest.id === id && manifest.dependencies === launchManifest.dependencies && manifest.host === launchManifest.host ? manifest : null;
+  } catch {
+    return null;
+  }
+}
+const initialManifest = await savedRelease() ?? launchManifest;
 const initialDirectory = join(releases, initialManifest.id);
 await access(join(initialDirectory, "manifest.json")).catch(async () => {
   await stageRelease(source, releases, dependencies);
 });
-const env = { SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_TOKEN: agentToken };
+
+async function rememberRelease(id: string) {
+  const pending = releaseMarker + "." + process.pid;
+  try {
+    await writeFile(pending, id + "\n", { mode: 0o600 });
+    await rename(pending, releaseMarker);
+  } finally {
+    await rm(pending, { force: true });
+  }
+}
+const repository = await runRequest(repositoryRoot(resolve(process.env.SVIPPER_REPOSITORY ?? process.cwd())));
+const env = {
+  SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_TOKEN: agentToken,
+  SVIPPER_REPOSITORY: repository, SVIPPER_DEPENDENCY_ROOT: resolve("node_modules", ".."),
+};
 const agent = await Effect.runPromise(startService(initialDirectory, "agent-host.js", env));
 let backend: ProcessService | undefined;
 let activeId = initialManifest.id;
@@ -36,11 +66,28 @@ async function startBackend(directory: string, id: string) {
   return Effect.runPromise(startService(directory, "web-backend.js", {
     ...env,
     SVIPPER_AGENT_PORT: String(agent.port),
+    SVIPPER_BACKEND_TOKEN: backendToken,
     SVIPPER_RELEASE: id,
   }));
 }
 
-async function apply(directory: string) {
+const ApplyRequest = Schema.Struct({
+  directory: Schema.NonEmptyString,
+  acceptance: Schema.optionalKey(Schema.Struct({ commit: Schema.String, previous: Schema.NullOr(Schema.String) })),
+});
+type Acceptance = NonNullable<typeof ApplyRequest.Type.acceptance>;
+const commitId = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
+
+async function updateAcceptedSource({ commit, previous }: Acceptance) {
+  if (!commitId.test(commit) || (previous !== null && !commitId.test(previous))) throw new Error("Invalid accepted revision.");
+  try {
+    await runRequest(git(repository, ["update-ref", acceptedRef, commit, previous ?? "0".repeat(commit.length)]));
+  } catch {
+    throw new Error("The accepted source advanced. Create a new Work Item from the current revision.");
+  }
+}
+
+async function apply(directory: string, acceptance?: Acceptance) {
   if (applying) throw new Error("A release is already being applied.");
   applying = true;
   try {
@@ -52,10 +99,23 @@ async function apply(directory: string) {
     const path = staged.has(manifest.id)
       ? join(releases, manifest.id)
       : (await stageRelease(directory, releases, dependencies)).directory;
-    let replacement: ProcessService;
+    let replacement: ProcessService | undefined;
     try {
       replacement = await startBackend(path, manifest.id);
+      if (acceptance) await updateAcceptedSource(acceptance);
+      try {
+        await rememberRelease(manifest.id);
+      } catch (error) {
+        if (acceptance) {
+          const undo = acceptance.previous === null
+            ? ["update-ref", "-d", acceptedRef, acceptance.commit]
+            : ["update-ref", acceptedRef, acceptance.previous, acceptance.commit];
+          await runRequest(git(repository, undo));
+        }
+        throw error;
+      }
     } catch (error) {
+      await stopService(replacement?.child);
       if (!staged.has(manifest.id)) await rm(path, { recursive: true, force: true });
       throw error;
     }
@@ -80,7 +140,7 @@ function json(reply: ServerResponse, status: number, data: unknown) {
 function proxy(request: IncomingMessage, reply: ServerResponse, url: URL) {
   const upstream = proxyRequest({
     hostname: "127.0.0.1", port: backend?.port, path: url.pathname + url.search,
-    method: request.method, headers: request.headers,
+    method: request.method, headers: { ...request.headers, "x-svipper-supervisor": backendToken },
   }, (response) => {
     reply.writeHead(response.statusCode ?? 502, response.headers);
     response.once("error", () => reply.destroy());
@@ -111,10 +171,9 @@ const server = createServer(async (request, reply) => {
         if (length > 8192) return json(reply, 413, { message: "Release request too large." });
         body.push(chunk);
       }
-      const { directory } = JSON.parse(Buffer.concat(body).toString());
-      if (typeof directory !== "string") return json(reply, 400, { message: "Expected a release path." });
       try {
-        return json(reply, 200, await apply(resolve(directory)));
+        const { directory, acceptance } = Schema.decodeUnknownSync(ApplyRequest)(JSON.parse(Buffer.concat(body).toString()));
+        return json(reply, 200, await apply(resolve(directory), acceptance));
       } catch (error) {
         return json(reply, 409, { message: error instanceof Error ? error.message : "Could not apply the release." });
       }
@@ -152,6 +211,7 @@ const server = createServer(async (request, reply) => {
 
 try {
   backend = await startBackend(initialDirectory, activeId);
+  await rememberRelease(activeId);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(Number(process.env.SVIPPER_PORT ?? "7410"), "127.0.0.1", resolve);
