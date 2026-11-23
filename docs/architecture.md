@@ -16,6 +16,8 @@ An alternate Git index captures tracked edits and new files without modifying th
 
 Fastify delivers ordered output batches over server-sent events. The browser retains its current Work Item, unsent text and output position across a UI replacement. On reconnect, Fastify reads the next batch from the agent host's SQLite journal. The browser appends only entries beyond the last position it rendered.
 
+Each Svelte bundle uses content-based component style IDs. On replacement, the browser removes the outgoing bundle’s theme and component styles so CSS edits take effect in the open tab.
+
 ## Verification
 
 - `pnpm build` type-checks the server and Svelte code and produces the release artifacts.

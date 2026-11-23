@@ -26,6 +26,8 @@ export function mountApp(target: HTMLElement, tab: TabState) {
       await unmount(app);
     } finally {
       stylesheet.remove();
+      // The Vite configuration gives injected component styles a Svipper-specific prefix.
+      for (const style of document.head.querySelectorAll('style[id^="svipper-"]')) style.remove();
     }
   };
 }
