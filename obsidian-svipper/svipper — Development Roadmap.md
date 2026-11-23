@@ -7,7 +7,7 @@
 
 svipper will be developed incrementally, with the initial priority being the creation of a platform capable of managing its own development.
 
-The first major target is a functional, self-hosted version that can develop competing implementations of a feature, compare their results and incorporate a selected implementation into itself.
+The first major target is a functional, self-hosted version that can develop competing candidates for an improvement, compare their results and incorporate the selected implementation into itself.
 
 Once this workflow is operational, further development should increasingly happen through svipper itself.
 
@@ -31,52 +31,35 @@ Initial capabilities:
     
 - Chat sessions and streamed agent output.
     
-- Basic project navigation.
+- Basic project navigation and a Dashboard for active agents and tasks.
     
 - Ability to manage svipper's own source repository.
     
 
 **Completion target:** A user can open svipper, interact with an OpenCode agent and perform development work on the svipper project through its interface.
 
-### Milestone 2 — Features and Parallel Alternatives
+### Milestone 2 — Work Items, Task Splitting and Parallel Candidates
 
-Introduce structured feature management and independent implementations.
+Turn a request into a Work Item and support independent approaches to its tasks.
 
-Initial capabilities:
+- Submit a request through **New Work Item** and revisit it through **Work Items**.
+- Offer optional discussion, planning and guided task splitting. Let the user review the draft graph before implementation and take a direct route for simple requests.
+- Record task dependencies so shared work can be done once before candidates branch.
+- Associate chats with tasks and candidates and preserve their history.
+- Develop candidates concurrently in independent Git worktrees. Support starting from a common baseline or forking partial work at a specific revision with a chat handoff.
 
-- Create and manage features.
-    
-- Create multiple alternatives for a feature.
-    
-- Allocate independent Git worktrees.
-    
-- Associate agent sessions with alternatives.
-    
-- Execute alternative implementations concurrently.
-    
-- Preserve alternative state and development history.
-    
+**Completion target:** A user can turn a request into a Work Item and review its proposed tasks and dependencies. They can branch from an in-progress implementation and continue both candidates independently, with the new chat receiving the context needed to proceed.
 
-**Completion target:** A feature can be implemented in two or more independent alternatives without the implementations interfering with one another.
+### Milestone 3 — Graph, Previews and Comparison
 
-### Milestone 3 — Previews and Comparison
+Make work visible across open Work Items and provide tools to inspect and compare candidates.
 
-Introduce tools for examining and comparing alternative implementations.
+- Show all open Work Items in a top-down Graph overview, with the full task and candidate graph of each.
+- Open the corresponding Work Item in a dedicated graph detail view when the user clicks a node. Preselect that node and show its status, chat, outputs and available actions in an information block.
+- Inspect changes and results, launch live previews and compare candidates in the browser.
+- Continue refining candidates independently.
 
-Initial capabilities:
-
-- Inspect source changes and implementation results.
-    
-- Launch and monitor alternative application instances.
-    
-- Display running web application previews.
-    
-- Compare alternatives in the browser interface.
-    
-- Continue refining alternatives independently.
-    
-
-**Completion target:** The user can inspect and interact with multiple implementations of the same feature and decide which to use.
+**Completion target:** The user can see how open work fits together, drill into a specific node, and inspect competing implementations to decide which to use.
 
 ### Milestone 4 — Selection, Integration and Self-Update
 
@@ -84,7 +67,7 @@ Complete the initial self-development workflow.
 
 Initial capabilities:
 
-- Select a preferred alternative.
+- Record the selected candidate and the decision behind it.
     
 - Integrate the selected implementation into the project.
     
@@ -105,11 +88,11 @@ Introduce basic coordination of related development work.
 
 Initial capabilities:
 
-- Define dependencies between features.
+- Use task and Work Item dependencies to determine readiness.
     
 - Track readiness and completion.
     
-- Queue work pending prerequisite features.
+- Queue work until its prerequisites are satisfied.
     
 - Dispatch eligible agent tasks.
     
@@ -120,26 +103,15 @@ Initial capabilities:
 
 ## 3. Version 1 Acceptance Scenario
 
-The primary demonstration of v1 should be a self-development task.
+The primary demonstration of v1 should be a self-development Work Item.
 
-1. The user creates a feature requesting an improvement to the svipper interface.
-    
-2. Two alternatives are created, each using an independent worktree and OpenCode session.
-    
-3. Both alternatives are implemented in parallel.
-    
-4. Both versions of the interface are launched.
-    
-5. The user compares the results and selects one.
-    
-6. The selected implementation is integrated and validated.
-    
-7. The running svipper instance is updated to the selected implementation.
-    
-8. Existing project and session state remains available.
-    
+1. The user requests an improvement to the svipper interface and reviews a proposed plan with shared and candidate-specific work.
+2. The shared work is completed once. The user forks an in-progress implementation, then continues both candidates in independent worktrees and OpenCode chats.
+3. With more than one Work Item open, the user sees each full graph in the overview and opens a candidate's detail view directly from its node.
+4. The user previews both versions, compares the results and records a selection. The open Work Item's graph still shows the completed shared task and the candidate that was passed over.
+5. The selected implementation is integrated and validated, then activated. Existing Work Items, decisions and chats remain available after the update.
 
-A secondary demonstration should verify that a dependent task remains queued until its prerequisite feature is marked complete.
+A secondary demonstration should verify that a dependent task remains queued until its prerequisite is satisfied.
 
 Together, these demonstrate the essential v1 capabilities.
 
@@ -149,7 +121,7 @@ The following are intended capability areas rather than committed release assign
 
 ### Advanced Development Orchestration
 
-Expand feature dependencies, scheduling, background execution, agent coordination, review workflows and automation.
+Expand dependency handling, scheduling, background execution, agent coordination, review workflows and automation.
 
 ### Multiple Agent Runtimes
 
@@ -181,9 +153,9 @@ Develop procedures for creating project-specific svipper source forks and select
 
 Each instance must remain independently customizable.
 
-### Advanced Alternative Evaluation
+### Advanced Candidate Evaluation
 
-Expand alternative comparison to include automated testing, benchmarks, agent-generated evaluations, visual comparison and synthesis of multiple implementations.
+Expand candidate comparison to include automated testing, benchmarks, agent-generated evaluations, visual comparison and synthesis of multiple implementations.
 
 ## 5. Scope Boundaries for V1
 

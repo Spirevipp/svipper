@@ -52,17 +52,17 @@ The reusable foundation should provide a useful starting point, without limiting
 
 Shared improvements may eventually be transferred between different instances, but independent evolution must remain possible.
 
-### 2.3 Alternatives as First-Class Development Objects
+### 2.3 Candidates as First-Class Development Objects
 
 svipper must inherently support developing multiple competing solutions to the same problem.
 
-Alternatives may involve different implementations, architectures, designs, workflows or technologies.
+Candidates may involve different implementations, architectures, designs, workflows or technologies.
 
-Each alternative can be developed independently, potentially using different AI agents, tools and execution environments.
+Each candidate can be developed independently, potentially using different AI agents, tools and execution environments.
 
-The platform must support comparing their results, continuing work on individual alternatives, and selecting or combining implementations.
+The platform must support comparing their results, continuing work on individual candidates, and selecting or combining implementations.
 
-Alternatives are not simply separate chat conversations. They are persistent development objects with associated source code, execution state, history and results.
+Candidates are persistent development objects with associated source code, execution state, history and results.
 
 ### 2.4 AI Runtime Independence
 
@@ -89,11 +89,7 @@ Potential future runtimes include Pi and OpenAI Codex.
 
 ### 2.5 Persistent, Structured Development
 
-Development should not be organized exclusively around chat history.
-
-svipper should maintain structured information about features, alternatives, dependencies, implementation progress, execution environments and decisions.
-
-Agent conversations are associated with these objects rather than serving as their sole source of state.
+svipper maintains Work Items, tasks, candidates, dependencies, implementation progress, execution environments and decisions. Agent chats are linked to the work they support.
 
 This structure enables long-running work, resumable development, automated scheduling and meaningful comparison of results.
 
@@ -143,52 +139,27 @@ Work targeting the actual software or system being developed.
 
 Work targeting the project's svipper instance, such as implementing new development tools, UI views or integrations.
 
-Both tracks use the same underlying feature and execution model.
+Both tracks use the same Work Item and execution model.
 
 Tasks across the two tracks may depend on each other.
 
-For example, a task to integrate a new project feature into the svipper UI may depend on the project feature first being completed.
+For example, a task to expose a new project capability in the svipper UI may depend on the Work Item that delivers that capability.
 
-### 3.3 Features
+### 3.3 Work Items and Tasks
 
-A feature represents a desired change or capability.
+A Work Item begins with a user request and tracks its goal, requirements, progress and decisions. It can start with a single task and grow into a graph of tasks, dependencies, candidates and selection decisions. A task represents a distinct result needed to complete the Work Item. Work Item completion is assessed against its requirements independently of individual chat runs.
 
-It maintains requirements, progress, associated work and relationships to other features.
+The user can choose guided discussion, planning and task splitting when submitting a request. Discussion clarifies the goal, planning identifies the approach and open decisions, and task splitting proposes smaller pieces when useful. Shared work can be done once as a prerequisite for competing candidates.
 
-Features may have multiple competing alternatives.
+The default guided flow drafts the graph for review before implementation starts. The stages can be skipped for a direct request or used later to refine an existing Work Item. Downstream tasks can use the agreed requirements, decisions and relevant outputs from earlier work, with the source chats available for reference.
 
-A feature's completion is a separate concept from completion of an individual agent conversation or alternative implementation.
+### 3.4 Candidates
 
-### 3.4 Alternatives
-
-An alternative represents one candidate solution to a feature.
-
-Each alternative may have:
-
-- An independent Git branch and worktree.
-    
-- One or more associated agent sessions.
-    
-- Its own implementation history and iterations.
-    
-- Independent processes and execution resources.
-    
-- Tests, previews and generated artifacts.
-    
-- Status and evaluation results.
-    
-
-Alternatives should normally originate from the same feature baseline to support meaningful comparison.
-
-A chosen alternative may be promoted into the main project. Other alternatives can be retained for future reference or development.
+A candidate is one approach to satisfying a task. Competing candidates normally share a starting revision and acceptance criteria. Each can have its own worktree, agent sessions, execution resources, implementation history and results. Candidates that are passed over can be retained for later inspection or development.
 
 ### 3.5 Iterations
 
-Iterations represent successive refinements of an alternative.
-
-Unlike alternatives, iterations do not necessarily compete with one another; they represent the evolution of a particular implementation.
-
-This distinction allows svipper to represent both exploration and refinement without conflating them.
+Iterations represent successive refinements of a candidate. A user can explore a different direction by creating another candidate from the original baseline or from a point in the existing implementation.
 
 ### 3.6 Agent Sessions and Runs
 
@@ -196,13 +167,15 @@ An agent session represents a persistent conversation or working context associa
 
 A run represents a specific execution within that session.
 
-A feature or alternative may have multiple sessions for implementation, review, testing, discussion or specialized tasks.
+A task or candidate may have multiple chats for implementation, review and testing. The user can continue a chat or start a fresh one with the same task or candidate as context.
 
 Session history and execution status should remain accessible across application restarts where supported by the runtime.
 
 ### 3.7 Workspaces and Previews
 
 A workspace represents the source directory and execution resources used by a particular implementation.
+
+Sequential tasks can share a workspace while using separate chats. Candidates developed concurrently use independent worktrees and execution resources as needed.
 
 Previews provide ways to inspect the results of development.
 
@@ -212,40 +185,21 @@ Different types of projects may expose different preview capabilities.
 
 ### 3.8 Decisions
 
-svipper records decisions about competing alternatives.
-
-A decision can identify the chosen implementation, rejected alternatives, relevant comparisons and reasoning.
-
-Selection and integration are distinct operations: choosing an alternative does not necessarily mean it has already been merged or deployed.
+svipper records the selected candidate, the candidates passed over and the reasoning. Selection records the preferred result. Integration applies the selected revision and validates it in the target project.
 
 ## 4. Parallel Development and Comparison
 
 Parallel solution development is a core capability of svipper.
 
-When exploring a feature, the user may create multiple alternatives and develop them concurrently.
+The user may develop multiple candidates for a task concurrently, inspect their results and continue refining each before making a selection. Git worktrees provide independent source directories.
 
-Each alternative should operate independently wherever needed.
+### 4.1 Branching from Partial Work
 
-Git worktrees provide the initial basis for independent source environments.
+**Branch from here** starts a new candidate from an in-progress task or candidate. The new branch and worktree start at a specific Git revision. When the fork needs uncommitted edits, the user can review which changes go into a local checkpoint commit.
 
-The platform should coordinate:
+The new candidate starts with a fresh chat in its worktree. A handoff carries the relevant requirements, decisions, current implementation state and remaining work, plus the instruction for the new approach. The user can open the source chat at the fork point. Both lines of work can then continue independently.
 
-1. Creating alternatives from a shared baseline.
-    
-2. Assigning independent workspaces and agent sessions.
-    
-3. Running development work concurrently.
-    
-4. Collecting implementation results.
-    
-5. Presenting alternatives for inspection and comparison.
-    
-6. Supporting additional refinement.
-    
-7. Selecting and integrating the preferred solution.
-    
-
-### 4.1 Comparison Interfaces
+### 4.2 Comparison Interfaces
 
 The comparison interface should adapt to the type of work being performed.
 
@@ -253,25 +207,25 @@ For web applications, it may present multiple live running versions side by side
 
 For backend development, it may present code changes, architecture descriptions, test outcomes, benchmarks and runtime behavior.
 
-The user should be able to inspect each alternative and continue working on it without abandoning the comparison.
+The user should be able to inspect each candidate and continue working on it without abandoning the comparison.
 
-### 4.2 Promotion
+### 4.3 Promotion
 
-The selected alternative may be integrated into the project's primary development branch.
+The selected candidate may be integrated into the project's primary development branch.
 
 The integration process should preserve relevant history and handle conflicts or incompatibilities where necessary.
 
-The system should not assume that multiple alternatives can always be merged together.
+Combining compatible work from multiple candidates is a separate integration decision.
 
 ## 5. Dependencies and Execution Scheduling
 
-Features may declare dependencies on other features or development outcomes.
+Work Items and tasks may depend on other Work Items, tasks or development outcomes.
 
 For example:
 
-- Feature B requires Feature A to be complete.
+- An integration task waits for the shared implementation it depends on.
     
-- A platform integration requires a corresponding project capability.
+- A platform integration starts from a revision that contains the corresponding project capability.
     
 - A deployment task requires a successful implementation and validation.
     
@@ -284,7 +238,7 @@ The dependency model belongs to svipper rather than any individual agent runtime
 
 Initial scheduling can be simple, with more advanced orchestration introduced later.
 
-Feature dependencies, readiness, completion and execution state should remain explicit and inspectable.
+Dependencies, readiness, completion and execution state should remain explicit and inspectable.
 
 ## 6. High-Level Architecture
 
@@ -292,24 +246,14 @@ svipper consists conceptually of several cooperating subsystems.
 
 ### 6.1 Web Interface
 
-The main interface for interacting with projects, features, agents, alternatives and management tools.
+The web interface uses top-level tabs for **Dashboard**, **New Work Item**, **Work Items** and **Graph**.
 
-Responsibilities include:
+- **Dashboard** shows active agents and tasks and which work needs attention.
+- **New Work Item** is the main entry point for a request. Discussion, planning and task splitting are selected by default and can be toggled individually above the prompt.
+- **Work Items** provides a searchable list of requests.
+- **Graph** opens a top-down overview of all Work Items that are still open. Each appears with its full graph, including completed tasks and candidates passed over. Clicking a node opens that Work Item's graph in a dedicated detail view with the clicked node selected. An information block shows that node's status, chat, outputs and available actions. Selecting another node updates the block in place.
 
-- Chat and agent interaction.
-    
-- Project navigation.
-    
-- Feature and task management.
-    
-- Alternative comparison and selection.
-    
-- Previews and inspection tools.
-    
-- Project-specific UI extensions.
-    
-- Monitoring execution and system state.
-    
+The interface also supports candidate comparison, previews, inspection and project-specific extensions.
 
 ### 6.2 Application Backend
 
@@ -346,7 +290,7 @@ Future runtime support should account for different capabilities rather than enf
 
 ### 6.4 Workspace and Execution Management
 
-Responsible for allocating and managing resources associated with development alternatives.
+Responsible for allocating and managing resources associated with tasks and candidates.
 
 Resources may include:
 
@@ -365,7 +309,7 @@ Execution management should eventually support both local and remote workers.
 
 ### 6.5 Persistent State
 
-svipper requires persistent storage for project metadata, features, alternatives, sessions, dependencies, decisions and execution records.
+svipper requires persistent storage for project metadata, Work Items, tasks, candidates, sessions, dependencies, decisions and execution records.
 
 Application state must be independent from the source worktrees under development.
 
@@ -401,7 +345,7 @@ Potential capabilities include:
     
 - UI inspection and interaction.
     
-- Linking feedback to features and agent sessions.
+- Linking feedback to Work Items and agent sessions.
     
 
 ### 7.2 Server and Infrastructure Management
@@ -466,9 +410,9 @@ Initial choices:
 |---|---|
 |Product|Browser-first, self-hosted application|
 |Agent runtime|OpenCode|
-|Source management|Git with worktrees for alternatives|
+|Source management|Git with worktrees for parallel candidates|
 |Execution|Local, trusted machine or VM|
-|Parallel development|Independent alternatives and sessions|
+|Parallel development|Independent candidates and sessions|
 |Persistence|Local persistent application state|
 |Self-development|svipper manages its own repository|
 |Updating|External process supervision with recoverable deployment|
@@ -484,11 +428,11 @@ The initial architectural direction is validated when svipper can:
 
 1. Open and manage its own source repository.
     
-2. Develop features through persistent AI agent sessions.
+2. Turn a request into a Work Item, with guided planning and task splitting when useful.
     
-3. Create and execute multiple alternatives to one feature in parallel.
+3. Develop candidates in parallel using persistent agent sessions, including branching from partial work with the relevant chat context.
     
-4. Present implementations for comparison.
+4. Show the full graphs of open Work Items, open a selected node in its detail view and present candidates for comparison.
     
 5. Allow selecting and integrating a preferred implementation.
     
