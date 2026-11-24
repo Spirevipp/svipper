@@ -1,6 +1,6 @@
 ---
 Status: planned
-Timestamp: "2026-11-24T17:35:34.097Z"
+Timestamp: "2026-11-24T18:38:41+01:00"
 Commit: "345f938"
 ---
 
@@ -33,11 +33,11 @@ Explore a project-scoped vocabulary that can support several tags per Work Item.
 
 ## Model evaluation
 
-- Compare TypeSafe's Jev for typed choices and binary judgments with OpenAI's GPT-6 Luna on the Responses API using Structured Outputs for a constrained response. Evaluate both against a baseline that uses the entry point, the user's selection and simple rules. [TypeSafe API](https://api.typesafe.ai/redoc) · [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) · [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+- Compare TypeSafe's Jev with OpenAI's Decisions API (`POST /v1/decisions`), which currently uses `gpt-6-luna` and returns typed choices, probabilities or rubric scores. Try a fixed choice for request type and one yes/no question per approved tag so multiple tags can match in one call. Evaluate both against a baseline that uses the entry point, the user's selection and simple rules. If a step calls for generated fields or explanations, evaluate the Responses API with Structured Outputs for that step. [TypeSafe API](https://api.typesafe.ai/redoc) · [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) · [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 - Label a representative set of Svipper prompts and Work Items. Include terse actionable requests, exploratory Ideas, drafts of each type, mixed intent, follow-ups that need context and items with multiple tags. Keep a held-out set for comparison.
 - Compare per-class precision and recall, tag precision and recall, and the error rate at different abstention rates. Track how often a suggestion sends users to the wrong flow or asks an unnecessary question. Measure end-to-end latency and cost per usable suggestion, including failures and retries.
-- Test with the same minimum relevant context for each provider. Review the effect of sending project text to a hosted service and compare a local classifier if that limits adoption. Use synthetic or approved examples for provider evaluation.
-- Set acceptable error, latency and cost targets for each proposed step before evaluating the held-out set. Record the model and label or rubric versions, results and fallback behavior. Use the results to decide which steps warrant model assistance and whether any can share a provider.
+- Test with the same minimum relevant context for each provider. Review the effect of sending project text to a hosted service and compare a local classifier if that limits adoption. Use synthetic or approved examples for provider evaluation. Budget OpenAI Decisions usage through an API organization with API access and billing. Eligible ChatGPT Pro and Business API credit grants can fund the linked organization. [OpenAI API billing](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) · [API credit eligibility](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)
+- Set acceptable error, latency and cost targets for each proposed step before evaluating the held-out set. Record the endpoint, model and label or rubric versions, results and fallback behavior. Use the results to decide which steps warrant model assistance and whether any can share a provider.
 
 ## Acceptance
 
