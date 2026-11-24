@@ -1,7 +1,7 @@
 ---
 Status: planned
-Timestamp: "2026-11-24T19:37:54+01:00"
-Commit: "eebfe46"
+Timestamp: "2026-11-24T21:39:58+01:00"
+Commit: "33d97e5"
 ---
 
 # 24 — Feature Plan: Model and reasoning settings

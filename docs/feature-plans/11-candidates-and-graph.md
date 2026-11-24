@@ -1,7 +1,7 @@
 ---
 Status: in-progress
-Timestamp: "2026-11-24T20:34:34+01:00"
-Commit: "838dbfa"
+Timestamp: "2026-11-24T21:39:58+01:00"
+Commit: "33d97e5"
 ---
 
 # 11 — Feature Plan: Candidates, Graph and integration

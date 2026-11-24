@@ -1,7 +1,7 @@
 ---
 Status: planned
-Timestamp: "2026-11-23T20:29:49+01:00"
-Commit: "f7273cd"
+Timestamp: "2026-11-24T21:39:58+01:00"
+Commit: "33d97e5"
 ---
 
 # 13 — Feature Plan: Intake, backlog and scheduling

@@ -1,7 +1,7 @@
 ---
 Status: in-progress
-Timestamp: "2026-11-24T01:03:14+01:00"
-Commit: "806a671"
+Timestamp: "2026-11-24T21:39:58+01:00"
+Commit: "33d97e5"
 ---
 
 # 09 — Feature Plan: Work Items, tasks and chats

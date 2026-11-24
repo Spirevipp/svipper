@@ -1,7 +1,7 @@
 ---
 Status: planned
-Timestamp: "2026-11-24T20:35:58.794Z"
-Commit: null
+Timestamp: "2026-11-24T21:39:58+01:00"
+Commit: "33d97e5"
 ---
 
 # 26 — Feature Plan: Discussion Plans and work graphs

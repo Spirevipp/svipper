@@ -1,7 +1,7 @@
 ---
 Status: planned
-Timestamp: "2026-11-24T16:25:51+01:00"
-Commit: "3964828"
+Timestamp: "2026-11-24T21:39:58+01:00"
+Commit: "33d97e5"
 ---
 
 # 21 — Feature Plan: Agent-led project onboarding
