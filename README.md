@@ -27,6 +27,7 @@ Set `PORT` to override the public port in either mode. SQLite defaults to `.data
 
 - `src/server.ts` owns the server lifecycle through Effect. `src/api.ts` defines the shared HTTP contract used by the API implementation and Foldkit command.
 - `src/db.ts` uses Drizzle's native `effect-sqlite-bun` driver with `@effect/sql-sqlite-bun`. Drizzle is pinned to a release candidate for this integration. [Drizzle release notes](https://github.com/drizzle-team/drizzle-orm/releases/tag/v1.0.0-rc.6)
+- Server-side OpenCode integrations can import the embedded SDK from `@opencode/sdk/effect`. [OpenCode Effect SDK](https://opencode.ai/docs/build/sdk/effect/)
 - `vendor/effect` and `vendor/foldkit` are Git submodules pinned to the installed Effect and Foldkit releases. Start with `vendor/effect/packages/platform/bun` and `vendor/foldkit/examples` for source and examples.
 
 ## Agent run queue
