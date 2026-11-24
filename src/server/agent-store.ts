@@ -159,6 +159,16 @@ export function agentStore(path: string) {
   const hasCapacity = () => Number(activeCount.get()?.count) < allowedTurns();
   const execution = () => ({ limit: allowedTurns(), running: Schema.decodeUnknownSync(Schema.Array(Run))(active.all()) });
 
+  function transcript(item: string) {
+    const messages: { run: string; kind: string; text: string }[] = [];
+    for (const entry of recentChat.all(item).reverse()) {
+      const previous = messages.at(-1);
+      if (previous && previous.run === entry.runId && previous.kind === entry.kind) previous.text += String(entry.text);
+      else messages.push({ run: String(entry.runId), kind: String(entry.kind), text: String(entry.text) });
+    }
+    return messages.map((message) => (message.kind === "prompt" ? "User: " : "Agent: ") + message.text).join("\n\n").slice(-12000);
+  }
+
   return {
     close: () => db.close(),
     active: () => decodeRun(active.get()),
@@ -270,14 +280,20 @@ export function agentStore(path: string) {
       completed: graphCompletion.all().map((row) => String(row.id)),
       edges: graphEdges.all(),
     }),
-    transcript(item: string) {
-      const messages: { run: string; kind: string; text: string }[] = [];
-      for (const entry of recentChat.all(item).reverse()) {
-        const previous = messages.at(-1);
-        if (previous && previous.run === entry.runId && previous.kind === entry.kind) previous.text += String(entry.text);
-        else messages.push({ run: String(entry.runId), kind: String(entry.kind), text: String(entry.text) });
+    transcript,
+    prerequisiteContext(item: string) {
+      let remaining = 16000;
+      const context = [];
+      for (const { id, complete } of readiness(item).prerequisites) {
+        if (!complete) continue;
+        const chat = transcript(id);
+        if (!chat) continue;
+        const excerpt = ("Work Item " + id + "\n" + chat).slice(0, remaining);
+        context.push(excerpt);
+        remaining -= excerpt.length;
+        if (!remaining) break;
       }
-      return messages.map((message) => (message.kind === "prompt" ? "User: " : "Agent: ") + message.text).join("\n\n").slice(-12000);
+      return context.join("\n\n");
     },
     snapshot(item: string, after: number) {
       return {

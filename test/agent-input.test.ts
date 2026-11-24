@@ -81,6 +81,7 @@ test("the embedded OpenCode host handles input, queued work and planned restarts
         "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_CANCELLED", "CHECK_GUIDE",
         "HOLD_PARALLEL_A", "HOLD_PARALLEL_B",
         "HOLD_RESTART", "HOLD_FORCED_RESTART", "QUEUE_AFTER_RESTART",
+        "PREREQUISITE_NOTE",
       ];
       const prompt = tags.find((tag) =>
         body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(tag)));
@@ -93,6 +94,7 @@ test("the embedded OpenCode host handles input, queued work and planned restarts
         return;
       }
       const toolResult = body.messages.some((message) => message.role === "tool");
+      if (prompt === "QUEUE_FIRST") assert.match(JSON.stringify(body.messages), /Agreed prerequisite output/);
       const hasQuestion = body.tools?.some((tool) => tool.function.name === "question");
       const draftPlan = prompt === "CHECK_GUIDE" && !toolResult;
       if (draftPlan) assert(body.tools?.some((tool) => tool.function.name === "propose_work_item_tasks"));
@@ -127,7 +129,8 @@ test("the embedded OpenCode host handles input, queued work and planned restarts
           },
         }] });
       } else {
-        write({ content: toolResult ? "Continued after input." : "Second Work Item started." });
+        write({ content: prompt === "PREREQUISITE_NOTE" ? "Agreed prerequisite output." :
+          toolResult ? "Continued after input." : "Second Work Item started." });
       }
       if (!toolResult) await gates.get(prompt ?? "")?.wait;
       write({}, ask || draftPlan ? "tool_calls" : "stop");
@@ -322,7 +325,7 @@ test("the embedded OpenCode host handles input, queued work and planned restarts
     const next = await create("QUEUE_SECOND");
     const third = await create("QUEUE_THIRD");
     const removed = await create("QUEUE_CANCELLED");
-    const prerequisite = await create("Shared prerequisite");
+    const prerequisite = await create("PREREQUISITE_NOTE");
     assert.equal((await post(itemPath(first, "prerequisites"), { prerequisites: [prerequisite.id] })).status, 200);
     assert.deepEqual((await snapshot(first)).readiness, {
       complete: false, prerequisites: [{ id: prerequisite.id, complete: false }],
@@ -365,6 +368,8 @@ test("the embedded OpenCode host handles input, queued work and planned restarts
     await verifyDispatched(next, nextId);
     await verifyDispatched(third, thirdId);
     assert.equal((await snapshot(first)).run?.status, "queued");
+    const noteTurn = await start(prerequisite);
+    await verifyDispatched(prerequisite, noteTurn.id);
     assert.equal((await post(itemPath(prerequisite, "completion"), { complete: true })).status, 200);
     await verifyDispatched(first, firstId);
     assert.deepEqual((await snapshot(first)).readiness.prerequisites, [{ id: prerequisite.id, complete: true }]);

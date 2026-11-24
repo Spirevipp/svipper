@@ -135,7 +135,11 @@ const program = Effect.scoped(Effect.gen(function* () {
       if (mode) yield* sdk.sessions.switchAgent({ sessionID, agent: Agent.ID.make(mode) });
       if (taskPlan && mode === "plan") database.allowTaskPlan(run);
       if (forced) return yield* Effect.fail(new RequestError(409, "A restart interrupted this turn before dispatch."));
-      yield* sdk.sessions.prompt({ sessionID, text: prompt });
+      const priorWork = database.prerequisiteContext(item.id);
+      yield* sdk.sessions.prompt({
+        sessionID,
+        text: priorWork ? prompt + "\n\nReference context from completed prerequisite chats:\n\n" + priorWork : prompt,
+      });
     }).pipe(Effect.mapError(() => {
       if (database.current(item.id)?.id === run.id) {
         database.status(run, forced ? "interrupted" : "failed", forced
