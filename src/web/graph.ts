@@ -1,0 +1,429 @@
+import type { Task } from "../api"
+
+// Layered layout with virtual vertices and crossing reduction as described by
+// Gansner et al. in https://graphviz.org/documentation/TSE93.pdf.
+export const nodeWidth = 208
+export const nodeHeight = 92
+const columnGap = 88
+const nodeGap = 26
+const edgeGap = 16
+const componentGap = 52
+const margin = 32
+
+type Vertex = {
+  rank: number
+  order: number
+  y: number
+  height: number
+  incoming: Segment[]
+  outgoing: Segment[]
+}
+
+type Segment = {
+  left: Vertex
+  right: Vertex
+  leftOffset: number
+  rightOffset: number
+}
+
+type TaskNode = {
+  task: Task
+  waiting: boolean
+  vertex: Vertex
+  prerequisites: TaskNode[]
+  dependents: TaskNode[]
+}
+
+type Link = {
+  from: TaskNode
+  to: TaskNode
+  reversed: boolean
+  segments: Segment[]
+}
+
+const vertex = (rank: number, height: number): Vertex => ({
+  rank, order: 0, y: 0, height, incoming: [], outgoing: [],
+})
+
+const compareTasks = (a: Task, b: Task) => {
+  if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt
+  if (a.id === b.id) return 0
+  return a.id < b.id ? -1 : 1
+}
+
+const taskNodes = (tasks: readonly Task[]) => {
+  const sorted = tasks.toSorted(compareTasks)
+  const byId = new Map<string, TaskNode>()
+  for (const task of sorted) {
+    byId.set(task.id, { task, vertex: vertex(0, nodeHeight), waiting: false, prerequisites: [], dependents: [] })
+  }
+
+  for (const node of byId.values()) {
+    for (const id of new Set(node.task.prerequisiteIds.toSorted())) {
+      const prerequisite = byId.get(id)
+      if (prerequisite?.task.status !== "done") node.waiting = true
+      if (prerequisite === undefined || prerequisite === node) continue
+      node.prerequisites.push(prerequisite)
+      prerequisite.dependents.push(node)
+    }
+  }
+
+  return byId.values()
+}
+
+const connectedComponents = (nodes: Iterable<TaskNode>) => {
+  const components: TaskNode[][] = []
+  const isolated: TaskNode[] = []
+  const seen = new Set<TaskNode>()
+  for (const node of nodes) {
+    if (seen.has(node)) continue
+    if (node.prerequisites.length === 0 && node.dependents.length === 0) {
+      isolated.push(node)
+      continue
+    }
+    const component = [node]
+    seen.add(node)
+    for (const member of component) {
+      for (const neighbor of [...member.prerequisites, ...member.dependents]) {
+        if (seen.has(neighbor)) continue
+        seen.add(neighbor)
+        component.push(neighbor)
+      }
+    }
+    components.push(component)
+  }
+  return { components, isolated }
+}
+
+// Reverse DFS finish order is topological for a DAG. If stored data contains
+// a cycle, lay out the back edges in reverse and keep their original arrows.
+const rankNodes = (nodes: readonly TaskNode[]) => {
+  const seen = new Set<TaskNode>()
+  const finished: TaskNode[] = []
+  for (const root of nodes) {
+    if (seen.has(root)) continue
+    seen.add(root)
+    const stack = [{ node: root, children: root.dependents.values() }]
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!
+      const child = frame.children.next()
+      if (child.done) {
+        finished.push(frame.node)
+        stack.pop()
+      } else if (!seen.has(child.value)) {
+        seen.add(child.value)
+        stack.push({ node: child.value, children: child.value.dependents.values() })
+      }
+    }
+  }
+
+  const ordered = finished.reverse()
+  const positions = new Map(ordered.map((node, index) => [node, index]))
+  const next = new Map(ordered.map((node) => [node, [] as TaskNode[]]))
+  const links: Link[] = []
+  for (const from of nodes) {
+    for (const to of from.dependents) {
+      const reversed = positions.get(from)! > positions.get(to)!
+      next.get(reversed ? to : from)!.push(reversed ? from : to)
+      links.push({ from, to, reversed, segments: [] })
+    }
+  }
+
+  const incomingCounts = new Map<TaskNode, number>()
+  for (const node of ordered) {
+    for (const dependent of next.get(node)!) {
+      dependent.vertex.rank = Math.max(dependent.vertex.rank, node.vertex.rank + 1)
+      incomingCounts.set(dependent, (incomingCounts.get(dependent) ?? 0) + 1)
+    }
+  }
+
+  // Move tasks toward their dependents where this shortens the total link span.
+  // The longest path and all prerequisite ordering constraints stay fixed.
+  for (const node of ordered.reverse()) {
+    const dependents = next.get(node)!
+    if (dependents.length <= (incomingCounts.get(node) ?? 0)) continue
+    const firstDependentRank = dependents.reduce((rank, dependent) => Math.min(rank, dependent.vertex.rank), Infinity)
+    node.vertex.rank = firstDependentRank - 1
+  }
+
+  return links
+}
+
+const makeLayers = (nodes: readonly TaskNode[], links: readonly Link[]) => {
+  const layers: Vertex[][] = []
+  const insert = (entry: Vertex) => {
+    const layer = layers[entry.rank] ??= []
+    entry.order = layer.length
+    layer.push(entry)
+  }
+  for (const node of nodes) insert(node.vertex)
+
+  // A long link gets a zero-height vertex in every intervening layer, so
+  // ordering and spacing account for it just as they do for task cards.
+  for (const link of links) {
+    let left = (link.reversed ? link.to : link.from).vertex
+    const end = (link.reversed ? link.from : link.to).vertex
+    for (let rank = left.rank + 1; rank <= end.rank; rank++) {
+      const right = rank === end.rank ? end : vertex(rank, 0)
+      if (right !== end) insert(right)
+      const segment = { left, right, leftOffset: 0, rightOffset: 0 }
+      left.outgoing.push(segment)
+      right.incoming.push(segment)
+      link.segments.push(segment)
+      left = right
+    }
+  }
+  return layers
+}
+
+const neighborOrders = (entry: Vertex, incoming: boolean) => (
+  incoming ? entry.incoming.map(({ left }) => left.order) : entry.outgoing.map(({ right }) => right.order)
+).sort((a, b) => a - b)
+
+const medianOrder = (orders: readonly number[], fallback: number) => {
+  if (orders.length === 0) return fallback
+  return (orders[Math.floor((orders.length - 1) / 2)]! + orders[Math.floor(orders.length / 2)]!) / 2
+}
+
+// Crossing count equals the number of inversions between adjacent layers.
+// The Fenwick tree counts earlier targets below each current target.
+const countCrossings = (layers: readonly Vertex[][]) => {
+  let crossings = 0
+  for (let rank = 1; rank < layers.length; rank++) {
+    const counts = new Uint32Array(layers[rank]!.length + 1)
+    let placed = 0
+    for (const { outgoing } of layers[rank - 1]!) {
+      for (const { right } of outgoing) {
+        let atOrAbove = 0
+        for (let i = right.order + 1; i > 0; i -= i & -i) atOrAbove += counts[i]!
+        crossings += placed - atOrAbove
+      }
+      for (const { right } of outgoing) {
+        for (let i = right.order + 1; i < counts.length; i += i & -i) counts[i] = counts[i]! + 1
+        placed++
+      }
+    }
+  }
+  return crossings
+}
+
+const crossingChange = (upper: readonly number[], lower: readonly number[]) => {
+  let change = 0
+  let less = 0
+  let atMost = 0
+  for (const order of upper) {
+    while (less < lower.length && lower[less]! < order) less++
+    atMost = Math.max(atMost, less)
+    while (atMost < lower.length && lower[atMost] === order) atMost++
+    // Equal target positions share an endpoint and do not count as crossings.
+    change += lower.length - atMost - less
+  }
+  return change
+}
+
+const transpose = (layer: Vertex[]) => {
+  const orders = new Map(layer.map((entry) => [
+    entry, { incoming: neighborOrders(entry, true), outgoing: neighborOrders(entry, false) },
+  ]))
+  for (let i = 0; i + 1 < layer.length; i++) {
+    const upper = layer[i]!
+    const lower = layer[i + 1]!
+    const a = orders.get(upper)!
+    const b = orders.get(lower)!
+    if (crossingChange(a.incoming, b.incoming) + crossingChange(a.outgoing, b.outgoing) < 0) {
+      layer[i] = lower
+      layer[i + 1] = upper
+      lower.order = i
+      upper.order = i + 1
+    }
+  }
+}
+
+// Median sweeps followed by adjacent swaps, keeping the best measured order.
+const reduceCrossings = (layers: Vertex[][]) => {
+  let bestCount = countCrossings(layers)
+  let best = layers.map((layer) => [...layer])
+  const reverse = layers.toReversed()
+  for (let pass = 0; pass < 12 && bestCount > 0; pass++) {
+    const forward = pass % 2 === 0
+    const sweep = forward ? layers : reverse
+    for (const layer of sweep.slice(1)) {
+      const scores = new Map(layer.map((entry) => [entry, medianOrder(neighborOrders(entry, forward), entry.order)]))
+      layer.sort((a, b) => scores.get(a)! - scores.get(b)! || a.order - b.order)
+      layer.forEach((entry, index) => { entry.order = index })
+    }
+    for (const layer of sweep) transpose(layer)
+
+    const crossings = countCrossings(layers)
+    if (crossings < bestCount) {
+      bestCount = crossings
+      best = layers.map((layer) => [...layer])
+    }
+  }
+  for (const layer of best) layer.forEach((entry, index) => { entry.order = index })
+  return best
+}
+
+const layerOffsets = (layer: readonly Vertex[]) => {
+  let offset = 0
+  return layer.map((entry, index) => {
+    if (index > 0) {
+      const previous = layer[index - 1]!
+      const gap = entry.height > 0 && previous.height > 0 ? nodeGap : edgeGap
+      offset += (entry.height + previous.height) / 2 + gap
+    }
+    return offset
+  })
+}
+
+const assignCoordinates = (layers: Vertex[][]) => {
+  const rows = layers.map((layer) => {
+    const offsets = layerOffsets(layer)
+    const midpoint = offsets[offsets.length - 1]! / 2
+    layer.forEach((entry, index) => { entry.y = offsets[index]! - midpoint })
+    return { layer, offsets, midpoint }
+  })
+  const reverse = rows.toReversed()
+
+  // Project each layer's preferred positions onto its minimum-spacing
+  // constraints using weighted isotonic regression (pool adjacent violators).
+  // Alternating sweeps align neighbors. Extra weight straightens long links.
+  for (let pass = 0; pass < 24; pass++) {
+    let largestMove = 0
+    for (const { layer, offsets, midpoint } of pass % 2 === 0 ? rows : reverse) {
+      const blocks: { end: number; weight: number; sum: number }[] = []
+      for (const [index, entry] of layer.entries()) {
+        let weight = 0.08
+        let sum = -midpoint * weight
+        const offset = offsets[index]!
+        for (const { left, right } of [...entry.incoming, ...entry.outgoing]) {
+          const neighbor = left === entry ? right : left
+          const strength = entry.height === 0 && neighbor.height === 0 ? 4 : 1
+          weight += strength
+          sum += (neighbor.y - offset) * strength
+        }
+        const block = { end: index + 1, weight, sum }
+        while (blocks.length > 0) {
+          const previous = blocks[blocks.length - 1]!
+          if (previous.sum / previous.weight <= block.sum / block.weight) break
+          blocks.pop()
+          block.sum += previous.sum
+          block.weight += previous.weight
+        }
+        blocks.push(block)
+      }
+      let index = 0
+      for (const { end, weight, sum } of blocks) {
+        for (; index < end; index++) {
+          const entry = layer[index]!
+          const y = offsets[index]! + sum / weight
+          largestMove = Math.max(largestMove, Math.abs(y - entry.y))
+          entry.y = y
+        }
+      }
+    }
+    if (largestMove < 0.1) break
+  }
+}
+
+const assignPorts = (entry: Vertex) => {
+  const incoming = entry.incoming.toSorted((a, b) => a.left.order - b.left.order)
+  const outgoing = entry.outgoing.toSorted((a, b) => a.right.order - b.right.order)
+  const offset = (index: number, count: number) =>
+    Math.round((index - (count - 1) / 2) * Math.min(10, (nodeHeight - 28) / Math.max(1, count - 1)))
+  incoming.forEach((segment, index) => { segment.rightOffset = offset(index, incoming.length) })
+  outgoing.forEach((segment, index) => { segment.leftOffset = offset(index, outgoing.length) })
+}
+
+const columnX = (rank: number) => margin + rank * (nodeWidth + columnGap)
+
+const edgePath = ({ from, to, reversed, segments }: Link) => {
+  const arrowGap = 4
+  const first = segments[0]!
+  const last = segments[segments.length - 1]!
+  const startX = columnX(first.left.rank) + nodeWidth + (reversed ? arrowGap : 0)
+  const endX = columnX(last.right.rank) - (reversed ? 0 : arrowGap)
+  const startY = first.left.y + first.leftOffset
+  const endY = last.right.y + last.rightOffset
+  const path = [`M ${startX} ${startY}`]
+  for (const segment of segments) {
+    const { left, right, leftOffset, rightOffset } = segment
+    const x1 = segment === first ? startX : columnX(left.rank) + nodeWidth
+    const x2 = segment === last ? endX : columnX(right.rank)
+    const y1 = left.y + leftOffset
+    const y2 = right.y + rightOffset
+    if (segment !== first) path.push(`H ${x1}`)
+    if (y1 === y2) {
+      path.push(`H ${x2}`)
+    } else {
+      const control = Math.round((x2 - x1) * 0.45)
+      path.push(`C ${x1 + control} ${y1}, ${x2 - control} ${y2}, ${x2} ${y2}`)
+    }
+  }
+  const arrowX = reversed ? startX : endX
+  const arrowY = reversed ? startY : endY
+  const tailX = arrowX + (reversed ? 7 : -7)
+  path.push(`M ${tailX} ${arrowY - 4} L ${arrowX} ${arrowY} L ${tailX} ${arrowY + 4}`)
+  return { from: from.task.id, to: to.task.id, path: path.join(" ") }
+}
+
+const card = ({ task, waiting, vertex: entry }: TaskNode) => ({
+  task, waiting, column: entry.rank, x: columnX(entry.rank), y: entry.y - nodeHeight / 2,
+})
+
+const computeLayout = (tasks: readonly Task[]) => {
+  const { components, isolated } = connectedComponents(taskNodes(tasks))
+  const nodes: ReturnType<typeof card>[] = []
+  const edges: ReturnType<typeof edgePath>[] = []
+  let bottom = 0
+  let right = 0
+  for (const component of components) {
+    const links = rankNodes(component)
+    const layers = reduceCrossings(makeLayers(component, links))
+    assignCoordinates(layers)
+
+    let top = Infinity
+    for (const layer of layers) {
+      for (const entry of layer) top = Math.min(top, Math.round(entry.y) - entry.height / 2)
+    }
+
+    const offset = (nodes.length === 0 ? margin : bottom + componentGap) - top
+    for (const layer of layers) {
+      for (const entry of layer) {
+        entry.y = Math.round(entry.y) + offset
+        bottom = Math.max(bottom, entry.y + entry.height / 2)
+        if (entry.height > 0) assignPorts(entry)
+      }
+    }
+    right = Math.max(right, columnX(layers.length - 1) + nodeWidth)
+    component.sort((a, b) => a.vertex.rank - b.vertex.rank || a.vertex.order - b.vertex.order)
+    for (const node of component) nodes.push(card(node))
+    for (const link of links) edges.push(edgePath(link))
+  }
+
+  if (isolated.length > 0) {
+    const columns = Math.min(isolated.length, 4, Math.max(2, Math.round(Math.sqrt(isolated.length))))
+    const top = nodes.length === 0 ? margin : bottom + componentGap
+    for (const [index, node] of isolated.entries()) {
+      const column = index % columns
+      const y = top + Math.floor(index / columns) * (nodeHeight + nodeGap)
+      const x = margin + column * (nodeWidth + nodeGap)
+      nodes.push({ ...card(node), column, x, y })
+      right = Math.max(right, x + nodeWidth)
+      bottom = Math.max(bottom, y + nodeHeight)
+    }
+  }
+
+  return { nodes, edges, width: right > 0 ? right + margin : 0, height: bottom > 0 ? bottom + margin : 0 }
+}
+
+// Foldkit preserves the immutable task array while selection or draft fields change.
+const layouts = new WeakMap<readonly Task[], ReturnType<typeof computeLayout>>()
+
+export const layoutGraph = (tasks: readonly Task[]) => {
+  const cached = layouts.get(tasks)
+  if (cached !== undefined) return cached
+  const layout = computeLayout(tasks)
+  layouts.set(tasks, layout)
+  return layout
+}
