@@ -1,6 +1,6 @@
 # Milestone plans
 
-The v1 foundation has five capability milestones. The initial feature-complete goal has no delivery sequence.
+The v1 foundation has five capability milestones. The initial feature-complete goal begins with generic intake and Discussion Plans.
 
 [Plan format and lifecycle](../planning.md)
 

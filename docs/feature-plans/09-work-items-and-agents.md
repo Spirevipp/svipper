@@ -8,22 +8,24 @@ Commit: "806a671"
 
 ## Description
 
-A Work Item starts as a request. Track its goals, requirements, decisions and progress independently of any individual chat run. Begin with one implicit task and grow a graph when needed. Each task describes a distinct result.
+A Work Item is one agent thread with a purpose, status and history. A Discussion and an Implementation are both Work Item types. A Work Item can stand alone or belong to a [work graph](26-discussion-plans-and-work-graphs.md). Its type may change as the work develops.
 
-## Guided intake
+## Generic entry point
 
-**New Work Item** offers discussion, planning and guided task splitting, selected by default and individually overridable. Discussion clarifies the goal. Planning identifies approaches and open decisions. Splitting proposes smaller tasks and dependencies so candidates can share prerequisite work. Review the draft graph before authorizing implementation. Simple requests can go directly to work, and stages can be invoked again as requirements evolve.
+Replace the guided-stage checkboxes with one **New** composer for Svipper intake. Buttons select a type explicitly or hand the choice to **Auto**. An explicit choice takes precedence. Auto uses [request classification](22-request-classification.md) and shows the chosen route so the user can correct it. Use Discussion as the normal starting point, including when an automatic choice is inconclusive. Supported intake destinations such as Thoughts and Ideas can use the same entry point while retaining their existing meaning.
 
-Pass agreed requirements, decisions and relevant outputs to downstream tasks, keeping source chats accessible. A shaped Idea can carry these into a Work Item that begins with discovery.
+A Discussion can produce a Markdown Plan and continue as a single Implementation Work Item in the same thread. It can also become the root of a work graph. The user can request either action when it suits the work. A concrete request may start as Implementation directly. Starting or queuing code changes remains an explicit action governed by [execution scheduling](13-intake-and-scheduling.md#admission-and-queueing).
 
-See [request classification](22-request-classification.md) for proposed intake suggestions and [Work Item tagging](22-request-classification.md#work-item-tagging).
+## Threads and execution
 
-## Agent execution
+A thread can contain many turns. Keep the conversation, decisions, artifacts and progress available when a Work Item changes type or joins a graph. Each child Work Item and candidate has its own thread with a link to its source. Keep Svipper's thread identity stable across runtime session changes and preserve the transcript and execution state through restarts where the runtime supports it.
 
-A session holds persistent runtime context. A run executes one turn in that session. Tasks and candidates can have several chats for implementation, review and testing. Continue an existing chat or open a fresh one with the same work as context. Preserve session history and execution state through restarts where the runtime supports it. Sequential tasks may reuse a workspace with separate chats.
+The first browser workflow uses a dedicated Git worktree per Work Item and supports planning and implementation turns, cancellation, output replay, change review and checked builds. The revised workflow selects a workspace at implementation dispatch according to the [execution mode](13-intake-and-scheduling.md#admission-and-queueing). Work Items remain searchable and revisitable from the Work Items tab.
 
-The first browser workflow connects a provider and model, creates a dedicated Git worktree, and supports planning and implementation turns, cancellation, output replay, change review and checked builds. An accepted local Git revision can seed later work. Work Items should become searchable and revisitable from the Work Items tab.
+## Acceptance
 
-See [branching and comparison](11-candidates-and-graph.md), [agent activity](10-dashboard.md) and the [self-development checkpoint](../work-plans/completed/18-self-development-checkpoint.md).
+- Start a Discussion from New without allocating an implementation workspace. A clear implementation request can take the direct route by manual choice or Auto.
+- Correct an automatic route, keep the original prompt and verify that choosing a route leaves code execution awaiting authorization.
+- Convert a Discussion into standalone implementation and retain its thread, Plan and decisions. Start a work graph from the same thread when the scope grows.
 
-See [model and reasoning settings](24-model-selection-by-task-and-workflow-step.md) for agent, chat, task and workflow overrides.
+See [branching and comparison](11-candidates-and-graph.md), [agent activity](10-dashboard.md), [model and reasoning settings](24-model-selection-by-task-and-workflow-step.md) and the [self-development checkpoint](../work-plans/completed/18-self-development-checkpoint.md).

@@ -8,21 +8,21 @@ Commit: "01f70f1"
 
 ## Description
 
-Evaluate whether a classifier can help Svipper interpret new prompts, suggest the next step during intake and propose tags for Work Items. Add classification where it reduces manual sorting or avoids an unnecessary agent turn. Choose a provider and rollout scope after measuring each use case.
+Support automatic routing in the [generic New composer](09-work-items-and-agents.md#generic-entry-point) and classify each node proposed by the [work-graph agent](26-discussion-plans-and-work-graphs.md#generate-a-work-graph). Evaluate optional triage suggestions and tags separately. Choose the intake classifier after measuring the routing use case.
 
 ## Classifying a new prompt
 
-Use the existing intake terms. A **Thought** is a quick capture for later. An **Idea** is a concept the user wants to explore or shape. A **Work Item** describes a concrete outcome the user wants to pursue. Include an **unclear** outcome for prompts with insufficient context or conflicting intent. Short prompts can still describe concrete work.
+Use the same destination names as the composer. A **Thought** is a quick capture for later. An **Idea** is a concept the user wants to explore or shape. A **Discussion** Work Item explores an open question, a possible approach or a decision. An **Implementation** Work Item describes an actionable code change. Include an **unclear** outcome for prompts with insufficient context or conflicting intent. Auto can fall back to Discussion or accept a manual choice. Short prompts can still describe concrete work.
 
-Propose request type and maturity independently. For example, a prompt can be a draft of a Thought, Idea or Work Item. A Work Item draft may already identify the desired outcome and still need decisions about scope or acceptance criteria. Read the actual saved-draft state from the [composer](14-input-and-chat.md#server-backed-drafts). Use the model to assess the content and the application to track whether the input was saved, submitted or authorized.
+Assess request type and maturity independently. For example, a prompt can be a draft of a Thought, Idea or Work Item. A Work Item draft may already identify the desired outcome and still need decisions about scope or acceptance criteria. Read the actual saved-draft state from the [composer](14-input-and-chat.md#server-backed-drafts). Use the model to assess the content and the application to track whether the input was saved, submitted or authorized.
 
 ## Candidate workflow steps
 
 | Flow | What the classifier could suggest |
 | --- | --- |
-| New prompt | Save as a Thought, explore as an Idea, prepare a Work Item, or leave the choice to the user. An explicit selection in the composer takes precedence. |
+| New prompt in Auto | Route to Thought, Idea, Discussion or Implementation. An explicit selection in the composer takes precedence. |
 | Idea triage | Indicate whether the next step is clarification, discussion or planning. Reassess after material edits or answers when the suggestion is still relevant. |
-| Guided Work Item intake | Flag a requirement or dependency that needs clarification, or suggest proceeding to planning or task review. Keep the user's selected stages and the existing execution authorization. |
+| Work-graph generation | Assign a Work Item type to each node. The graph agent classifies each outcome while reading the full Plan and proposing dependencies. Review and correct node types when reviewing the graph. |
 | Work Item organization | Suggest topic tags during creation or review so related Work Items can be found by search or filtering. |
 
 Suggestions are reviewable and overridable. If a suggestion describes an older revision of the input, discard it. When the classifier abstains, times out, refuses or returns invalid output, preserve the input and allow the user to choose the next step manually. Converting, starting or queuing work follows the existing Svipper workflow and authorization rules.
@@ -41,14 +41,16 @@ Explore a project-scoped vocabulary that can support several tags per Work Item.
 
 ## Acceptance
 
-- The evaluation documents whether the classifier improves each proposed step over the baseline and what remains a manual choice. Release placement follows that evaluation.
-- For any step selected for implementation, verify that the user can correct a suggestion and continue after missing, invalid or stale results. Verify that saved drafts and execution authorization follow the existing flow.
+- Evaluate Auto routing against a Discussion default with manual selection. Include prompts that need a decision and short prompts ready for implementation. Verify explicit choices, fallback, correction and preservation of saved drafts and execution authorization.
+- Review generated graphs with mixed Discussion and Implementation nodes. Verify that the user can correct the type of any node before adoption.
+- Decide whether optional triage and tagging warrant rollout after comparing each with its baseline.
 - If tagging is selected, verify that several accepted tags can be stored, edited and used to filter Work Items, and that a later suggestion preserves user edits.
 
 ## Depends on
 
 - [Intake, backlog and scheduling](13-intake-and-scheduling.md) for Thought capture, Idea triage and admission.
-- [Work Items, tasks and chats](09-work-items-and-agents.md#guided-intake) for guided intake and Work Item review.
+- [Work Items, tasks and chats](09-work-items-and-agents.md#generic-entry-point) for the New composer and Work Item types.
+- [Discussion Plans and work graphs](26-discussion-plans-and-work-graphs.md) for classifying proposed graph nodes.
 - [Composer input, drafts and chat rendering](14-input-and-chat.md#server-backed-drafts) for saved-draft behavior.
 
 ## Related plan

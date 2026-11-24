@@ -23,6 +23,12 @@ Resolve the Svipper source and the Work Item target as separate paths. For a sub
 
 Before recommending the submodule layout in Getting Started, verify that a fresh project checkout can initialize the pinned fork and launch Svipper. Create project and Svipper update Work Items from their respective repositories, verify each agent working directory, and exercise the checked self-update flow. Confirm that project candidate worktrees run the project's checks, including submodule initialization where the project requires it. Git documents incomplete submodule support with linked worktrees. [Git worktree documentation](https://git-scm.com/docs/git-worktree#_bugs)
 
+## Improve the project's Svipper fork
+
+**Improve** is the primary entry point for developing a project's Svipper fork from that project's instance. It uses the [generic New composer](09-work-items-and-agents.md#generic-entry-point) with the fork selected as the target. A request can begin as a Discussion and use the same Plan, graph and review workflow as project work. Implementation uses [Queued on main](13-intake-and-scheduling.md#implementation-modes) by default, against the fork's checkout. Show the target repository and execution mode before authorization so users can verify where a change will land.
+
+Begin implementing Improve only after Svipper is ready for development of other projects. The [project onboarding verification](21-agent-led-project-onboarding.md#acceptance) provides an initial external-project scenario. The full readiness criteria remain open.
+
 ## Upstream changes and contributions
 
 For a fork with its own repository, use `origin` for the project fork and `upstream` for canonical Svipper. Agents should use normal Git history, diffs and reviewable branches for user-initiated sync and contribution work. Automated upstream synchronization remains outside the [v1 foundation scope](../milestone-plans/completed/07-v1-foundation.md#scope-boundaries).

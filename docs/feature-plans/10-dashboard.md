@@ -14,7 +14,7 @@ The Dashboard shows each unfinished turn with an outstanding input request. The 
 
 Extend the Dashboard as intake and scheduling become available. Show requests that outlive a turn, support suggestion cards and multiple executing agents, and keep the recent history ordered and bounded.
 
-The Svipper logo, name and Home icon form a single Dashboard control. Users enter work through New Work Item and return through Work Items. Graph provides the overview and node detail views. Settings groups configuration, including Providers. Inbox and Ideas belong to the feature-complete intake goal.
+The Svipper logo, name and Home icon form a single Dashboard control. The [generic New composer](09-work-items-and-agents.md#generic-entry-point) will replace New Work Item as the entry point. Users return through Work Items. Graph provides the overview and node detail views. Settings groups configuration, including Providers. Inbox and Ideas belong to the feature-complete intake goal.
 
 See the [implemented Dashboard split](../work-plans/completed/20-dashboard-sections.md), [Graph views](11-candidates-and-graph.md) and [intake](13-intake-and-scheduling.md).
 

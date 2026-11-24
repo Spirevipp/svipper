@@ -18,7 +18,7 @@ Fork from the original baseline or a specific revision of an in-progress task or
 
 ## Graph and comparison
 
-Show Work Items, tasks and candidates on one scrollable canvas, including completed nodes and candidates passed over. Draw dependencies between Work Items on the same canvas. A searchable dropdown jumps to open nodes and prioritizes turns that are queued, running or waiting for input. Hovering over or selecting a node shows a summary with its status, task description and prerequisite progress. **Open Work Item** opens its chat, outputs and actions in the standard Work Item view.
+Show standalone Work Items, work graphs and candidates on one scrollable canvas, including completed nodes and candidates passed over. In a [work graph](26-discussion-plans-and-work-graphs.md), show the end goal above its related Work Items and indicate which links are prerequisites. Distinguish those links from grouping and from candidate forks. A searchable dropdown jumps to open nodes and prioritizes turns that are queued, running or waiting for input. Hovering over or selecting a node shows its type, status, outcome or open question, and prerequisite progress. **Open Work Item** opens its thread, outputs and actions in the standard Work Item view.
 
 Select a node to access candidate comparison for its Work Item below the canvas. Compare live web previews side by side. For backend work, inspect diffs, architecture descriptions, test outcomes, benchmarks and runtime behavior. Other projects can preview generated files, logs or interactive tools. Keep candidates available for further independent refinement during comparison.
 

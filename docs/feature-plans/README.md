@@ -19,3 +19,4 @@ Product behavior, architecture decisions and longer-term directions. See the [mi
 - [23 — Subscription and API usage tracker](23-subscription-and-api-usage-tracker.md) · planned
 - [24 — Model and reasoning settings](24-model-selection-by-task-and-workflow-step.md) · planned
 - [25 — Complexity-based model and reasoning selection](25-complexity-based-model-and-reasoning-selection.md) · planned
+- [26 — Discussion Plans and work graphs](26-discussion-plans-and-work-graphs.md) · planned

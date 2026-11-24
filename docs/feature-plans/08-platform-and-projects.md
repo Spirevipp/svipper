@@ -14,7 +14,7 @@ Svipper is a browser-first environment for developing, experimenting with, manag
 
 For Svipper itself, the launch checkout is both the Svipper source and the project it develops. The supervisor resolves that Git root at startup and honors `SVIPPER_REPOSITORY` for an explicit source checkout. New Work Items start from a branch or the accepted Svipper revision in that repository. The instance keeps its runtime state, releases and dedicated agent worktrees in its state directory, outside the source checkout. See the [running instructions](../running.md#develop-svipper-in-the-browser) and [self-development checkpoint](../work-plans/completed/18-self-development-checkpoint.md).
 
-Use this layout as the reference for other forks. The shared Work Item workflow takes a selected repository and revision and creates a worktree from that revision. Each fork defines its repository selection and development setup. For example, a fork may offer a repository picker for a project spanning several repositories. See [source fork layouts](17-project-specialization.md#source-layouts) and [project onboarding](21-agent-led-project-onboarding.md).
+Use this layout as the reference for other forks. The [planned execution modes](13-intake-and-scheduling.md#implementation-modes) select the implementation workspace at dispatch, with queued work on the target repository's main checkout by default. Each fork defines its repository selection and development setup. For example, a fork may offer a repository picker for a project spanning several repositories. See [source fork layouts](17-project-specialization.md#source-layouts) and [project onboarding](21-agent-led-project-onboarding.md).
 
 ## Implementation details
 
