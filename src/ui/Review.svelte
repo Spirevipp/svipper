@@ -15,6 +15,8 @@
   let result = $state<BuildState>({ build: null, canApply: false });
   let failure = $state("");
   let busy = $state(false);
+  let restartMinutes = $state<number | undefined>(undefined);
+  const deadlineLabel = $props.id();
   const endpoint = $derived("/api/work-items/" + id);
   const build = $derived(result.build);
   const reviewed = $derived(changes?.tree === build?.tree);
@@ -67,7 +69,11 @@
     failure = "";
     busy = true;
     try {
-      await runRequest(requestJson(Applied, endpoint + "/apply", jsonBody({ tree: changes.tree })));
+      const restartAt = build?.restartRequired && restartMinutes && restartMinutes > 0
+        ? Date.now() + Math.round(restartMinutes * 60_000) : undefined;
+      await runRequest(requestJson(Applied, endpoint + "/apply", jsonBody({
+        tree: changes.tree, ...(restartAt === undefined ? {} : { restartAt }),
+      })));
       result = await buildStatus();
     } catch (error) {
       failure = describeError(error);
@@ -108,7 +114,13 @@
         {integrate ? "Check integrated candidate" : "Check and build"}
       </button>
       {#if build?.status === "ready" && !compareTitle && (!candidate || (integrate && build.target))}
-        <button class="primary" onclick={apply} disabled={busy || agentActive || !reviewed}>Accept and apply</button>
+        {#if build.restartRequired}
+          <label for={deadlineLabel}>Restart deadline in minutes (optional)</label>
+          <input id={deadlineLabel} type="number" min="1" step="1" bind:value={restartMinutes} />
+        {/if}
+        <button class="primary" onclick={apply} disabled={busy || agentActive || !reviewed}>
+          {build.restartRequired ? "Schedule restart" : "Accept and apply"}
+        </button>
       {/if}
       {#if build}
         <p role="status">{build.status === "building" ? "Checking…" : build.message}</p>

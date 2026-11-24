@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import type { DashboardActivity } from "../src/shared/agent-activity.ts";
+import type { RestartState } from "../src/shared/restart.ts";
 import type { InputReply } from "../src/shared/agent-input.ts";
 import type { Run, RunSnapshot, WorkItem } from "../src/shared/protocol.ts";
 import { agentStore } from "../src/server/agent-store.ts";
@@ -53,7 +55,7 @@ test("unclaimed queued turns survive reopening the agent journal", async () => {
   }
 });
 
-test("the embedded OpenCode turn releases and reacquires the slot across forms and permissions", { timeout: 45000 }, async () => {
+test("the embedded OpenCode host handles input, queued work and planned restarts", { timeout: 60000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "svipper-input-"));
   const repository = join(root, "repo");
   const state = join(root, "state");
@@ -78,6 +80,7 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
         "CHECK_FORM", "CHECK_PERMISSION", "CHECK_STOP", "HOLD_FORM", "HOLD_PERMISSION", "HOLD_STOP",
         "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_CANCELLED", "CHECK_GUIDE",
         "HOLD_PARALLEL_A", "HOLD_PARALLEL_B",
+        "HOLD_RESTART", "HOLD_FORCED_RESTART", "QUEUE_AFTER_RESTART",
       ];
       const prompt = tags.find((tag) =>
         body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(tag)));
@@ -421,6 +424,78 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
     await verifyDispatched(parallelA, runA.id);
     await verifyDispatched(aliasItem, aliasRun);
     assert.equal((await post("/api/execution", { limit: 1 })).status, 200);
+
+    async function restartArtifact(kind: "replacement" | "broken") {
+      const directory = join(root, kind);
+      await cp(source, directory, { recursive: true });
+      const manifestPath = join(directory, "manifest.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      const id = randomUUID();
+      await writeFile(manifestPath, JSON.stringify({ ...manifest, id, host: randomUUID() }));
+      if (kind === "replacement") {
+        const runtime = join(directory, "server/src/server/supervisor-runtime.js");
+        const program = await readFile(runtime, "utf8");
+        assert(program.includes("{ id: activeId });"));
+        await writeFile(runtime, program.replace("{ id: activeId });", '{ id: activeId, fixture: "new supervisor" });'));
+      } else {
+        const backend = join(directory, "server/src/server/web-backend.js");
+        await writeFile(backend, `import { DatabaseSync } from "node:sqlite";
+          const store = new DatabaseSync(process.env.SVIPPER_STATE_DIR + "/svipper.sqlite");
+          store.exec("DROP TABLE work_items");
+          store.close();
+          throw new Error("Expected failing migration");`);
+      }
+      return { id, directory };
+    }
+    async function schedule(artifact: { id: string; directory: string }) {
+      const control = JSON.parse(await readFile(join(state, "control.json"), "utf8")) as { token: string };
+      const response = await fetch(origin + "/_svipper/apply", {
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + control.token },
+        body: JSON.stringify({ directory: artifact.directory }),
+      });
+      assert.equal(response.status, 200, response.ok ? "" : await response.text());
+      assert.deepEqual(await response.json(), { id: artifact.id, restartPending: true });
+    }
+    const restartStatus = () => fetch(origin + "/_svipper/restart").then((response) => response.json()) as Promise<RestartState>;
+    const restartWork = await create("HOLD_RESTART");
+    const queuedDuringRestart = await create("QUEUE_AFTER_RESTART");
+    const allowRestart = streamGate();
+    gates.set(restartWork.prompt, allowRestart);
+    const draining = await start(restartWork);
+    await until(async () => (await snapshot(restartWork)).run?.status === "running" ? true : undefined, "Turn did not start");
+    const replacement = await restartArtifact("replacement");
+    await schedule(replacement);
+    assert.equal((await restartStatus()).pending?.release, replacement.id);
+    assert.equal((await post(itemPath(queuedDuringRestart, "start"), { prompt: queuedDuringRestart.prompt })).status, 409);
+    const queuedForRestart = await queue(queuedDuringRestart);
+    assert.equal((await snapshot(queuedDuringRestart)).run?.status, "queued");
+    allowRestart.open();
+    await until(async () => {
+      try {
+        const { id, fixture } = await fetch(origin + "/_svipper/release").then((response) => response.json());
+        if (id === replacement.id && fixture === "new supervisor") return true;
+      } catch { /* The loopback listener rebinds during restart. */ }
+    }, "The checked supervisor did not replace the running version");
+    await verifyDispatched(restartWork, draining.id);
+    await verifyDispatched(queuedDuringRestart, queuedForRestart);
+
+    const forced = await create("HOLD_FORCED_RESTART");
+    const neverCompleted = streamGate();
+    gates.set(forced.prompt, neverCompleted);
+    const interrupted = await start(forced);
+    await until(async () => (await snapshot(forced)).run?.status === "running" ? true : undefined, "Turn did not start");
+    await schedule(await restartArtifact("broken"));
+    assert.equal((await post("/_svipper/restart/now", {})).status, 200);
+    await until(async () => {
+      const result = await restartStatus().catch(() => undefined);
+      if (result && result.failure?.includes("restored")) return true;
+    }, "The previous release did not recover from the failed restart");
+    assert.equal((await fetch(origin + "/api/health").then((response) => response.json())).release, replacement.id);
+    const recovery = await snapshot(forced);
+    assert.equal(recovery.run?.id, interrupted.id);
+    assert(["stopped", "interrupted"].includes(recovery.run?.status ?? ""));
+    assert(recovery.outputs.some((output) => output.kind === "prompt"));
+    neverCompleted.open();
     assert.deepEqual(providerFailures, []);
   } catch (error) {
     console.error(logs, requests);

@@ -48,7 +48,7 @@ export const PromptInput = Schema.Struct({
 export const TurnInput = Schema.Struct({ ...PromptInput.fields, item: WorkItem, model: Schema.optionalKey(ModelChoice) });
 export type TurnInput = typeof TurnInput.Type;
 export const Changes = Schema.Struct({ status: Schema.String, diff: Schema.String, tree: Schema.String });
-export const Release = Schema.Struct({ id: Schema.String });
+export const Release = Schema.Struct({ id: Schema.String, restartPending: Schema.optionalKey(Schema.Literal(true)) });
 
 export const isActive = (status: RunStatus) =>
   status === "starting" || status === "running" || status === "stopping";

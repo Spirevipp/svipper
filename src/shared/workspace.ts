@@ -7,13 +7,17 @@ export const Repository = Schema.Struct({
   defaultBranch: Schema.NullOr(Schema.String),
 });
 export const WorkspaceDefaults = Schema.Struct({ repository: Schema.String });
-export const ReviewInput = Schema.Struct({ tree: Schema.NonEmptyString, integrate: Schema.optionalKey(Schema.Literal(true)) });
+export const ReviewInput = Schema.Struct({
+  tree: Schema.NonEmptyString, integrate: Schema.optionalKey(Schema.Literal(true)),
+  restartAt: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+});
 export const BuildRecord = Schema.Struct({
   status: Schema.Literals(["building", "ready", "failed", "applied"]),
   log: Schema.String,
   tree: Schema.String,
   commit: Schema.NullOr(Schema.String),
   target: Schema.optionalKey(Schema.String),
+  restartRequired: Schema.optionalKey(Schema.Boolean),
   message: Schema.String,
 });
 export type BuildRecord = typeof BuildRecord.Type;

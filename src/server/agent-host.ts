@@ -4,6 +4,7 @@ import { AbsolutePath, Agent, Location, Model, OpenCode, Provider, Session } fro
 import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { InputReply } from "../shared/agent-input.ts";
 import { ExecutionLimit } from "../shared/execution.ts";
+import { DispatchControl } from "../shared/restart.ts";
 import { parse, RequestError, type Run, runRequest, TurnInput } from "../shared/protocol.ts";
 import { CompletionUpdate, PrerequisiteUpdate } from "../shared/work-readiness.ts";
 import { agentInputs } from "./agent-input.ts";
@@ -119,6 +120,8 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   const server = makeServer();
   let closing = false;
+  let dispatchPaused = process.env.SVIPPER_PAUSE_DISPATCH === "1";
+  let forced = false;
   function startRun(run: Run, { item, prompt, mode, model, taskPlan }: TurnInput) {
     return Effect.gen(function* () {
       const existing = database.session(item.id);
@@ -131,10 +134,13 @@ const program = Effect.scoped(Effect.gen(function* () {
       if (choice) yield* sdk.sessions.switchModel({ sessionID, model: choice });
       if (mode) yield* sdk.sessions.switchAgent({ sessionID, agent: Agent.ID.make(mode) });
       if (taskPlan && mode === "plan") database.allowTaskPlan(run);
+      if (forced) return yield* Effect.fail(new RequestError(409, "A restart interrupted this turn before dispatch."));
       yield* sdk.sessions.prompt({ sessionID, text: prompt });
     }).pipe(Effect.mapError(() => {
       if (database.current(item.id)?.id === run.id) {
-        database.status(run, "failed", "OpenCode could not accept the prompt. Check the configured provider and model.");
+        database.status(run, forced ? "interrupted" : "failed", forced
+          ? "A scheduled restart interrupted this turn."
+          : "OpenCode could not accept the prompt. Check the configured provider and model.");
         finish(run);
       }
       return new RequestError(502, "OpenCode could not accept the prompt.");
@@ -143,7 +149,7 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   const queueWorker = yield* Effect.forkScoped(Effect.forever(Queue.take(queueSignal).pipe(
     Effect.andThen(Effect.gen(function* () {
-      if (closing || !database.hasCapacity() || inputs.hasReadyReply()) return;
+      if (closing || dispatchPaused || !database.hasCapacity() || inputs.hasReadyReply()) return;
       const next = database.claim();
       if (next) {
         yield* startRun(next.run, next.input).pipe(Effect.ignore);
@@ -157,6 +163,25 @@ const program = Effect.scoped(Effect.gen(function* () {
   });
   registerProviderConnections(server, sdk, repository ?? process.cwd());
   server.get("/health", async () => ({ ready: true }));
+  server.get("/drain", async () => ({ unfinished: database.activity().unfinished.length }));
+  server.post("/dispatch", async ({ body }) => {
+    const { paused } = await runRequest(parse(DispatchControl, body));
+    dispatchPaused = paused;
+    if (!paused) {
+      forced = false;
+      checkQueue();
+    }
+    return { unfinished: database.activity().unfinished.length };
+  });
+  server.post("/drain/interrupt", async () => {
+    dispatchPaused = forced = true;
+    await Effect.runPromise(Effect.forEach(database.activity().unfinished, (run) => Effect.gen(function* () {
+      const session = database.session(run.workItemId);
+      inputs.stop(run, true);
+      if (session) yield* sdk.sessions.interrupt({ sessionID: Session.ID.make(session), resume: false }).pipe(Effect.ignore);
+    }), { concurrency: "unbounded", discard: true }));
+    return { unfinished: database.activity().unfinished.length };
+  });
   server.get("/active", async () => ({ run: database.active() }));
   server.get("/execution", async () => database.execution());
   server.post("/execution", async ({ body }) => {
@@ -211,6 +236,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     const { item, prompt, mode } = input;
     const run = yield* Effect.try({
       try: () => {
+        if (dispatchPaused) throw new RequestError(409, "Restart pending. Queue this Work Item to run afterward.");
         if (database.hasCapacity() && inputs.hasReadyReply()) {
           throw new RequestError(409, "An agent is resuming from a queued reply.");
         }

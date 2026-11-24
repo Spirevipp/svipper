@@ -16,10 +16,10 @@ try {
   execute(join(dirname(require.resolve("vite/package.json")), "bin/vite.js"), ["build", "--outDir", join(stage, "ui"), "--emptyOutDir"]);
   const dependencies = createHash("sha256").update(await readFile("pnpm-lock.yaml")).digest("hex");
   const stable = createHash("sha256");
-  for (const file of ["agent-host", "agent-input", "agent-store", "browser-entry", "database", "git-worktrees", "provider-connections", "releases", "server", "supervisor", "task-plan-tool"]) {
+  for (const file of ["agent-host", "agent-input", "agent-store", "browser-entry", "database", "git-worktrees", "provider-connections", "releases", "server", "supervisor", "supervisor-runtime", "task-plan-tool"]) {
     stable.update(await readFile(join(stage, "server/src/server", file + ".js")));
   }
-  for (const file of ["agent-activity", "agent-input", "execution", "protocol", "providers", "task-plan", "work-graph", "work-nodes", "work-readiness", "workspace"]) stable.update(await readFile(join(stage, "server/src/shared", file + ".js")));
+  for (const file of ["agent-activity", "agent-input", "execution", "protocol", "providers", "restart", "task-plan", "work-graph", "work-nodes", "work-readiness", "workspace"]) stable.update(await readFile(join(stage, "server/src/shared", file + ".js")));
   await writeFile(join(stage, "manifest.json"), JSON.stringify({ id: randomUUID(), dependencies, host: stable.digest("hex") }));
   await writeFile(join(stage, "package.json"), '{"type":"module"}\n');
   await rm(output, { recursive: true, force: true });

@@ -27,7 +27,7 @@ const {
 if (!stateDir || !port || !token || !release || !ownRepository || !dependencyRoot || !backendToken) throw new Error("Start Fastify through the supervisor.");
 
 const store = workItemStore(join(stateDir, "svipper.sqlite"), stateDir, ownRepository);
-const reviews = reviewJobs(stateDir, ownRepository, dependencyRoot);
+const reviews = reviewJobs(stateDir, ownRepository, dependencyRoot, release);
 const previews = previewJobs(stateDir, dependencyRoot);
 const server = makeServer();
 server.addHook("onRequest", async (request) => {
@@ -257,7 +257,7 @@ server.get<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params })
 function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
   return runRequest(withWorktree(id, Effect.gen(function* () {
     const item = yield* store.get(id);
-    const { tree, integrate } = yield* parse(ReviewInput, body);
+    const { tree, integrate, restartAt } = yield* parse(ReviewInput, body);
     const { run } = yield* agent(RunResult, `/items/${item.id}/run`);
     if (run) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
     if ((integrate || action === "apply" && item.node?.kind === "candidate") &&
@@ -267,7 +267,7 @@ function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
     const source = store.source(id);
     return yield* (action === "start"
       ? reviews.start(item, source, tree, integrate)
-      : reviews.apply(item, source, tree).pipe(Effect.map((release) => ({ release }))));
+      : reviews.apply(item, source, tree, restartAt).pipe(Effect.map((release) => ({ release }))));
   })));
 }
 

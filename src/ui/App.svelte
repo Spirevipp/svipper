@@ -15,6 +15,7 @@
   import type { TabState } from "./entry.ts";
   import { ReplyAccepted, type AgentInput, type InputReply } from "../shared/agent-input.ts";
   import { ExecutionState } from "../shared/execution.ts";
+  import { RestartState } from "../shared/restart.ts";
   import type { WorkReadiness } from "../shared/work-readiness.ts";
   import type { TaskPlan } from "../shared/task-plan.ts";
   import {
@@ -40,6 +41,8 @@
   let readiness = $state<WorkReadiness>({ complete: false, prerequisites: [] });
   let taskPlan = $state<TaskPlan | null>(null);
   let execution = $state<ExecutionState>({ limit: 1, running: [] });
+  let restart = $state<RestartState>({ pending: null, failure: null });
+  let restarting = $state(false);
   let message = $state("");
   let disconnected = $state(false);
   let busy = $state(false);
@@ -55,7 +58,7 @@
   });
   const hasTurn = $derived(!!run && isUnfinished(run.status));
   const blocked = $derived(readiness.prerequisites.some((entry) => !entry.complete));
-  const full = $derived(execution.running.length >= execution.limit);
+  const full = $derived(execution.running.length >= execution.limit || !!restart.pending);
   const pendingReply = $derived(inputs.find((input) => input.state !== "open"));
   const outputGroups = $derived.by(() => {
     const groups: Output[] = [];
@@ -113,7 +116,12 @@
     }
   }
   async function refreshActive() {
-    execution = await runRequest(requestJson(ExecutionState, "/api/execution"));
+    const [current, pending] = await Promise.all([
+      runRequest(requestJson(ExecutionState, "/api/execution")),
+      runRequest(requestJson(RestartState, "/_svipper/restart")),
+    ]);
+    execution = current;
+    restart = pending;
   }
 
   function trackRun(id: string, next: Run | null) {
@@ -230,6 +238,17 @@
     items = [...tasks.filter((entry) => !known.has(entry.id)).reverse(), ...items];
   }
 
+  async function restartNow() {
+    restarting = true;
+    try {
+      restart = await runRequest(requestJson(RestartState, "/_svipper/restart/now", jsonBody({})));
+    } catch (error) {
+      message = describeError(error);
+    } finally {
+      restarting = false;
+    }
+  }
+
 </script>
 
 <svelte:window onpointerdown={dismissSettings} onkeydown={handleSettingsKey} />
@@ -269,6 +288,21 @@
       </div>
     </nav>
   </header>
+  {#if restart.pending}
+    <div class="restart-banner" role="status">
+      <div><strong>Restart pending</strong>
+        <p>{restart.pending.reason}
+          {restart.pending.interrupting ? " Interrupting remaining turns." : " Current turns can finish and queued work will resume after the restart."}
+        </p>
+        {#if restart.pending.deadline}
+          <p>Deadline {new Date(restart.pending.deadline).toLocaleString()}</p>
+        {/if}
+      </div>
+      <button type="button" onclick={restartNow} disabled={restarting || restart.pending.interrupting}>Restart now</button>
+    </div>
+  {:else if restart.failure}
+    <p class="restart-banner error" role="alert">{restart.failure}</p>
+  {/if}
 
   <div class="layout">
     <aside aria-label="Work Items" class="work-rail">
@@ -386,6 +420,18 @@
     border-bottom: 1px solid var(--line);
     background: var(--chrome);
   }
+
+  .restart-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 10px var(--gutter);
+    gap: 8px;
+    border-bottom: 1px solid var(--outline);
+    background: var(--blue-surface);
+  }
+  .restart-banner p { margin: 3px 0; }
 
   .topbar-inner {
     display: flex;

@@ -51,7 +51,7 @@ Use **Filter by title** above the Work Item list to find a title by substring wh
 3. Open **Review changes** to inspect edits and new files. For a managed Svipper Work Item, click **Check and build**. Svipper builds the reviewed revision in a separate checkout, using the existing reviewed lockfile and packages in the local pnpm store. The review panel shows progress, the result and build output.
 4. Click **Accept and apply** after the checks pass. Svipper checks that the worktree still matches the reviewed changes and activates the checked release. New Work Items default to **Accepted Svipper revision** after the first update. This is a local Git ref, `refs/svipper/accepted`. Your checked-out branch stays where it was.
 
-An accepted compatible release remains active after a normal restart. Build or dependency changes that require a restart are handled separately from live application. The [scheduled restart flow](feature-plans/12-live-updates.md#scheduled-restart) is planned.
+An accepted release remains active after a normal restart. A checked change to the agent host or supervisor offers **Schedule restart** and an optional deadline. Svipper holds new turns while existing turns finish and resumes the queue after the replacement is ready. The **Restart pending** banner shows the reason and offers **Restart now** to interrupt remaining work. Checked builds use the reviewed dependency installation.
 
 ## Apply a checked build from the command line
 

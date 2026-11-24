@@ -8,6 +8,7 @@ import { Release, requestJson, RequestError, runRequest, type WorkItem } from ".
 import { openDatabase } from "./database.ts";
 import { acceptedRef, advanceBranch, commitReview, currentHead, git, reviewTree, revision } from "./git-worktrees.ts";
 import type { WorktreeSource } from "./work-items.ts";
+import { readManifest } from "./releases.ts";
 
 type Source = typeof WorktreeSource.Type;
 type Target = { ref: string; head: string; accepted: string | null };
@@ -37,7 +38,7 @@ function runCommand(directory: string, args: string[], onOutput: (text: string) 
   });
 }
 
-export function reviewJobs(stateDir: string, ownRepository: string, dependencies: string) {
+export function reviewJobs(stateDir: string, ownRepository: string, dependencies: string, activeRelease: string) {
   const db = openDatabase(join(stateDir, "reviews.sqlite"));
   db.exec(`CREATE TABLE IF NOT EXISTS reviews (
     item TEXT PRIMARY KEY, status TEXT NOT NULL, log TEXT NOT NULL, tree TEXT NOT NULL,
@@ -45,20 +46,24 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
   ) STRICT;`);
   const columns = db.prepare("PRAGMA table_info(reviews)").all();
   if (!columns.some((column) => column.name === "owner")) db.exec("ALTER TABLE reviews ADD COLUMN owner INTEGER;");
-  for (const name of ["input_head", "target", "target_head", "accepted_base"]) {
+  for (const name of ["input_head", "target", "target_head", "accepted_base", "pending_release"]) {
     if (!columns.some((column) => column.name === name)) db.exec("ALTER TABLE reviews ADD COLUMN " + name + " TEXT;");
   }
+  if (!columns.some((column) => column.name === "restart_required")) db.exec("ALTER TABLE reviews ADD COLUMN restart_required INTEGER;");
   const lookup = db.prepare(`SELECT status, log, tree, commit_id AS commitId, directory, message, owner,
-    input_head AS inputHead, target, target_head AS targetHead, accepted_base AS acceptedBase FROM reviews WHERE item = ?`);
+    input_head AS inputHead, target, target_head AS targetHead, accepted_base AS acceptedBase,
+    restart_required AS restartRequired, pending_release AS pendingRelease FROM reviews WHERE item = ?`);
   const record = db.prepare(`INSERT INTO reviews
     (item, status, log, tree, commit_id, directory, message, owner, input_head, target, target_head, accepted_base)
     VALUES (?, 'building', '', ?, ?, ?, 'Preparing checked source.', ?, ?, ?, ?, ?)
     ON CONFLICT(item) DO UPDATE SET status='building', log='', tree=excluded.tree,
     commit_id=excluded.commit_id, directory=excluded.directory, message=excluded.message, owner=excluded.owner,
-    input_head=excluded.input_head, target=excluded.target, target_head=excluded.target_head, accepted_base=excluded.accepted_base
+    input_head=excluded.input_head, target=excluded.target, target_head=excluded.target_head, accepted_base=excluded.accepted_base,
+    restart_required=NULL, pending_release=NULL
     WHERE reviews.status NOT IN ('building', 'applied')`);
   const status = db.prepare("UPDATE reviews SET status=?, message=? WHERE item=?");
-  const recordCommit = db.prepare("UPDATE reviews SET commit_id=? WHERE item=?");
+  const recordCommit = db.prepare("UPDATE reviews SET commit_id=?, restart_required=? WHERE item=?");
+  const recordPending = db.prepare("UPDATE reviews SET pending_release=?, message=? WHERE item=?");
   const log = db.prepare("UPDATE reviews SET log=substr(log || ?, -100000) WHERE item=?");
   const jobs = new Map<string, { controller: AbortController; completion: Promise<void> }>();
   const applying = new Set<string>();
@@ -76,6 +81,10 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
 
   function state(item: string, source: Source | null): BuildState {
     let row = lookup.get(item);
+    if (row?.status === "ready" && row.pendingRelease === activeRelease) {
+      status.run("applied", "The checked build is active.", item);
+      row = lookup.get(item);
+    }
     if (row?.status === "building" && !jobs.has(item) && (row.owner === process.pid || !processAlive(row.owner))) {
       status.run("failed", "The app restarted during checks. Review the work and try again.", item);
       row = lookup.get(item);
@@ -83,7 +92,10 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
     let build: BuildRecord | null = null;
     if (row) {
       const { target, ...fields } = row;
-      build = Schema.decodeUnknownSync(BuildRecord)({ ...fields, commit: row.commitId, ...(target ? { target } : {}) });
+      build = Schema.decodeUnknownSync(BuildRecord)({
+        ...fields, commit: row.commitId, ...(target ? { target } : {}),
+        restartRequired: row.restartRequired === 1,
+      });
     }
     return { build, canApply: source?.repository === ownRepository };
   }
@@ -110,7 +122,9 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
       await run(["build"]);
       await run(["test"]);
       await cp(join(checkout, "dist"), stage, { recursive: true });
-      return verified;
+      const installed = await readManifest(join(stateDir, "releases", activeRelease));
+      const candidate = await readManifest(stage);
+      return { verified, restart: candidate.host !== installed.host };
     } finally {
       await runRequest(git(source.repository, ["worktree", "remove", "--force", "--", checkout]));
     }
@@ -151,7 +165,7 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
         }
         const controller = new AbortController();
         const completion = checkedSource(directory, item.id, source, commit, controller.signal, target).then((built) => {
-          recordCommit.run(built, item.id);
+          recordCommit.run(built.verified, Number(built.restart), item.id);
           status.run("ready", "Checks passed. This build is ready to apply.", item.id);
         }, (error: unknown) => {
           status.run("failed", error instanceof Error ? error.message : "Checks failed.", item.id);
@@ -176,7 +190,7 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
         };
       });
     },
-    apply(item: WorkItem, source: Source | null, tree: string) {
+    apply(item: WorkItem, source: Source | null, tree: string, restartAt?: number) {
       return Effect.gen(function* () {
         const found = lookup.get(item.id);
         if (!source || source.repository !== ownRepository || found?.status !== "ready" || found.tree !== tree || applying.has(item.id)) {
@@ -204,9 +218,12 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
             body: JSON.stringify({
               directory: join(String(found.directory), "release"),
               acceptance: { commit: found.commitId, previous: found.target ? found.acceptedBase : source.accepted },
+              ...(restartAt ? { restartAt } : {}),
             }),
           });
-          status.run("applied", "The checked build is active.", item.id);
+          if (result.restartPending) {
+            recordPending.run(result.id, "Restart scheduled. Current turns will finish first.", item.id);
+          } else status.run("applied", "The checked build is active.", item.id);
           return result;
         }).pipe(Effect.ensuring(Effect.sync(() => { applying.delete(item.id); })));
       });

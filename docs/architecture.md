@@ -4,6 +4,8 @@
 
 The supervisor owns the stable loopback URL and active release. It stages checked artifacts, serves the browser entry point and release assets, and proxies API requests to Fastify. A replacement backend reports readiness before traffic switches. The supervisor retains the last compatible release for a normal restart.
 
+A checked host or supervisor change pauses new admissions and waits for the agent journal's unfinished turns to drain. The launcher keeps the loopback port fixed across supervisor replacement, snapshots SQLite state with the old services stopped, and starts the staged runtime. A failed replacement restores the snapshots and previous runtime. An optional deadline or explicit restart interrupts remaining turns before handoff.
+
 Fastify owns Work Items, Git worktrees, model preference and the browser API. A separate agent host embeds OpenCode through `@opencode/sdk/effect`. It handles provider authorization and credential storage through the SDK, enforces the configured execution limit and records user-visible output. Compatible releases replace Fastify and the Svelte bundle while the agent host stays active.
 
 `svipper.sqlite` stores Work Items, worktree associations and model preference. `agent.sqlite` stores session associations, run status and sequenced user-visible output. `opencode.sqlite` keeps the embedded SDK's sessions and credentials. `reviews.sqlite` records the status and output of checked builds. The databases and release artifacts live outside source worktrees.
