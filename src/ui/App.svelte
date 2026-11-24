@@ -410,6 +410,7 @@
       {:else if view !== "graph"}
         <section aria-label="Getting started" class="work-empty">
           <h1>Work Items</h1>
+          <p>Choose a Git branch and describe the outcome.</p>
           <button class="primary" onclick={() => setView("new")}>New Work Item</button>
         </section>
       {/if}
