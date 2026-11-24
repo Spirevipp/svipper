@@ -1,6 +1,6 @@
 # Feature plans
 
-- [Work Items and agent execution](work-items-and-agents.md) covers the first usable workflow, candidates, previews and browser testing.
+- [Work Items and agent execution](work-items-and-agents.md) covers the first usable workflow, Dashboard agent activity, candidates, previews and browser testing.
 - [Live updates and recovery](live-updates.md) covers the self-development checkpoint and scheduled restart.
 - [Intake and scheduling](intake-and-scheduling.md) covers the queue and feature-complete intake.
 - [Input and chat](input-and-chat.md) covers attachments, server-backed drafts and rich chat rendering.

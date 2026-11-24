@@ -10,6 +10,12 @@ Embed the OpenCode Effect SDK in a long-lived agent host. Verify session creatio
 
 The first usable browser workflow connects a provider and model, creates a managed worktree, offers separate planning and implementation turns, and presents tracked and new files for review. Run checks and apply the reviewed build from the same Work Item. The accepted revision is the starting point for subsequent work.
 
+## Dashboard agent activity
+
+Group agent activity under **Needs Input**, **Running Agents** and **Recent Agents**. Needs Input takes priority when an agent has a pending form, approval or decision. Open the relevant chat or work from each entry. Give each agent type a distinct color and text label, consistent across the three groups. The initial types are Work task in blue and Discussion in lavender. Add Idea agents in mint when intake is implemented, and assign distinct accents to other types as they are introduced.
+
+Extend the first Dashboard as intake and scheduling become available. Show outstanding input from every agent, including requests that outlive a turn. Let the user answer questions, review suggestion cards and make approval decisions in the owning chat. Support multiple running agents and keep the recent history ordered and bounded.
+
 ## Candidates and inspection
 
 Add guided planning and task splitting inside Work Items. Create candidates from a shared revision or a checkpoint of partial work, with separate worktrees and a chat handoff. Show all open Work Items in Graph and open the selected node with its details. Compare previews and recorded results before selecting and integrating a candidate.
