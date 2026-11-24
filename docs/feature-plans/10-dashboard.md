@@ -17,3 +17,5 @@ Extend the Dashboard as intake and scheduling become available. Show requests th
 The Svipper logo, name and Home icon form a single Dashboard control. Users enter work through New Work Item and return through Work Items. Graph provides the overview and node detail views. Settings groups configuration, including Providers. Inbox and Ideas belong to the feature-complete intake goal.
 
 See the [implemented Dashboard split](../work-plans/completed/20-dashboard-sections.md), [Graph views](11-candidates-and-graph.md) and [intake](13-intake-and-scheduling.md).
+
+See the [subscription and API usage tracker](23-subscription-and-api-usage-tracker.md) for the proposed indicator beside Home.

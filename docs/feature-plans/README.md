@@ -16,3 +16,6 @@ Product behavior, architecture decisions and longer-term directions. See the [mi
 - [17 — Source forks, project interfaces and integrations](17-project-specialization.md) · planned
 - [21 — Agent-led project onboarding](21-agent-led-project-onboarding.md) · planned
 - [22 — Request classification](22-request-classification.md) · planned
+- [23 — Subscription and API usage tracker](23-subscription-and-api-usage-tracker.md) · planned
+- [24 — Model selection by task and workflow step](24-model-selection-by-task-and-workflow-step.md) · planned
+- [25 — Complexity-based model and reasoning selection](25-complexity-based-model-and-reasoning-selection.md) · planned

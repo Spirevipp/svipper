@@ -50,3 +50,7 @@ Explore a project-scoped vocabulary that can support several tags per Work Item.
 - [Intake, backlog and scheduling](13-intake-and-scheduling.md) for Thought capture, Idea triage and admission.
 - [Work Items, tasks and chats](09-work-items-and-agents.md#guided-intake) for guided intake and Work Item review.
 - [Composer input, drafts and chat rendering](14-input-and-chat.md#server-backed-drafts) for saved-draft behavior.
+
+## Related plan
+
+[Complexity-based model and reasoning selection](25-complexity-based-model-and-reasoning-selection.md) evaluates classification for execution settings.
