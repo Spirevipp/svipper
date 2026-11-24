@@ -25,7 +25,7 @@ Before recommending the submodule layout in Getting Started, verify that a fresh
 
 ## Upstream changes and contributions
 
-For a fork with its own repository, use `origin` for the project fork and `upstream` for canonical Svipper. Agents should use normal Git history, diffs and reviewable branches for user-initiated sync and contribution work. Automated upstream synchronization remains outside the [v1 foundation scope](../milestone-plans/07-v1-foundation.md#scope-boundaries).
+For a fork with its own repository, use `origin` for the project fork and `upstream` for canonical Svipper. Agents should use normal Git history, diffs and reviewable branches for user-initiated sync and contribution work. Automated upstream synchronization remains outside the [v1 foundation scope](../milestone-plans/completed/07-v1-foundation.md#scope-boundaries).
 
 - **Import upstream changes.** Fetch the chosen upstream revision, merge or rebase on an integration branch as appropriate, resolve conflicts and run the fork's checks. Report the resulting diff and checks. For a submodule, update the parent repo's pin to the tested fork commit once that commit is fetchable from the configured remote, then run the project checks against the new pin.
 - **Prepare upstream contributions.** Start a branch from the upstream base and carry over selected reusable changes using commits or patches. Review the diff for project-specific code or data and run the upstream checks before publishing an authorized contribution.
@@ -40,4 +40,4 @@ The customizable web interface can include visual editors, architecture diagrams
 
 Discord and other messaging platforms, webhooks, notifications, external APIs and automation systems should use the same project and development model as the web UI. They can submit tasks, expose project information, forward messages and deliver notifications.
 
-See [previews and comparison](11-candidates-and-graph.md) and the [v1 scope boundaries](../milestone-plans/07-v1-foundation.md#scope-boundaries).
+See [previews and comparison](11-candidates-and-graph.md) and the [v1 scope boundaries](../milestone-plans/completed/07-v1-foundation.md#scope-boundaries).

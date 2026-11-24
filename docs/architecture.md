@@ -2,7 +2,7 @@
 
 ## Processes and state
 
-The supervisor owns the stable loopback URL and active release. It stages checked artifacts, serves the browser entry point and release assets, and proxies API requests to Fastify. A replacement backend reports readiness before traffic switches. The supervisor retains the last compatible release for a normal restart.
+The supervisor owns the stable loopback URL and active release. It stages checked artifacts, serves the browser entry point and release assets, and proxies API requests to Fastify. A replacement backend reports readiness before traffic switches. The launcher selects the last accepted staged runtime on a normal restart.
 
 A checked host or supervisor change pauses new admissions and waits for the agent journal's unfinished turns to drain. The launcher keeps the loopback port fixed across supervisor replacement, snapshots SQLite state with the old services stopped, and starts the staged runtime. A failed replacement restores the snapshots and previous runtime. An optional deadline or explicit restart interrupts remaining turns before handoff.
 
@@ -51,5 +51,7 @@ Each Svelte bundle uses content-based component style IDs. On replacement, the b
 On macOS ARM64, Svipper used a saved OpenAI API key to plan and implement a change in a managed worktree, verify it, apply the build and create a follow-up from the accepted revision. The release, OpenAI connection and model choice survived a restart. Sign in with ChatGPT also completed in the internal browser, and a GPT-6 Luna test turn succeeded with the subscription connection active.
 
 On 2026-11-24, an isolated Svipper instance used **Check and build** and **Accept and apply** to activate a Work Item composer label change and a response header on `GET /api/work-items`. In a second Chromium tab, the embedded OpenCode SDK streamed from a local deterministic provider. During activation, that tab kept its Work Item, unsent draft and run ID, displayed the new composer label without navigating, and reopened its event stream from a recorded cursor. The API returned the new header and all 140 output markers appeared once in order. A subsequent replacement that failed to start left the accepted release and open Work Item usable. The accepted release, run ID and transcript were recovered after a browser reload and supervisor restart.
+
+The [v1 foundation walkthrough](milestone-plans/completed/07-v1-foundation.md#verification) exercised task planning, prerequisite dispatch, parallel candidates, both checked browser previews, selection, integration and planned restart on the regular running instance.
 
 The lockfile uses pinned transitive fixes for Zod, glob and minimatch advisories in the SDK dependency tree. Package installs run with lifecycle scripts disabled.

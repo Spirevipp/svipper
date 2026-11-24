@@ -1,7 +1,7 @@
 ---
-Status: in-progress
-Timestamp: "2026-11-23T23:32:29+01:00"
-Commit: "ec5fba8"
+Status: implemented
+Timestamp: "2026-11-24T20:13:30+01:00"
+Commit: "cf3c5b6"
 ---
 
 # 02 — Milestone Plan: M2 — Work Items, Task Splitting and Parallel Candidates
@@ -10,7 +10,6 @@ Commit: "ec5fba8"
 
 Turn a request into a Work Item and support independent approaches to its tasks.
 
-Managed Work Items can propose and adopt a reviewed task plan, then fork reviewed partial work into independent candidate worktrees. The candidate's chat starts with a source handoff. Configurable slots allow independent worktrees to execute concurrently. The full acceptance scenario remains open.
 
 - Submit a request through **New Work Item** and revisit it through **Work Items**.
 - Offer optional discussion, planning and guided task splitting. Let the user review the draft graph before implementation and take a direct route for simple requests.
@@ -22,4 +21,8 @@ Managed Work Items can propose and adopt a reviewed task plan, then fork reviewe
 
 A user can turn a request into a Work Item and review its proposed tasks and dependencies. They can branch from an in-progress implementation and continue both candidates independently, with the new chat receiving the context needed to proceed.
 
-See [Work Items and chats](../feature-plans/09-work-items-and-agents.md) and [branching](../feature-plans/11-candidates-and-graph.md).
+See [Work Items and chats](../../feature-plans/09-work-items-and-agents.md) and [branching](../../feature-plans/11-candidates-and-graph.md).
+
+## Verification
+
+Verified with the configured OpenCode agent in the running app. An adopted two-task plan kept the shared implementation separate from dependent verification. Two candidates used independent worktrees and chats. The second inherited the reviewed partial work and chat handoff of the first, and their refinement turns ran concurrently.

@@ -1,7 +1,7 @@
 ---
-Status: in-progress
-Timestamp: "2026-11-24T19:28:47+01:00"
-Commit: "ad685ab"
+Status: implemented
+Timestamp: "2026-11-24T20:13:30+01:00"
+Commit: "cf3c5b6"
 ---
 
 # 05 — Milestone Plan: M5 — Dependencies and Task Queues
@@ -10,7 +10,6 @@ Commit: "ad685ab"
 
 Introduce basic coordination of related development work.
 
-The Work Item turn queue supports persistent FIFO dispatch, withdrawal and queued reply priority. Work Items and their task nodes can wait in the queue until the user marks their prerequisites complete. A blocked entry lets later ready work proceed. The end-to-end v1 acceptance scenario remains open.
 
 - Use task and Work Item dependencies to determine readiness.
 - Track readiness and completion.
@@ -22,4 +21,8 @@ The Work Item turn queue supports persistent FIFO dispatch, withdrawal and queue
 
 A development task can be defined in advance and automatically become eligible for execution after its prerequisites are completed.
 
-See [intake and scheduling](../feature-plans/13-intake-and-scheduling.md).
+See [intake and scheduling](../../feature-plans/13-intake-and-scheduling.md).
+
+## Verification
+
+The dependent verification task stayed queued during the shared implementation and ran under its queued run ID after the shared task was marked complete. Tests also cover unrelated ready work passing a blocked entry, preserving queued work across restart and handing completed prerequisite chat context to the dependent turn.

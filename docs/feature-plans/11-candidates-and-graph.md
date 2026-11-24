@@ -1,7 +1,7 @@
 ---
-Status: planned
-Timestamp: "2026-11-23T23:59:00+01:00"
-Commit: "38b301a"
+Status: in-progress
+Timestamp: "2026-11-24T20:13:30+01:00"
+Commit: "cf3c5b6"
 ---
 
 # 11 — Feature Plan: Candidates, Graph and integration
@@ -9,6 +9,8 @@ Commit: "38b301a"
 ## Description
 
 Treat a candidate as a persistent approach to a task. Candidates can differ in architecture, implementation, technology, design or workflow. Give each its source, agent sessions, execution state, history and results. Use common acceptance criteria and normally a common baseline. An iteration refines a candidate.
+
+The [v1 walkthrough](../milestone-plans/completed/07-v1-foundation.md#verification) verified reviewed forks, Graph navigation, checked Svipper previews, selection and promotion. Browser and computer-use tooling for agents remains a future extension.
 
 ## Branch from here
 

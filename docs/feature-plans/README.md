@@ -7,7 +7,7 @@ Product behavior, architecture decisions and longer-term directions. See the [mi
 - [08 — Self-hosted platform and project model](08-platform-and-projects.md) · in-progress
 - [09 — Work Items, tasks and chats](09-work-items-and-agents.md) · in-progress
 - [10 — Dashboard agent activity](10-dashboard.md) · in-progress
-- [11 — Candidates, Graph and integration](11-candidates-and-graph.md) · planned
+- [11 — Candidates, Graph and integration](11-candidates-and-graph.md) · in-progress
 - [12 — App-wide updates and recovery](12-live-updates.md) · in-progress
 - [13 — Intake, backlog and scheduling](13-intake-and-scheduling.md) · planned
 - [14 — Composer input, drafts and chat rendering](14-input-and-chat.md) · planned

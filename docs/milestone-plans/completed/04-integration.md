@@ -1,7 +1,7 @@
 ---
-Status: in-progress
-Timestamp: "2026-11-24T00:40:06+01:00"
-Commit: "ea991fb"
+Status: implemented
+Timestamp: "2026-11-24T20:13:30+01:00"
+Commit: "cf3c5b6"
 ---
 
 # 04 — Milestone Plan: M4 — Selection, Integration and Self-Update
@@ -24,4 +24,8 @@ Svipper can use its own development workflow to implement, compare, select and d
 
 Verify scheduled restart separately by requesting one during an active turn. The turn finishes before the affected services restart, and dispatch resumes after recovery.
 
-See [promotion](../feature-plans/11-candidates-and-graph.md#selection-and-promotion) and [live updates](../feature-plans/12-live-updates.md).
+See [promotion](../../feature-plans/11-candidates-and-graph.md#selection-and-promotion) and [live updates](../../feature-plans/12-live-updates.md).
+
+## Verification
+
+The selected Work Item improvement passed the integrated build and advanced the target branch to `cf3c5b6`. Svipper activated release `af120dc5-049e-4b1f-9f3b-4f1d2aead2a2` after the active turn completed, then dispatched the preserved queued turn. The automated suite also verified explicit interruption and restoration of SQLite state and the previous release after a failed migration. Scheduled builds use the installed dependency lock.
