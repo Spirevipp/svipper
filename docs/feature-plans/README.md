@@ -15,3 +15,4 @@ Product behavior, architecture decisions and longer-term directions. See the [mi
 - [16 — Runtime selection and remote workers](16-runtimes-and-workers.md) · planned
 - [17 — Source forks, project interfaces and integrations](17-project-specialization.md) · planned
 - [21 — Agent-led project onboarding](21-agent-led-project-onboarding.md) · planned
+- [22 — Request classification](22-request-classification.md) · planned

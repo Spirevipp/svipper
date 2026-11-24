@@ -16,6 +16,8 @@ A Work Item starts as a request. Track its goals, requirements, decisions and pr
 
 Pass agreed requirements, decisions and relevant outputs to downstream tasks, keeping source chats accessible. A shaped Idea can carry these into a Work Item that begins with discovery.
 
+See [request classification](22-request-classification.md) for proposed intake suggestions and [Work Item tagging](22-request-classification.md#work-item-tagging).
+
 ## Agent execution
 
 A session holds persistent runtime context. A run executes one turn in that session. Tasks and candidates can have several chats for implementation, review and testing. Continue an existing chat or open a fresh one with the same work as context. Preserve session history and execution state through restarts where the runtime supports it. Sequential tasks may reuse a workspace with separate chats.

@@ -14,6 +14,8 @@ Capture, shape and prioritize requests before dispatching work. The full intake 
 
 The Inbox is a quick-capture to-do list. Check off a Thought or use **Convert to Idea** to preserve its original text and start triage. Ideas can also be created directly. An agent assesses completeness and complexity, asks focused questions, presents suggestions or drafts a plan with tasks and candidates. Carry discussion and decisions into the Work Item. Execution begins with explicit user authorization.
 
+See [request classification](22-request-classification.md) for proposals to assist capture and Idea triage.
+
 In planning or discussion, present proposals as suggestion cards. Select a card with optional notes or request revisions to one card or the entire set with optional feedback. Record accepted decisions for later planning and tasks.
 
 ## Deferral and the Ideas view

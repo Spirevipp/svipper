@@ -18,6 +18,8 @@ Support uploading and pasting files, folders and images wherever users compose c
 
 Let users save any in-progress input as a draft on the backend, including its attachments and context. Make drafts discoverable and editable from a new session, window, client or device connected to the same Svipper instance. Saving a draft and starting a turn are separate actions.
 
+See [request classification](22-request-classification.md#classifying-a-new-prompt) for the proposed assessment of a draft's content.
+
 ## Chat rendering
 
 Render full Markdown on every chat screen, including syntax highlighting for fenced code blocks and diagrams rendered from Mermaid blocks. Use the same rendering across live turns and reopened transcripts.

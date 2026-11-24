@@ -1,0 +1,52 @@
+---
+Status: planned
+Timestamp: "2026-11-24T17:35:34.097Z"
+Commit: null
+---
+
+# 22 — Feature Plan: Request classification
+
+## Description
+
+Evaluate whether a classifier can help Svipper interpret new prompts, suggest the next step during intake and propose tags for Work Items. Add classification where it reduces manual sorting or avoids an unnecessary agent turn. Choose a provider and rollout scope after measuring each use case.
+
+## Classifying a new prompt
+
+Use the existing intake terms. A **Thought** is a quick capture for later. An **Idea** is a concept the user wants to explore or shape. A **Work Item** describes a concrete outcome the user wants to pursue. Include an **unclear** outcome for prompts with insufficient context or conflicting intent. Short prompts can still describe concrete work.
+
+Propose request type and maturity independently. For example, a prompt can be a draft of a Thought, Idea or Work Item. A Work Item draft may already identify the desired outcome and still need decisions about scope or acceptance criteria. Read the actual saved-draft state from the [composer](14-input-and-chat.md#server-backed-drafts). Use the model to assess the content and the application to track whether the input was saved, submitted or authorized.
+
+## Candidate workflow steps
+
+| Flow | What the classifier could suggest |
+| --- | --- |
+| New prompt | Save as a Thought, explore as an Idea, prepare a Work Item, or leave the choice to the user. An explicit selection in the composer takes precedence. |
+| Idea triage | Indicate whether the next step is clarification, discussion or planning. Reassess after material edits or answers when the suggestion is still relevant. |
+| Guided Work Item intake | Flag a requirement or dependency that needs clarification, or suggest proceeding to planning or task review. Keep the user's selected stages and the existing execution authorization. |
+| Work Item organization | Suggest topic tags during creation or review so related Work Items can be found by search or filtering. |
+
+Suggestions are reviewable and overridable. If a suggestion describes an older revision of the input, discard it. When the classifier abstains, times out, refuses or returns invalid output, preserve the input and allow the user to choose the next step manually. Converting, starting or queuing work follows the existing Svipper workflow and authorization rules.
+
+## Work Item tagging
+
+Explore a project-scoped vocabulary that can support several tags per Work Item. Start by testing suggestions from an approved list. Let users add or remove tags manually, accept or dismiss suggestions, and find Work Items by their accepted tags. Use existing project labels when available. Check whether the vocabulary needs user-defined additions before designing tag creation or management.
+
+## Model evaluation
+
+- Compare TypeSafe's Jev for typed choices and binary judgments with OpenAI's GPT-6 Luna on the Responses API using Structured Outputs for a constrained response. Evaluate both against a baseline that uses the entry point, the user's selection and simple rules. [TypeSafe API](https://api.typesafe.ai/redoc) · [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) · [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+- Label a representative set of Svipper prompts and Work Items. Include terse actionable requests, exploratory Ideas, drafts of each type, mixed intent, follow-ups that need context and items with multiple tags. Keep a held-out set for comparison.
+- Compare per-class precision and recall, tag precision and recall, and the error rate at different abstention rates. Track how often a suggestion sends users to the wrong flow or asks an unnecessary question. Measure end-to-end latency and cost per usable suggestion, including failures and retries.
+- Test with the same minimum relevant context for each provider. Review the effect of sending project text to a hosted service and compare a local classifier if that limits adoption. Use synthetic or approved examples for provider evaluation.
+- Set acceptable error, latency and cost targets for each proposed step before evaluating the held-out set. Record the model and label or rubric versions, results and fallback behavior. Use the results to decide which steps warrant model assistance and whether any can share a provider.
+
+## Acceptance
+
+- The evaluation documents whether the classifier improves each proposed step over the baseline and what remains a manual choice. Release placement follows that evaluation.
+- For any step selected for implementation, verify that the user can correct a suggestion and continue after missing, invalid or stale results. Verify that saved drafts and execution authorization follow the existing flow.
+- If tagging is selected, verify that several accepted tags can be stored, edited and used to filter Work Items, and that a later suggestion preserves user edits.
+
+## Depends on
+
+- [Intake, backlog and scheduling](13-intake-and-scheduling.md) for Thought capture, Idea triage and admission.
+- [Work Items, tasks and chats](09-work-items-and-agents.md#guided-intake) for guided intake and Work Item review.
+- [Composer input, drafts and chat rendering](14-input-and-chat.md#server-backed-drafts) for saved-draft behavior.
