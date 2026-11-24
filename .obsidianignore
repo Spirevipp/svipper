@@ -1,0 +1,4 @@
+# Exclude non-markdown files
+*
+!*/
+!*.md
