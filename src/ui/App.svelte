@@ -312,20 +312,22 @@
     <p class="restart-banner error" role="alert">{restart.failure}</p>
   {/if}
 
-  <div class="layout">
-    <aside aria-label="Work Items" class="work-rail">
-      <h2>Work Items</h2>
-      <div class="work-filter">
-        <label for="work-item-title-filter">Filter by title</label>
-        <input id="work-item-title-filter" type="search" bind:value={titleQuery} />
-      </div>
-      {#each visibleItems as entry (entry.id)}
-        <button class:current={selected === entry.id && view === "work"} aria-current={selected === entry.id && view === "work" ? "true" : undefined} onclick={() => select(entry.id)}>
-          {entry.title}
-        </button>
-      {/each}
-      <p role="status">{!items.length ? "No work items yet." : !visibleItems.length ? "No matching work items." : ""}</p>
-    </aside>
+  <div class="layout" class:with-work-rail={view === "work"}>
+    {#if view === "work"}
+      <aside aria-label="Work Items" class="work-rail">
+        <h2>Work Items</h2>
+        <div class="work-filter">
+          <label for="work-item-title-filter">Filter by title</label>
+          <input id="work-item-title-filter" type="search" bind:value={titleQuery} />
+        </div>
+        {#each visibleItems as entry (entry.id)}
+          <button class:current={selected === entry.id} aria-current={selected === entry.id ? "true" : undefined} onclick={() => select(entry.id)}>
+            {entry.title}
+          </button>
+        {/each}
+        <p role="status">{!items.length ? "No work items yet." : !visibleItems.length ? "No matching work items." : ""}</p>
+      </aside>
+    {/if}
 
     <main class:graph-main={view === "graph"}>
       {#if message}<p class="error" role="alert">{message}</p>{/if}
@@ -701,10 +703,14 @@
 
   .layout {
     display: grid;
-    grid-template-columns: minmax(180px, 232px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     max-width: 1450px;
     min-height: calc(100dvh - 66px);
     margin-inline: auto;
+  }
+
+  .layout.with-work-rail {
+    grid-template-columns: minmax(180px, 232px) minmax(0, 1fr);
   }
 
   .work-rail {
@@ -924,8 +930,11 @@
     }
 
     .layout {
-      grid-template-columns: 1fr;
       min-height: auto;
+    }
+
+    .layout.with-work-rail {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .work-rail {
