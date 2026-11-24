@@ -408,8 +408,10 @@
           {/key}
         {/if}
       {:else if view !== "graph"}
-        <h1>Work Items</h1>
-        <button class="primary" onclick={() => setView("new")}>New Work Item</button>
+        <section aria-label="Getting started" class="work-empty">
+          <h1>Work Items</h1>
+          <button class="primary" onclick={() => setView("new")}>New Work Item</button>
+        </section>
       {/if}
     </main>
   </div>
