@@ -24,6 +24,11 @@ export function agentStore(path: string) {
     CREATE TABLE IF NOT EXISTS queued_turns (
       run_id TEXT PRIMARY KEY, input TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS work_item_completion (item_id TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE IF NOT EXISTS work_item_prerequisites (
+      item_id TEXT NOT NULL, prerequisite_id TEXT NOT NULL,
+      PRIMARY KEY (item_id, prerequisite_id), CHECK (item_id <> prerequisite_id)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS output (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, run_id TEXT NOT NULL,
       kind TEXT NOT NULL, text TEXT NOT NULL
@@ -47,8 +52,24 @@ export function agentStore(path: string) {
   const insertRun = db.prepare("INSERT INTO runs VALUES (?, ?, ?)");
   const enqueue = db.prepare("INSERT INTO queued_turns VALUES (?, ?)");
   const nextQueued = db.prepare(`SELECT ${runColumns}, queued_turns.input FROM runs
-    JOIN queued_turns ON queued_turns.run_id = runs.id WHERE status = 'queued' ORDER BY runs.rowid LIMIT 1`);
+    JOIN queued_turns ON queued_turns.run_id = runs.id
+    WHERE status = 'queued' AND NOT EXISTS (
+      SELECT 1 FROM work_item_prerequisites AS edge
+      LEFT JOIN work_item_completion AS result ON result.item_id = edge.prerequisite_id
+      WHERE edge.item_id = runs.item_id AND result.item_id IS NULL
+    ) ORDER BY runs.rowid LIMIT 1`);
   const removeQueued = db.prepare("DELETE FROM queued_turns WHERE run_id = ?");
+  const isComplete = db.prepare("SELECT 1 FROM work_item_completion WHERE item_id = ?");
+  const prerequisites = db.prepare(`SELECT edge.prerequisite_id AS id, result.item_id IS NOT NULL AS complete
+    FROM work_item_prerequisites AS edge LEFT JOIN work_item_completion AS result ON result.item_id = edge.prerequisite_id
+    WHERE edge.item_id = ? ORDER BY edge.rowid`);
+  const clearPrerequisites = db.prepare("DELETE FROM work_item_prerequisites WHERE item_id = ?");
+  const addPrerequisite = db.prepare("INSERT INTO work_item_prerequisites VALUES (?, ?)");
+  const markComplete = db.prepare("INSERT OR IGNORE INTO work_item_completion VALUES (?)");
+  const reopen = db.prepare("DELETE FROM work_item_completion WHERE item_id = ?");
+  const reaches = db.prepare(`WITH RECURSIVE ancestors(id) AS (
+      VALUES (?) UNION SELECT edge.prerequisite_id FROM work_item_prerequisites AS edge JOIN ancestors ON edge.item_id = ancestors.id
+    ) SELECT 1 FROM ancestors WHERE id = ? LIMIT 1`);
   const insertMode = db.prepare("INSERT INTO run_modes VALUES (?, ?)");
   const updateRun = db.prepare("UPDATE runs SET status = ? WHERE id = ?");
   const insertOutput = db.prepare("INSERT INTO output (item_id, run_id, kind, text) VALUES (?, ?, ?, ?)");
@@ -74,11 +95,25 @@ export function agentStore(path: string) {
 
   function record(workItemId: string, prompt: string, mode: TurnMode | undefined, status: "starting" | "queued"): Run {
     if (current.get(workItemId)) throw new RequestError(409, "This Work Item already has an unfinished turn.");
+    if (isComplete.get(workItemId)) throw new RequestError(409, "Reopen this Work Item before starting another turn.");
     const run = { id: randomUUID(), workItemId, status };
     insertRun.run(run.id, workItemId, status);
     if (mode) insertMode.run(run.id, mode);
     append(run, "prompt", prompt);
     return run;
+  }
+
+  function readiness(item: string) {
+    return {
+      complete: !!isComplete.get(item),
+      prerequisites: prerequisites.all(item).map((edge) => ({ id: String(edge.id), complete: edge.complete === 1 })),
+    };
+  }
+
+  function requireReady(item: string) {
+    if (readiness(item).prerequisites.some((edge) => !edge.complete)) {
+      throw new RequestError(409, "This Work Item is waiting for its prerequisites.");
+    }
   }
 
   return {
@@ -92,12 +127,38 @@ export function agentStore(path: string) {
     }),
     bySession: (sessionId: string) => decodeRun(bySession.get(sessionId)),
     current: (item: string) => decodeRun(current.get(item)),
+    readiness,
+    setPrerequisites(item: string, prerequisiteIds: readonly string[]) {
+      return transaction(() => {
+        const run = decodeRun(current.get(item));
+        if (run && run.status !== "queued") throw new RequestError(409, "Wait for this Work Item's turn to finish.");
+        if (isComplete.get(item)) throw new RequestError(409, "Reopen this Work Item before editing its prerequisites.");
+        const unique = [...new Set(prerequisiteIds)];
+        if (unique.some((prerequisite) => reaches.get(prerequisite, item))) {
+          throw new RequestError(409, "A Work Item cannot depend on itself or form a dependency cycle.");
+        }
+        clearPrerequisites.run(item);
+        for (const prerequisite of unique) addPrerequisite.run(item, prerequisite);
+        return readiness(item);
+      });
+    },
+    setCompletion(item: string, complete: boolean) {
+      return transaction(() => {
+        if (current.get(item)) throw new RequestError(409, "Finish or stop this Work Item's turn first.");
+        if (complete) {
+          requireReady(item);
+          markComplete.run(item);
+        } else reopen.run(item);
+        return readiness(item);
+      });
+    },
     session: (item: string) => sessionByItem.get(item)?.session_id as string | undefined,
     rememberSession: (item: string, session: string) => setSession.run(item, session),
     reserve(workItemId: string, prompt: string, mode?: TurnMode): Run {
       return transaction(() => {
         if (current.get(workItemId)) throw new RequestError(409, "This Work Item already has an unfinished turn.");
         if (active.get()) throw new RequestError(409, "An agent turn is already active.");
+        requireReady(workItemId);
         return record(workItemId, prompt, mode, "starting");
       });
     },
@@ -137,7 +198,7 @@ export function agentStore(path: string) {
     },
     append,
     snapshot(item: string, after: number) {
-      return { run: decodeRun(latest.get(item)), outputs: Schema.decodeUnknownSync(Outputs)(readOutput.all(item, after)) };
+      return { run: decodeRun(latest.get(item)), outputs: Schema.decodeUnknownSync(Outputs)(readOutput.all(item, after)), readiness: readiness(item) };
     },
   };
 }

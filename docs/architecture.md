@@ -20,6 +20,8 @@ Compatible web replacements and browser reconnects retain pending requests and q
 
 The agent journal also stores explicit queued turns. The host records the prompt and queue entry together, then claims the oldest ready entry when a slot opens. Claiming a turn reserves the slot and preserves its run ID. A restart retains unclaimed turns and reconciles claimed turns with the SDK. Removing a queued turn retains its journal without dispatching it.
 
+Work Item prerequisites and completion decisions are stored in the same journal. Direct starts and queued claims check readiness inside their admission transaction. An older blocked entry leaves later ready work eligible. The event stream reports each prerequisite's completion and changes when an upstream Work Item is completed or reopened.
+
 ## Review and release
 
 An alternate Git index captures tracked edits and new files without modifying the Work Item's index. The checked build comes from a separate checkout of that captured Git tree. The browser review can apply the artifact only while its tree still matches the visible worktree. The supervisor advances the local accepted revision when it activates the build. Subsequent Work Items can branch from that revision.

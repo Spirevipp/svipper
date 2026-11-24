@@ -76,7 +76,7 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
       };
       const tags = [
         "CHECK_FORM", "CHECK_PERMISSION", "CHECK_STOP", "HOLD_FORM", "HOLD_PERMISSION", "HOLD_STOP",
-        "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_CANCELLED",
+        "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_CANCELLED",
       ];
       const prompt = tags.find((tag) =>
         body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(tag)));
@@ -301,7 +301,16 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
     const blocker = await create("HOLD_QUEUE");
     const first = await create("QUEUE_FIRST");
     const next = await create("QUEUE_SECOND");
+    const third = await create("QUEUE_THIRD");
     const removed = await create("QUEUE_CANCELLED");
+    const prerequisite = await create("Shared prerequisite");
+    assert.equal((await post(itemPath(first, "prerequisites"), { prerequisites: [prerequisite.id] })).status, 200);
+    assert.deepEqual((await snapshot(first)).readiness, {
+      complete: false, prerequisites: [{ id: prerequisite.id, complete: false }],
+    });
+    assert.equal((await post(itemPath(prerequisite, "prerequisites"), { prerequisites: [first.id] })).status, 409);
+    assert.equal((await post(itemPath(first, "completion"), { complete: true })).status, 409);
+    assert.equal((await post(itemPath(first, "start"), { prompt: first.prompt })).status, 409);
     const releaseBlocker = streamGate();
     gates.set(blocker.prompt, releaseBlocker);
     await start(blocker);
@@ -316,15 +325,16 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
 
     const firstId = await queue(first);
     const nextId = await queue(next);
+    const thirdId = await queue(third);
     const removedId = await queue(removed);
-    assert.deepEqual((await activity()).queued.map(({ id }) => id), [firstId, nextId, removedId]);
+    assert.deepEqual((await activity()).queued.map(({ id }) => id), [firstId, nextId, thirdId, removedId]);
     assert.equal((await post(itemPath(first, "queue"), { prompt: first.prompt })).status, 409);
     assert.equal((await post(itemPath(first, "start"), { prompt: first.prompt })).status, 409);
     assert.equal((await post(itemPath(removed, "stop"), {})).status, 200);
     assert.equal((await snapshot(removed)).run?.status, "stopped");
     releaseBlocker.open();
 
-    for (const [item, id] of [[first, firstId], [next, nextId]] as const) {
+    async function verifyDispatched(item: WorkItem, id: string) {
       await until(async () => {
         const { run, outputs } = await snapshot(item);
         if (run?.status !== "completed") return;
@@ -333,7 +343,16 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
         return true;
       }, "Queued work did not dispatch");
     }
-    assert.deepEqual(requests.filter((prompt) => prompt.startsWith("QUEUE_")), ["QUEUE_FIRST", "QUEUE_SECOND"]);
+    await verifyDispatched(next, nextId);
+    await verifyDispatched(third, thirdId);
+    assert.equal((await snapshot(first)).run?.status, "queued");
+    assert.equal((await post(itemPath(prerequisite, "completion"), { complete: true })).status, 200);
+    await verifyDispatched(first, firstId);
+    assert.deepEqual((await snapshot(first)).readiness.prerequisites, [{ id: prerequisite.id, complete: true }]);
+    assert.deepEqual(requests.filter((prompt) => prompt.startsWith("QUEUE_")), ["QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_FIRST"]);
+    assert.equal((await post(itemPath(first, "completion"), { complete: true })).status, 200);
+    assert.equal((await post(itemPath(first, "start"), { prompt: first.prompt })).status, 409);
+    assert.equal((await post(itemPath(first, "completion"), { complete: false })).status, 200);
     assert.deepEqual((await activity()).queued, []);
     assert.deepEqual(providerFailures, []);
   } catch (error) {

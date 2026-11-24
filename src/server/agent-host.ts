@@ -3,6 +3,7 @@ import { AbsolutePath, Agent, Location, Model, OpenCode, Provider, Session } fro
 import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { InputReply } from "../shared/agent-input.ts";
 import { parse, RequestError, type Run, runRequest, TurnInput } from "../shared/protocol.ts";
+import { CompletionUpdate, PrerequisiteUpdate } from "../shared/work-readiness.ts";
 import { agentInputs } from "./agent-input.ts";
 import { registerProviderConnections } from "./provider-connections.ts";
 import { agentStore } from "./agent-store.ts";
@@ -142,6 +143,18 @@ const program = Effect.scoped(Effect.gen(function* () {
   });
   server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
     ({ run: database.current(params.item) }));
+  server.post<{ Params: { item: string } }>("/items/:item/prerequisites", async ({ params, body }) => {
+    const { prerequisites } = await runRequest(parse(PrerequisiteUpdate, body));
+    const result = database.setPrerequisites(params.item, prerequisites);
+    checkQueue();
+    return result;
+  });
+  server.post<{ Params: { item: string } }>("/items/:item/completion", async ({ params, body }) => {
+    const { complete } = await runRequest(parse(CompletionUpdate, body));
+    const result = database.setCompletion(params.item, complete);
+    checkQueue();
+    return result;
+  });
   server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async (request) => {
     const snapshot = database.snapshot(request.params.item, cursor(request.query.after));
     return { ...snapshot, inputs: inputs.snapshot(snapshot.run) };

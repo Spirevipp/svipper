@@ -10,7 +10,7 @@ Commit: "ad685ab"
 
 Introduce basic coordination of related development work.
 
-The Work Item turn queue supports persistent FIFO dispatch, withdrawal and queued reply priority. Dependency-aware eligibility remains part of this milestone.
+The Work Item turn queue supports persistent FIFO dispatch, withdrawal and queued reply priority. A Work Item can depend on other Work Items and wait in the queue until the user marks their outcomes complete. A blocked entry lets later ready work proceed. Task-level dependencies and the v1 acceptance scenario remain open.
 
 - Use task and Work Item dependencies to determine readiness.
 - Track readiness and completion.

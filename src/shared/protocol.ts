@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { AgentInputs } from "./agent-input.ts";
 import { ModelChoice } from "./providers.ts";
+import { WorkReadiness } from "./work-readiness.ts";
 
 export const WorkItem = Schema.Struct({
   id: Schema.String,
@@ -93,5 +94,5 @@ export const runRequest = <A>(effect: Effect.Effect<A, RequestError>): Promise<A
     return result.success;
   });
 
-export const RunSnapshot = Schema.Struct({ run: Schema.NullOr(Run), outputs: Outputs, inputs: AgentInputs });
+export const RunSnapshot = Schema.Struct({ run: Schema.NullOr(Run), outputs: Outputs, inputs: AgentInputs, readiness: WorkReadiness });
 export type RunSnapshot = typeof RunSnapshot.Type;

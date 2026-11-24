@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { Effect } from "effect";
 import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
 import { InputReply, ReplyAccepted } from "../shared/agent-input.ts";
+import { CompletionUpdate, PrerequisiteUpdate, WorkReadiness } from "../shared/work-readiness.ts";
 import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 import { gitChanges, workItemStore } from "./work-items.ts";
@@ -90,6 +91,19 @@ for (const action of ["start", "queue"] as const) {
 server.post<{ Params: { id: string } }>("/api/work-items/:id/stop", async ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.flatMap((item) =>
     agent(RunResult, `/items/${item.id}/stop`, { method: "POST" })))));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/prerequisites", async ({ params, body }) =>
+  runRequest(Effect.gen(function* () {
+    const item = yield* store.get(params.id);
+    const update = yield* parse(PrerequisiteUpdate, body);
+    for (const prerequisite of new Set(update.prerequisites)) yield* store.get(prerequisite);
+    return yield* agent(WorkReadiness, `/items/${item.id}/prerequisites`, json(update));
+  })));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/completion", async ({ params, body }) =>
+  runRequest(Effect.gen(function* () {
+    const item = yield* store.get(params.id);
+    const update = yield* parse(CompletionUpdate, body);
+    return yield* agent(WorkReadiness, `/items/${item.id}/completion`, json(update));
+  })));
 server.post<{ Params: { id: string } }>("/api/work-items/:id/reply", async ({ params, body }, reply) => {
   const result = await runRequest(Effect.gen(function* () {
     const item = yield* store.get(params.id);
@@ -131,7 +145,7 @@ server.get<{ Params: { id: string }; Querystring: { after?: string } }>("/api/wo
       while (!signal.aborted) {
         const snapshot = await runRequest(agent(RunSnapshot, `/items/${item.id}?after=${after}`));
         const last = snapshot.outputs.at(-1);
-        const status = JSON.stringify([snapshot.run, snapshot.inputs]);
+        const status = JSON.stringify([snapshot.run, snapshot.inputs, snapshot.readiness]);
         if (last || status !== priorStatus) {
           after = last?.sequence ?? after;
           priorStatus = status;

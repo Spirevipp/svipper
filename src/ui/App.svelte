@@ -6,9 +6,11 @@
   import NewWorkItem from "./NewWorkItem.svelte";
   import Providers from "./Providers.svelte";
   import Review from "./Review.svelte";
+  import WorkPrerequisites from "./WorkPrerequisites.svelte";
   import { describeError, jsonBody } from "./forms.ts";
   import type { TabState } from "./entry.ts";
   import { ReplyAccepted, type AgentInput, type InputReply } from "../shared/agent-input.ts";
+  import type { WorkReadiness } from "../shared/work-readiness.ts";
   import {
     isActive, isUnfinished, parse, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItem, WorkItems,
     type Output, type Run, type TurnMode,
@@ -28,6 +30,7 @@
   let outputs = $state<readonly Output[]>(initial.outputs);
   let run = $state<Run | null>(initial.run);
   let inputs = $state<readonly AgentInput[]>([]);
+  let readiness = $state<WorkReadiness>({ complete: false, prerequisites: [] });
   let active = $state<Run | null>(null);
   let message = $state("");
   let disconnected = $state(false);
@@ -43,6 +46,7 @@
     return query ? items.filter((entry) => entry.title.toLowerCase().includes(query)) : items;
   });
   const hasTurn = $derived(!!run && isUnfinished(run.status));
+  const blocked = $derived(readiness.prerequisites.some((entry) => !entry.complete));
   const pendingReply = $derived(inputs.find((input) => input.state !== "open"));
   const outputGroups = $derived.by(() => {
     const groups: Output[] = [];
@@ -80,6 +84,7 @@
       outputs = tab.outputs = [];
       run = tab.run = null;
       inputs = [];
+      readiness = { complete: false, prerequisites: [] };
       draft = tab.draft = "";
       showReview = tab.showReview = false;
     }
@@ -136,6 +141,7 @@
         outputs = [...tab.outputs];
         run = tab.run = update.run;
         inputs = update.inputs;
+        readiness = update.readiness;
         if (run && isActive(run.status)) active = run;
         else if (active?.workItemId === id) active = null;
         disconnected = false;
@@ -257,7 +263,10 @@
           <button onclick={() => { showReview = tab.showReview = true; }}>Review changes</button>
         </div>
         <div class="status">
-          <span class="run-indicator" data-state={run?.status ?? "draft"}>{run?.status === "waiting" ? "Waiting for input" : run?.status ?? "draft"}</span>
+          <span class="run-indicator" data-state={run?.status ?? "draft"}>
+            {run?.status === "waiting" ? "Waiting for input" :
+              run?.status === "queued" && blocked ? "Queued · waiting for prerequisites" : run?.status ?? "draft"}
+          </span>
           {#if disconnected}<span role="status">Reconnecting output…</span>{/if}
         </div>
         <section class="conversation" aria-label="Agent output">
@@ -284,9 +293,9 @@
           <label for="follow-up">Follow-up prompt</label>
           <textarea id="follow-up" placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
           <div class="controls">
-            <button onclick={() => start("plan")} disabled={busy || !!active || hasTurn}>Discuss / plan</button>
-            <button class="primary" onclick={() => start("build")} disabled={busy || !!active || hasTurn}>Start implementation</button>
-            {#if active && !hasTurn}
+            <button onclick={() => start("plan")} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Discuss / plan</button>
+            <button class="primary" onclick={() => start("build")} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Start implementation</button>
+            {#if (active || blocked) && !hasTurn && !readiness.complete}
               <button onclick={() => start("build", "queue")} disabled={busy}>Queue implementation</button>
             {/if}
             <button class="danger" onclick={stop} disabled={busy || (run?.status !== "queued" && run?.status !== "running" && run?.status !== "waiting")}>
@@ -294,6 +303,10 @@
             </button>
           </div>
         </div>
+        {#key item.id}
+          <WorkPrerequisites {item} {items} {readiness} {run}
+            onupdate={(state) => { if (tab.selected === item.id) readiness = state; }} />
+        {/key}
         {#if showReview}
           {#key item.id}
             <Review id={item.id} agentActive={hasTurn} onclose={() => { showReview = tab.showReview = false; }} />
