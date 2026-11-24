@@ -14,7 +14,7 @@ For the Dashboard, the agent host combines recent turns and their recorded modes
 
 The agent host associates each request with its OpenCode session and Svipper run. It releases the execution slot when the provider stream has ended and every outstanding tool call is known to be blocked on a request. Requests without a correlated tool call and requests nested in Code Mode keep the turn's slot. Their controls remain available in the owning chat.
 
-SQLite enforces one executing turn globally and one unfinished turn per Work Item. A reply to a parked turn queues in the agent host, then claims the slot before the host calls the SDK's reply or cancellation API. Ready replies take precedence over new turns, preserving the original run and its output. The host accepts only one outstanding reply per Work Item. Permission responses are scoped to one request through **Allow once** and **Deny**. When OpenCode rejects an answer, the form reopens with the error.
+SQLite enforces one executing turn globally and one unfinished turn per Work Item. A reply to a waiting turn queues in the agent host, then claims the slot before the host calls the SDK's reply or cancellation API. Ready replies take precedence over new turns, preserving the original run and its output. The host accepts one outstanding reply per Work Item. Svipper exposes **Allow once** and **Deny** for permission requests and OpenCode applies the decision. When OpenCode rejects an answer, the form reopens with the error.
 
 Compatible web replacements and browser reconnects retain pending requests and queued replies in the same agent host. An agent-host restart interrupts a waiting turn and preserves its journaled transcript.
 

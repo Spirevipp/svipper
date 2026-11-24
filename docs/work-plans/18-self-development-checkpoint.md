@@ -1,14 +1,14 @@
 ---
 Status: in-progress
-Timestamp: "2026-11-24T18:49:01+01:00"
-Commit: "d9c1dcc"
+Timestamp: "2026-11-24T19:08:11+01:00"
+Commit: "804c5ec"
 ---
 
 # 18 — Work Plan: Minimal self-development checkpoint
 
 ## Description
 
-Use Svipper to make, review, test and activate a change to itself in the already-open app. The checked browser workflow, live Work Item page and core API handoff, and recovery from a failed replacement have verification evidence. The checkpoint still requires releasing capacity while a chat awaits a reply. Keep it open until all criteria are verified together or tracked explicitly as follow-up decisions.
+Use Svipper to make, review, test and activate a change to itself in the already-open app. The checked browser workflow, live Work Item page and core API handoff, recovery from a failed replacement, and release of capacity while a chat waits have verification evidence. Keep the checkpoint open for a single walkthrough that starts with an agent implementing the change and verifies the handoff and recovery with input scheduling enabled.
 
 ## Acceptance
 
@@ -17,9 +17,13 @@ Use Svipper to make, review, test and activate a change to itself in the already
 3. Change Svipper's own Work Item page and a core API handler. Apply the checked build while another Work Item streams an OpenCode turn and force a stream reconnect during handoff. Verify new UI and API behavior in the same tab without a manual refresh or restart. Retain the view, unsent draft and same run. Verify uninterrupted output with no missing or duplicate entries.
 4. Verify recovery from a failed replacement. Keep durable state outside the worktree, reconnect after browser reload and reopen the Work Item after application restart to see whether the turn finished or was interrupted.
 
-## Next checkpoint work
+<a id="next-checkpoint-work"></a>
 
-Let the user answer OpenCode forms and permission requests in the owning Work Item chat. Show that work as needing input and free its execution slot while it waits. Verify that Work Item B can start while Work Item A is waiting, that A can resume the same turn when a slot is available, and that at most one turn executes at a time. Cover both forms and permission requests. See [Dashboard agent activity](../feature-plans/10-dashboard.md) and [admission and queueing](../feature-plans/13-intake-and-scheduling.md#admission-and-queueing).
+## Input and execution capacity
+
+Implemented replies in the owning Work Item chat. The [OpenCode integration test](../../test/agent-input.test.ts) verifies both form and permission flows. Work Item B starts while A waits, A's reply queues while B streams, and A resumes with the same run ID after B completes. The test also covers invalid form answers, stale and cross-Work Item replies, and stopping A with a queued reply while B keeps running.
+
+In Chromium, both reply types exercised the normal Work Item and Dashboard controls. A queued form reply and unsent chat draft also survived a checked UI and API replacement while B streamed. A resumed when B released the slot. Separate SDK checks verified form dismissal, permission denial and transcript recovery after restarting with a waiting turn. See [agent input and execution capacity](../architecture.md#agent-input-and-execution-capacity).
 
 ## Follow-on work
 
