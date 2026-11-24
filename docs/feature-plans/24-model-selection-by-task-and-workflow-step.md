@@ -1,29 +1,34 @@
 ---
 Status: planned
-Timestamp: "2026-11-24T18:35:21.894Z"
+Timestamp: "2026-11-24T19:37:54+01:00"
 Commit: "e27fcf6"
 ---
 
-# 24 — Feature Plan: Model selection by task and workflow step
+# 24 — Feature Plan: Model and reasoning settings
 
 ## Description
 
-Let users choose different provider models for individual Work Item tasks and workflow steps while keeping a Svipper default. A Work Item can use different models for discussion, planning, task splitting, implementation and review. Let users choose a reasoning level where the selected model and runtime support it.
+Let users choose a provider model and a supported reasoning level for each agent, chat and Work Item task. Preserve step-level selection so a Work Item can use different settings for discussion, planning, task splitting, implementation and review.
 
-## Configuration and execution
+## Providers default
 
-- Expose available choices through the existing provider and runtime interfaces. Show the effective provider, model and applicable reasoning level at the point where the user reviews or starts the work.
-- Use a narrower explicit choice ahead of a broader one. The proposed order is a choice for the current step or turn, a task choice, a configured default for that workflow step, and then the existing Svipper default. Confirm which workflows need each control before choosing the settings layout.
+Extend the existing default model control in **Settings → Providers** so the user can save a default reasoning level for the selected model. Offer the levels supported by that model and runtime, with a way to use the model's default behavior. When the user changes the default model, refresh the available levels and save a supported level or the model default. Existing saved model selections without a reasoning setting should continue to use the runtime's default behavior.
+
+## Agent, chat, task and workflow settings
+
+- Let users set or clear a model and reasoning choice on an agent, a chat or a task. Agent settings apply to that agent's work, chat settings apply to turns in that chat, and task settings apply to runs for that task. Allow configured defaults for workflow steps.
+- Preserve an explicit choice for the current step or turn. Define and test precedence where agent, chat and task scopes overlap. An unset scope inherits the applicable settings, with the Providers default as the final fallback. Explain how inheritance works when a narrower scope selects a model that lacks the inherited reasoning level.
+- Expose available choices through the existing provider and runtime interfaces. When the user reviews or starts work, show the effective provider, model and reasoning level, along with where the selections came from. If an explicit choice becomes unavailable, explain the issue and let the user select an available configuration. For models without a selectable reasoning level, show the supported runtime behavior.
 - Carry the resolved choice into execution and retain the actual settings with the run. Define when a queued run's choice becomes fixed, and make the effect of later settings changes visible. Check which runtimes support a model change in an existing session and make any requirement for a fresh session explicit.
-- If the explicit choice becomes unavailable, explain the issue and let the user select an available configuration. For models without a selectable reasoning level, show the supported runtime behavior.
 
-[Request classification](22-request-classification.md) may use Jev or another evaluated classifier for intake suggestions. [Complexity-based model and reasoning selection](25-complexity-based-model-and-reasoning-selection.md) builds on the same model controls and adds automatic recommendations. Explicit choices take precedence when automatic selection is enabled.
+[Request classification](22-request-classification.md) may use Jev or another evaluated classifier for intake suggestions. [Complexity-based model and reasoning selection](25-complexity-based-model-and-reasoning-selection.md) builds on the same model controls and adds automatic recommendations. Explicit choices for the work take precedence when automatic selection is enabled.
 
 ## Acceptance
 
-- A Work Item can use one model for planning and another for implementation. Two tasks can use different choices for the same step, and an explicit step choice can override its task setting without changing other tasks.
-- Existing Work Items can still run with the saved default. The displayed choice matches what the runtime receives, including supported reasoning settings, and the run history records which configuration was used.
-- Verify the behavior when a queued or resumed run's selected model is unavailable or a runtime only supports switching models in a fresh session.
+- Save a default model and reasoning level in **Settings → Providers**, reload Svipper, and verify a run without overrides receives the saved settings. Verify that an existing saved model without a reasoning setting still works.
+- Assign model and reasoning settings independently to an agent, a chat and a task. Test distinct settings at each scope, overlapping scopes, and clearing an override to restore inheritance. Verify that the UI and run history reflect the model and reasoning level the runtime used.
+- Use one model and reasoning level for planning and another for implementation in the same Work Item. Verify that changing step settings applies to the intended work.
+- Verify the behavior when a chosen reasoning level is incompatible with the effective model, a queued or resumed run's selected model is unavailable, or a runtime only supports switching models in a fresh session.
 
 ## Depends on
 

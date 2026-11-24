@@ -29,4 +29,4 @@ Assess the work about to run using the task goal, known constraints and relevant
 ## Depends on
 
 - [Request classification](22-request-classification.md) for classifier evaluation and handling of suggestions.
-- [Model selection by task and workflow step](24-model-selection-by-task-and-workflow-step.md) for available settings, execution and overrides.
+- [Model and reasoning settings](24-model-selection-by-task-and-workflow-step.md) for available settings, execution and overrides.

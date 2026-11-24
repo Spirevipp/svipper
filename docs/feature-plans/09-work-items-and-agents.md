@@ -26,4 +26,4 @@ The first browser workflow connects a provider and model, creates a dedicated Gi
 
 See [branching and comparison](11-candidates-and-graph.md), [agent activity](10-dashboard.md) and the [self-development checkpoint](../work-plans/completed/18-self-development-checkpoint.md).
 
-See [model selection by task and workflow step](24-model-selection-by-task-and-workflow-step.md) for model and reasoning settings when running work.
+See [model and reasoning settings](24-model-selection-by-task-and-workflow-step.md) for agent, chat, task and workflow overrides.
