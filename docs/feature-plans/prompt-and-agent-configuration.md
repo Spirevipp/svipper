@@ -1,4 +1,14 @@
-# Prompt and agent configuration
+---
+Status: planned
+Timestamp: "2026-11-23T23:59:00+01:00"
+Commit: "38b301a"
+---
+
+# Feature Plan: Prompt resources and agent configuration
+
+## Description
+
+Make the prompts and capabilities used by each workflow inspectable and editable.
 
 ## Managed prompts
 

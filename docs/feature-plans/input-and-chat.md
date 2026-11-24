@@ -1,4 +1,14 @@
-# Input and chat
+---
+Status: planned
+Timestamp: "2026-11-23T23:59:00+01:00"
+Commit: "38b301a"
+---
+
+# Feature Plan: Composer input, drafts and chat rendering
+
+## Description
+
+Use the same input and transcript capabilities across Svipper’s text-entry and chat screens.
 
 ## Attachments and clipboard input
 

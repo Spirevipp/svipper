@@ -1,7 +1,14 @@
-# Svipper implementation
+# Svipper documentation
 
-- [Run Svipper](running.md) covers installation, provider configuration, Work Items and applying a compatible build.
-- [Architecture and checks](architecture.md) describes process ownership, storage, output replay and verification.
-- [Feature plans](../plans/README.md) describe work in progress and later capabilities.
+## Current implementation
 
-The current implementation supports browser-based provider setup, Work Item creation with a dedicated Git worktree, planning and implementation turns, review, checked builds and compatible live activation. The [development roadmap](<../obsidian-svipper/svipper — Development Roadmap.md>) defines the wider v1 foundation.
+- [Running Svipper](running.md) covers installation, providers, Work Items, Dashboard activity and applying checked releases.
+- [Architecture and verification](architecture.md) covers process ownership, storage, output replay and verification evidence.
+
+## Plans
+
+- [Feature plans](feature-plans/README.md) describe product behavior and design decisions.
+- [Milestone plans](milestone-plans/README.md) define the roadmap, v1 acceptance scenario and initial feature-complete goal.
+- [Work plans](work-plans/README.md) track implementation and verification, including completed records.
+
+See [planning conventions](planning.md) for metadata, cross-references and the immutable completion archive.

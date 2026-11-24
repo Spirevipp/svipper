@@ -1,0 +1,23 @@
+---
+Status: in-progress
+Timestamp: "2026-11-24T01:03:14+01:00"
+Commit: "806a671"
+---
+
+# Feature Plan: Self-hosted platform and project model
+
+## Description
+
+Svipper is a browser-first environment for developing, experimenting with, managing and operating software using agents and conventional development tools. Its first project is its own repository. Project development changes the managed software. Platform development changes that project's Svipper instance. Both tracks use the same Work Items and can depend on one another. For example, a new management view can depend on the project capability it exposes.
+
+## Implementation details
+
+- Associate projects with source repositories, development environments and other resources. Keep the installed application and durable development records outside editable source worktrees so competing versions can be tested before activation.
+- Run locally on a trusted private machine or VM with the permissions needed for the work. Isolate simultaneous candidates' working directories, processes, ports, temporary directories and application state for correctness. Retain execution logs and generated artifacts.
+- Use pnpm and TypeScript, Svelte and Vite for the browser, and Fastify on Node.js for the API and live streams. Effect v4 handles application logic, typed failures, asynchronous work and resource lifetimes across browser API code, backend, supervisor and agent host.
+- The supervisor owns the stable address, startup, recovery and handoff. Fastify owns projects and development objects, scheduling, workspace allocation and orchestration of previews. The agent host owns sessions, transcripts and tools. Start with local SQLite for application state and the embedded OpenCode store.
+- Persist tasks, candidates, dependencies, implementation progress, execution environments, decisions and run records as those features arrive. A project should be resumable across restarts.
+
+Keep both the reusable base and each project's fork independently extensible. The roadmap prioritizes the working self-development loop. Design detailed APIs, schemas, scheduling algorithms and deployment mechanisms as their subsystems are developed.
+
+See [current architecture](../architecture.md), [project specialization](project-specialization.md) and the [foundation milestone](../milestone-plans/01-platform.md).
