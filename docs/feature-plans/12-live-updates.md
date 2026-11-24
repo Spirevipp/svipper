@@ -16,4 +16,4 @@ The long-lived agent host keeps runs executing, uses OpenCode's saved session hi
 
 Show **Restart pending** and the reason after checking the replacement build. Hold new turns, preserve queued work and let active turns finish by default. Restart affected services and resume dispatch when ready. **Restart now** or an optional deadline can interrupt remaining turns. Examples include SDK or shared server dependency upgrades, incompatible agent-host contracts or database migrations, and supervisor updates. Handle added dependencies according to the component that loads them. A browser-only library can ship with a live UI update.
 
-Verify restart scheduling during an active turn, including dispatch recovery. The [checkpoint](../work-plans/18-self-development-checkpoint.md) defines the compatible live-update test. [Current operating instructions](../running.md) describe today's activation path.
+Verify restart scheduling during an active turn, including dispatch recovery. The [checkpoint](../work-plans/completed/18-self-development-checkpoint.md) defines the compatible live-update test. [Current operating instructions](../running.md) describe today's activation path.

@@ -8,11 +8,11 @@ Commit: "806a671"
 
 ## Description
 
-Build the minimum platform needed to develop Svipper through Svipper. Begin with the [minimal checkpoint](../work-plans/18-self-development-checkpoint.md), then increasingly use the platform itself to build its features. The broader v1 goal includes developing competing implementations, comparing them and incorporating the selection into Svipper. Milestones describe capabilities without fixed dates. Priorities may evolve as the platform becomes usable.
+Build the minimum platform needed to develop Svipper through Svipper. Begin with the [minimal checkpoint](../work-plans/completed/18-self-development-checkpoint.md), then increasingly use the platform itself to build its features. The broader v1 goal includes developing competing implementations, comparing them and incorporating the selection into Svipper. Milestones describe capabilities without fixed dates. Priorities may evolve as the platform becomes usable.
 
 ## Milestones
 
-1. [Basic self-hosted platform](01-platform.md)
+1. [Basic self-hosted platform](completed/01-platform.md)
 2. [Work Items, task splitting and parallel candidates](02-task-graphs.md)
 3. [Graph, previews and comparison](03-comparison.md)
 4. [Selection, integration and self-update](04-integration.md)

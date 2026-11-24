@@ -30,6 +30,8 @@ While the slot is busy, open another Work Item and choose **Queue implementation
 
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
 
+Use **Filter by title** above the Work Item list to find a title by substring while keeping the current chat open. The local `GET /api/work-items` endpoint accepts the same case-insensitive filter through its optional `q` parameter.
+
 ## Develop Svipper in the browser
 
 1. Open **New Work Item**. Use the prefilled Svipper repository or load the local branches of another Git repository. Pick a branch and enter a title and prompt. Svipper creates a dedicated worktree.

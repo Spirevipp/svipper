@@ -1,7 +1,7 @@
 ---
-Status: in-progress
-Timestamp: "2026-11-24T01:03:14+01:00"
-Commit: "806a671"
+Status: implemented
+Timestamp: "2026-11-24T19:28:47+01:00"
+Commit: "185893c"
 ---
 
 # 01 — Milestone Plan: M1 — Basic Self-Hosted Platform
@@ -24,6 +24,8 @@ Use Effect v4 for application logic across the backend, supervisor, agent host a
 
 A user can open svipper, interact with an OpenCode agent and perform development work on the svipper project through its interface.
 
-Use the [minimal checkpoint work plan](../work-plans/18-self-development-checkpoint.md) for the streaming self-update demonstration and follow-on work.
+Use the [minimal checkpoint work plan](../../work-plans/completed/18-self-development-checkpoint.md) for the streaming self-update demonstration and follow-on work.
 
-See [platform architecture](../feature-plans/08-platform-and-projects.md) and [provider connections](../work-plans/completed/19-provider-connections.md).
+The regular local Svipper instance used its embedded OpenCode agent to plan and implement Work Item title search, then checked and activated the result without losing the other active chat. The checkpoint records the update, cancellation and recovery verification.
+
+See [platform architecture](../../feature-plans/08-platform-and-projects.md) and [provider connections](../../work-plans/completed/19-provider-connections.md).
