@@ -109,7 +109,7 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
         if (previousStatus === "building" || applying.has(item.id)) return yield* Effect.fail(new RequestError(409, "This Work Item already has an update in progress."));
         if (previousStatus === "applied") return yield* Effect.fail(new RequestError(409, "Create another Work Item for the next update."));
         const snapshot = yield* reviewTree(item.worktree);
-        if (snapshot.tree !== tree || !snapshot.diff || (yield* currentHead(item.worktree)) !== source.base) {
+        if (snapshot.tree !== tree || (!snapshot.diff && item.node?.kind !== "candidate") || (yield* currentHead(item.worktree)) !== source.base) {
           return yield* Effect.fail(new RequestError(409, "The worktree changed or has no changes. Review it again."));
         }
         const commit = yield* commitReview(item.worktree, tree, source.base, item.title);
@@ -128,6 +128,21 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
         jobs.set(item.id, { controller, completion });
         if (prior) yield* Effect.promise(() => rm(prior, { recursive: true, force: true }));
         return state(item.id, source);
+      });
+    },
+    artifact(item: WorkItem, source: Source | null, tree: string) {
+      return Effect.gen(function* () {
+        const found = lookup.get(item.id);
+        if (!source || !found?.commitId || !["ready", "applied"].includes(String(found.status)) || found.tree !== tree) {
+          return yield* Effect.fail(new RequestError(409, "Check and build the candidate before previewing it."));
+        }
+        const snapshot = yield* reviewTree(item.worktree);
+        if (snapshot.tree !== tree || snapshot.head !== source.base) {
+          return yield* Effect.fail(new RequestError(409, "The candidate changed. Review and build it again."));
+        }
+        return {
+          directory: join(String(found.directory), "release"), revision: String(found.commitId), repository: source.repository,
+        };
       });
     },
     apply(item: WorkItem, source: Source | null, tree: string) {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { RequestError, WorkItem, type WorkItemInput } from "../shared/protocol.ts";
 import type { CandidateInput, TaskInput } from "../shared/work-nodes.ts";
+import { CandidateDecision, type CandidateDecisionInput } from "../shared/comparison.ts";
 import { ModelPreference, type ModelChoice } from "../shared/providers.ts";
 import { openDatabase } from "./database.ts";
 import { addWorktree, createWorktree, forkRevision, git, repositoryRoot, reviewTree } from "./git-worktrees.ts";
@@ -35,6 +36,10 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
   CREATE TABLE IF NOT EXISTS adopted_tasks (
     plan_id TEXT NOT NULL, task_key TEXT NOT NULL, item_id TEXT NOT NULL UNIQUE, PRIMARY KEY(plan_id, task_key)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS candidate_decisions (
+    root_id TEXT NOT NULL, chosen TEXT NOT NULL, passed_over TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS candidate_decision_root ON candidate_decisions(root_id);
   CREATE TABLE IF NOT EXISTS model_preference (
     id INTEGER PRIMARY KEY CHECK(id = 1), provider TEXT NOT NULL, model TEXT NOT NULL
   ) STRICT;`);
@@ -58,6 +63,11 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
   const adopted = db.prepare(itemRows + " JOIN adopted_tasks AS adopted ON adopted.item_id = work_items.id WHERE adopted.plan_id=? AND adopted.task_key=?");
   const pending = db.prepare(`SELECT 1 FROM adopted_tasks JOIN task_plan_adoptions AS plan ON plan.id=adopted_tasks.plan_id
     WHERE item_id=? AND plan.ready=0`);
+  const insertDecision = db.prepare("INSERT INTO candidate_decisions VALUES (?, ?, ?, ?, ?)");
+  const decisionFields = "chosen, passed_over AS passedOver, reason, recorded_at AS recordedAt";
+  const decision = db.prepare(`SELECT ${decisionFields} FROM candidate_decisions WHERE root_id=? ORDER BY rowid DESC LIMIT 1`);
+  const decisions = db.prepare(`SELECT root_id AS rootId, ${decisionFields} FROM candidate_decisions
+    WHERE rowid IN (SELECT MAX(rowid) FROM candidate_decisions GROUP BY root_id)`);
   const preference = db.prepare("SELECT provider, model FROM model_preference");
   const savePreference = db.prepare("INSERT INTO model_preference VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, model = excluded.model");
 
@@ -68,6 +78,7 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
       discussion: row.discussion === 1, planning: row.planning === 1, splitting: row.splitting === 1,
     }}),
   });
+  const readDecision = Schema.decodeUnknownSync(CandidateDecision);
 
   function source(id: string) {
     const row = getSource.get(id);
@@ -105,6 +116,26 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
       return decodeItem(row);
     }),
     source,
+    root(item: WorkItem) {
+      let node = item;
+      while (node.node) {
+        const parent = getById.get(node.node.parentId);
+        if (!parent) return node;
+        node = decodeItem(parent);
+      }
+      return node;
+    },
+    decision(id: string) {
+      const row = decision.get(id);
+      return row ? readDecision(row) : null;
+    },
+    decisions: () => decisions.all().map((row) => ({ rootId: String(row.rootId), ...readDecision(row) })),
+    choose(root: string, input: CandidateDecisionInput) {
+      const recordedAt = new Date().toISOString();
+      const result = { ...input, recordedAt };
+      insertDecision.run(root, input.chosen, input.passedOver, input.reason, recordedAt);
+      return result;
+    },
     model: () => Schema.decodeUnknownSync(ModelPreference)({ selected: preference.get() ?? null }),
     saveModel: (model: ModelChoice) => {
       savePreference.run(model.provider, model.model);

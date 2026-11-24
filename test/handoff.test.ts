@@ -189,10 +189,26 @@ test("managed Work Item review and live handoff preserve source and output", { t
     await assert.rejects(readFile(join(candidate.worktree, "other.txt")), { code: "ENOENT" });
     assert.equal(await readFile(join(item.worktree, "other.txt"), "utf8"), "Keep this only on the source");
     assert.equal(execFileSync("git", ["-C", item.worktree, "diff", "--cached", "--name-only"], { encoding: "utf8" }), "");
+    const comparison = await fetch(`${origin}/api/work-items/${candidate.id}/changes?compare=baseline`).then((response) => response.json());
+    assert.match(comparison.diff, /updated after reviewing the fork/);
+    const otherReply = await post(`/api/work-items/${item.id}/candidates`, {
+      title: "Baseline candidate", prompt: "Start fresh from the baseline", source: { kind: "baseline" },
+    });
+    assert.equal(otherReply.status, 201);
+    const otherCandidate = await otherReply.json() as WorkItem;
+    assert.equal(otherCandidate.node?.revision, original);
+    assert.equal((await post(`/api/work-items/${item.id}/selection`, {
+      chosen: candidate.id, passedOver: candidate.id, reason: "Cannot compare a candidate with itself",
+    })).status, 409);
+    const selected = await post(`/api/work-items/${item.id}/selection`, {
+      chosen: candidate.id, passedOver: otherCandidate.id, reason: "Preserves the partial implementation",
+    });
+    assert.equal(selected.status, 200);
     const graph = await fetch(`${origin}/api/work-graph`).then((response) => response.json()) as WorkGraph;
     assert.equal(graph.nodes.find((node) => node.id === item.id)?.run, "stopped");
     assert.deepEqual(graph.nodes.find((node) => node.id === task.id)?.node, task.node);
     assert.deepEqual(graph.nodes.find((node) => node.id === candidate.id)?.node, candidate.node);
+    assert.deepEqual(graph.decisions, [{ rootId: item.id, ...(await selected.json()).decision }]);
   } finally {
     if (child && child.exitCode === null) {
       const done = new Promise<void>((resolve) => child!.once("exit", () => resolve()));

@@ -369,7 +369,8 @@
         {/key}
         {#if showReview}
           {#key item.id}
-            <Review id={item.id} agentActive={hasTurn} onclose={() => { showReview = tab.showReview = false; }} />
+            <Review id={item.id} agentActive={hasTurn} candidate={item.node?.kind === "candidate"}
+              onclose={() => { showReview = tab.showReview = false; }} />
           {/key}
         {/if}
       {:else if view !== "graph"}

@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { Effect } from "effect";
 import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
 import { InputReply, ReplyAccepted } from "../shared/agent-input.ts";
+import { CandidateDecisionInput } from "../shared/comparison.ts";
 import { ExecutionLimit, ExecutionState } from "../shared/execution.ts";
 import { AdoptTaskPlan, TaskPlan, proposalError } from "../shared/task-plan.ts";
 import { CandidateInput, Handoff, TaskInput } from "../shared/work-nodes.ts";
@@ -11,7 +12,8 @@ import { CompletionUpdate, PrerequisiteUpdate, WorkReadiness } from "../shared/w
 import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, type WorkItem, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 import { gitChanges, workItemStore } from "./work-items.ts";
-import { repositoryBranches } from "./git-worktrees.ts";
+import { git, repositoryBranches } from "./git-worktrees.ts";
+import { previewJobs } from "./preview-jobs.ts";
 import { reviewJobs } from "./review-jobs.ts";
 import { ReviewInput, RepositoryInput } from "../shared/workspace.ts";
 import {
@@ -26,6 +28,7 @@ if (!stateDir || !port || !token || !release || !ownRepository || !dependencyRoo
 
 const store = workItemStore(join(stateDir, "svipper.sqlite"), stateDir, ownRepository);
 const reviews = reviewJobs(stateDir, ownRepository, dependencyRoot);
+const previews = previewJobs(stateDir, dependencyRoot);
 const server = makeServer();
 server.addHook("onRequest", async (request) => {
   if (request.headers["x-svipper-supervisor"] !== backendToken) throw new RequestError(403, "Use the Svipper supervisor.");
@@ -94,6 +97,7 @@ server.get("/api/work-graph", () => runRequest(agent(GraphJournal, "/graph").pip
         id, title, node: node ?? null, run: status.get(id) ?? null, complete: complete.has(id),
       })),
       edges,
+      decisions: store.decisions(),
     };
   }),
 )));
@@ -109,9 +113,17 @@ server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activi
     };
   }),
 )));
-server.get<{ Params: { id: string } }>("/api/work-items/:id/changes", async ({ params }) =>
-  runRequest(store.get(params.id).pipe(Effect.flatMap((item) =>
-    gitChanges(item.worktree).pipe(Effect.map((result) => ({ ...result, managed: !!store.source(item.id) })))))));
+server.get<{ Params: { id: string }; Querystring: { compare?: string } }>("/api/work-items/:id/changes", async ({ params, query }) =>
+  runRequest(Effect.gen(function* () {
+    const item = yield* store.get(params.id);
+    const snapshot = yield* gitChanges(item.worktree);
+    const managed = !!store.source(item.id);
+    const baseline = query.compare === "baseline" ? store.source(store.root(item).id)?.base : undefined;
+    const diff = baseline
+      ? yield* git(item.worktree, ["diff", "--no-ext-diff", "--no-textconv", baseline, snapshot.tree, "--"])
+      : snapshot.diff;
+    return { ...snapshot, managed, diff };
+  })));
 server.post<{ Params: { id: string } }>("/api/work-items/:id/tasks", async ({ params, body }, reply) => {
   const created = await runRequest(Effect.gen(function* () {
     const parent = yield* store.get(params.id);
@@ -136,6 +148,37 @@ server.post<{ Params: { id: string } }>("/api/work-items/:id/candidates", async 
     return yield* store.createNode(parent, { ...input, prompt });
   })));
   return reply.code(201).send(created);
+});
+server.get<{ Params: { id: string } }>("/api/work-items/:id/selection", ({ params }) =>
+  runRequest(store.get(params.id).pipe(Effect.map((root) => ({ decision: store.decision(store.root(root).id) })))));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/selection", ({ params, body }) =>
+  runRequest(Effect.gen(function* () {
+    const root = yield* store.get(params.id);
+    const selection = yield* parse(CandidateDecisionInput, body);
+    const chosen = yield* store.get(selection.chosen);
+    const passed = yield* store.get(selection.passedOver);
+    if (!selection.reason.trim() || root.node || chosen.id === passed.id ||
+        chosen.node?.kind !== "candidate" || passed.node?.kind !== "candidate" ||
+        store.root(chosen).id !== root.id || store.root(passed).id !== root.id) {
+      return yield* Effect.fail(new RequestError(409, "Choose two distinct candidates in this graph and record your reason."));
+    }
+    return { decision: store.choose(root.id, { ...selection, reason: selection.reason.trim() }) };
+  })));
+server.get<{ Params: { id: string } }>("/api/work-items/:id/preview", ({ params }) =>
+  runRequest(store.get(params.id).pipe(Effect.map((item) => previews.state(item.id)))));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/preview", ({ params, body }) =>
+  runRequest(withWorktree(params.id, Effect.gen(function* () {
+    const item = yield* store.get(params.id);
+    if (item.node?.kind !== "candidate") return yield* Effect.fail(new RequestError(409, "Choose a candidate to preview."));
+    const { tree } = yield* parse(ReviewInput, body);
+    const { run } = yield* agent(RunResult, `/items/${item.id}/run`);
+    if (run) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
+    const artifact = yield* reviews.artifact(item, store.source(item.id), tree);
+    return yield* previews.start(item.id, artifact);
+  }))));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/preview/stop", async ({ params }) => {
+  const item = await runRequest(store.get(params.id));
+  return previews.stop(item.id);
 });
 server.post<{ Params: { id: string } }>("/api/work-items/:id/adopt-task-plan", ({ params, body }) =>
   runRequest(withWorktree(params.id, Effect.gen(function* () {
@@ -217,6 +260,9 @@ function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
     const { tree } = yield* parse(ReviewInput, body);
     const { run } = yield* agent(RunResult, `/items/${item.id}/run`);
     if (run) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
+    if (action === "apply" && item.node?.kind === "candidate" && store.decision(store.root(item).id)?.chosen !== item.id) {
+      return yield* Effect.fail(new RequestError(409, "Record this candidate as the selection before applying it."));
+    }
     const source = store.source(id);
     return yield* (action === "start"
       ? reviews.start(item, source, tree)
@@ -272,6 +318,7 @@ try {
 } finally {
   closing.abort();
   await server.close();
+  await previews.close();
   await reviews.close();
   store.close();
 }

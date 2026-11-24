@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { requestJson, runRequest } from "../shared/protocol.ts";
   import { WorkGraph, type GraphItem } from "../shared/work-graph.ts";
+  import type { CandidateDecision } from "../shared/comparison.ts";
+  import CandidateComparison from "./CandidateComparison.svelte";
   import { describeError } from "./forms.ts";
 
   let { selected, onselect, onoverview }: {
@@ -25,6 +27,7 @@
   const chosen = $derived(selected ? byId.get(selected) : undefined);
   const pending = $derived(new Set(graph?.edges.filter((edge) => !byId.get(edge.prerequisiteId)?.complete).map((edge) => edge.itemId)));
   const dependencies = $derived(graph?.edges.filter((edge) => edge.itemId === selected) ?? []);
+  const decisions = $derived(new Map(graph?.decisions.map((entry) => [entry.rootId, entry]) ?? []));
   const layouts = $derived.by(() => {
     if (!graph) return [];
     const children = new Map<string, GraphItem[]>();
@@ -79,6 +82,10 @@
     return `M ${startX} ${startY} C ${startX} ${bend} ${endX} ${bend} ${endX} ${to.y}`;
   }
 
+  function recordSelection(rootId: string, decision: CandidateDecision) {
+    if (graph) graph = { ...graph, decisions: [...graph.decisions.filter((entry) => entry.rootId !== rootId), { ...decision, rootId }] };
+  }
+
   onMount(() => {
     let mounted = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -113,6 +120,8 @@
   <p>{selected ? "This graph is unavailable." : "No open Work Items."}</p>
 {/if}
 {#each layouts as layout (layout.item.id)}
+  {@const decision = decisions.get(layout.item.id)}
+  {@const candidates = layout.nodes.map(({ item }) => item).filter((item) => item.node?.kind === "candidate")}
   <section class="panel graph" aria-label={layout.item.title}>
     {#if !selected}<h2>{layout.item.title}</h2>{/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The diagram scrolls with the keyboard.) -->
@@ -136,7 +145,8 @@
             <span class="title">{item.title}</span>
             <span class="meta">
               {item.node?.kind === "task" ? "Task" : item.node?.kind === "candidate" ? "Candidate" : "Work Item"}
-              · {item.complete ? "Complete" :
+              · {decision?.chosen === item.id ? "Selected" : decision?.passedOver === item.id ? "Passed over" :
+                item.complete ? "Complete" :
                 pending.has(item.id) ? "Blocked" :
                 item.run === "waiting" ? "Needs input" : item.run ?? "Draft"}
             </span>
@@ -154,6 +164,10 @@
       </ul>
     {/if}
   </section>
+  {#if selected && candidates.length >= 2}
+    <CandidateComparison root={layout.item.id} {candidates} decision={decision ?? null}
+      ondecision={(saved) => recordSelection(layout.item.id, saved)} onopen={onselect} />
+  {/if}
 {/each}
 
 <style>

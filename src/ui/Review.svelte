@@ -3,10 +3,15 @@
   import { Changes, Release, requestJson, runRequest } from "../shared/protocol.ts";
   import { BuildState } from "../shared/workspace.ts";
   import { Schema } from "effect";
+  import { PreviewState, Selection, type CandidateDecision, type CandidatePreview } from "../shared/comparison.ts";
   import { describeError, jsonBody } from "./forms.ts";
 
-  let { id, agentActive, onclose }: { id: string; agentActive: boolean; onclose: () => void } = $props();
+  let { id, agentActive, candidate = false, compareTitle, onclose }: {
+    id: string; agentActive: boolean; candidate?: boolean; compareTitle?: string; onclose?: () => void;
+  } = $props();
   let changes = $state<typeof Changes.Type | null>(null);
+  let preview = $state<CandidatePreview | null>(null);
+  let decision = $state<CandidateDecision | null>(null);
   let result = $state<BuildState>({ build: null, canApply: false });
   let failure = $state("");
   let busy = $state(false);
@@ -19,9 +24,15 @@
   async function refresh() {
     failure = "";
     try {
-      [changes, result] = await Promise.all([
-        runRequest(requestJson(Changes, endpoint + "/changes")), buildStatus(),
+      const [nextChanges, nextResult, nextPreview, selection] = await Promise.all([
+        runRequest(requestJson(Changes, endpoint + "/changes" + (compareTitle ? "?compare=baseline" : ""))), buildStatus(),
+        candidate ? runRequest(requestJson(PreviewState, endpoint + "/preview")) : undefined,
+        candidate && !compareTitle ? runRequest(requestJson(Selection, endpoint + "/selection")) : undefined,
       ]);
+      changes = nextChanges;
+      result = nextResult;
+      preview = nextPreview?.preview ?? null;
+      decision = selection?.decision ?? null;
     } catch (error) {
       failure = describeError(error);
     }
@@ -61,24 +72,52 @@
       busy = false;
     }
   }
+
+  async function launchPreview(stop = false) {
+    if (!changes) return;
+    failure = "";
+    busy = true;
+    try {
+      const reply = await runRequest(requestJson(PreviewState, endpoint + (stop ? "/preview/stop" : "/preview"),
+        jsonBody(stop ? {} : { tree: changes.tree })));
+      preview = reply.preview;
+    } catch (error) {
+      failure = describeError(error);
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
-<section class="panel review-panel" aria-label="Review changes">
-  <div class="top"><h2>Review changes</h2><button onclick={onclose}>Close review</button></div>
+<section class="panel review-panel" aria-label={compareTitle ?? "Review changes"}>
+  <div class="top"><h2>{compareTitle ?? "Review changes"}</h2>{#if onclose}<button onclick={onclose}>Close review</button>{/if}</div>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <button onclick={refresh} disabled={busy}>Refresh changes</button>
   {#if changes}
-    <pre>{changes.status || "Clean worktree"}</pre>
-    {#if changes.diff}<pre>{changes.diff}</pre>{/if}
+    {#if compareTitle}
+      <details><summary>Changes from Work Item baseline</summary><pre>{changes.diff || "No changes from the baseline."}</pre></details>
+    {:else}
+      <pre>{changes.status || "Clean worktree"}</pre>
+      {#if changes.diff}<pre>{changes.diff}</pre>{/if}
+    {/if}
     {#if result.canApply}
-      <button onclick={check} disabled={busy || agentActive || build?.status === "building" || build?.status === "applied" || !changes.diff}>Check and build</button>
-      {#if build?.status === "ready"}
+      <button onclick={check} disabled={busy || agentActive || build?.status === "building" || build?.status === "applied" || (!candidate && !changes.diff)}>Check and build</button>
+      {#if build?.status === "ready" && !compareTitle && (!candidate || decision?.chosen === id)}
         <button class="primary" onclick={apply} disabled={busy || agentActive || !reviewed}>Accept and apply</button>
       {/if}
       {#if build}
         <p role="status">{build.status === "building" ? "Checking…" : build.message}</p>
         {#if build.status === "ready" && !reviewed}<p>Review and build the current changes.</p>{/if}
         {#if build.log}<details open={build.status === "failed"}><summary>Build output</summary><pre>{build.log}</pre></details>{/if}
+      {/if}
+    {/if}
+    {#if candidate}
+      {#if preview}
+        <button type="button" onclick={() => launchPreview(true)} disabled={busy}>Stop preview</button>
+        <a href={preview.url} target="_blank" rel="noopener noreferrer">Open preview</a>
+        <iframe title={compareTitle ? "Preview of " + compareTitle : "Candidate preview"} src={preview.url}></iframe>
+      {:else if build?.status === "ready" || build?.status === "applied"}
+        <button type="button" onclick={() => launchPreview()} disabled={busy || agentActive || !reviewed}>Start preview</button>
       {/if}
     {/if}
   {/if}
@@ -113,6 +152,8 @@
     border-radius: var(--radius);
     background: var(--inset);
   }
+
+  iframe { width: 100%; min-height: 430px; border: 1px solid var(--line); border-radius: var(--radius); display: block; }
 
   summary {
     color: var(--blue);

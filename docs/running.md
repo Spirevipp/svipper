@@ -34,6 +34,8 @@ Expand **Tasks and candidates** in a managed Work Item to create a task with a s
 
 Open **Graph** to see open Work Items and their task and candidate branches, including completed nodes. Follow the dashed prerequisite arrows to dependent work. Select a node to open its graph and chat together. The detail view lists the selected node's prerequisites, including ones in other Work Items.
 
+With two candidates in a graph, open **Compare candidates** from its detail view. Compare both diffs against the Work Item baseline. For Svipper candidates, run **Check and build** and **Start preview** on each side to open the checked versions together. Record the selected candidate and your reason. Both candidates stay in the Graph.
+
 **New Work Item** lets you choose discussion, planning and task splitting. **Discuss / plan** uses the selected stages. When the agent proposes tasks, review the draft and its prerequisites, then choose **Adopt task plan**. This creates draft tasks and their worktrees. You can request revisions in the planning chat or start straightforward work directly.
 
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
