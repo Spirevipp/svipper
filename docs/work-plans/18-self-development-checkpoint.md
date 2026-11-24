@@ -1,6 +1,6 @@
 ---
 Status: in-progress
-Timestamp: "2026-11-24T19:08:11+01:00"
+Timestamp: "2026-11-24T19:14:53+01:00"
 Commit: "804c5ec"
 ---
 
@@ -24,6 +24,8 @@ Use Svipper to make, review, test and activate a change to itself in the already
 Implemented replies in the owning Work Item chat. The [OpenCode integration test](../../test/agent-input.test.ts) verifies both form and permission flows. Work Item B starts while A waits, A's reply queues while B streams, and A resumes with the same run ID after B completes. The test also covers invalid form answers, stale and cross-Work Item replies, and stopping A with a queued reply while B keeps running.
 
 In Chromium, both reply types exercised the normal Work Item and Dashboard controls. A queued form reply and unsent chat draft also survived a checked UI and API replacement while B streamed. A resumed when B released the slot. Separate SDK checks verified form dismissal, permission denial and transcript recovery after restarting with a waiting turn. See [agent input and execution capacity](../architecture.md#agent-input-and-execution-capacity).
+
+On 2026-11-24, the regular local Svipper instance restarted on release `6687597a-5fe5-4b8e-80cd-171e608f92b7`. In the internal browser, the configured OpenAI model opened a form for A, B streamed while A waited, and A's answer queued. After B completed, A resumed under its original run ID and returned “A resumed with Amber.” Both Work Items completed and the execution slot returned to idle.
 
 ## Follow-on work
 
