@@ -1,7 +1,7 @@
 ---
 Status: in-progress
 Timestamp: "2026-11-24T16:25:51+01:00"
-Commit: "806a671"
+Commit: "3964828"
 ---
 
 # 08 — Feature Plan: Self-hosted platform and project model

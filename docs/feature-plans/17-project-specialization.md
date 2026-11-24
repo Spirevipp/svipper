@@ -1,7 +1,7 @@
 ---
 Status: planned
 Timestamp: "2026-11-24T16:25:51+01:00"
-Commit: "781f364"
+Commit: "3964828"
 ---
 
 # 17 — Feature Plan: Source forks, project interfaces and integrations
