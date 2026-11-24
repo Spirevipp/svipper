@@ -1,6 +1,6 @@
 ---
 Status: planned
-Timestamp: "2026-11-23T18:18:26+01:00"
+Timestamp: "2026-11-24T16:25:51+01:00"
 Commit: "781f364"
 ---
 
@@ -10,7 +10,27 @@ Commit: "781f364"
 
 Let each project own and modify its Svipper source. Projects can add tools, interfaces, workflows, integrations and AI capabilities, change agent behavior and execution procedures, or alter the architecture. Modular code can help organize these changes. Instances may evolve on different versions.
 
-Selective sharing with the reusable base or other instances remains an open design choice. Options include Git upstream synchronization, selective transfer and shared internal components.
+## Source layouts
+
+Use a project-owned Svipper fork as the source of the instance. The [canonical Svipper instance](08-platform-and-projects.md#canonical-self-development-layout) develops its own checkout. Onboarding for another project establishes the Svipper source checkout and the repository or repositories the fork will develop. The fork owns how it selects Work Item targets.
+
+- **Separate checkout.** Keep the fork and project in independent Git checkouts. The fork can point at an existing local checkout, a sibling checkout or several repositories in a project-defined layout.
+- **In-tree checkout.** Place Svipper under `project-repo/svipper/`. Validate a Git submodule pointing at the project-owned fork as the recommended in-tree layout. The project repo pins a fork commit, and the fork has its own history and upstream remote. A project that needs an ordinary checkout to contain both codebases can use a Git subtree. With a subtree, the fork must adapt checked builds to run under `svipper/` in the project worktree and use subtree import and split operations for upstream exchange.
+
+Resolve the Svipper source and the Work Item target as separate paths. For a submodule, project Work Items use the parent repo and Svipper update Work Items use the fork repo. Keep instance state and build artifacts outside the source worktrees.
+
+### In-tree verification
+
+Before recommending the submodule layout in Getting Started, verify that a fresh project checkout can initialize the pinned fork and launch Svipper. Create project and Svipper update Work Items from their respective repositories, verify each agent working directory, and exercise the checked self-update flow. Confirm that project candidate worktrees run the project's checks, including submodule initialization where the project requires it. Git documents incomplete submodule support with linked worktrees. [Git worktree documentation](https://git-scm.com/docs/git-worktree#_bugs)
+
+## Upstream changes and contributions
+
+For a fork with its own repository, use `origin` for the project fork and `upstream` for canonical Svipper. Agents should use normal Git history, diffs and reviewable branches for user-initiated sync and contribution work. Automated upstream synchronization remains outside the [v1 foundation scope](../milestone-plans/07-v1-foundation.md#scope-boundaries).
+
+- **Import upstream changes.** Fetch the chosen upstream revision, merge or rebase on an integration branch as appropriate, resolve conflicts and run the fork's checks. Report the resulting diff and checks. For a submodule, update the parent repo's pin to the tested fork commit once that commit is fetchable from the configured remote, then run the project checks against the new pin.
+- **Prepare upstream contributions.** Start a branch from the upstream base and carry over selected reusable changes using commits or patches. Review the diff for project-specific code or data and run the upstream checks before publishing an authorized contribution.
+
+See [agent-led project onboarding](21-agent-led-project-onboarding.md) for initial setup.
 
 ## Project interfaces
 
