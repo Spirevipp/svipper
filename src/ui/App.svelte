@@ -7,6 +7,8 @@
   import Providers from "./Providers.svelte";
   import Review from "./Review.svelte";
   import WorkPrerequisites from "./WorkPrerequisites.svelte";
+  import WorkBranches from "./WorkBranches.svelte";
+  import WorkGraph from "./WorkGraph.svelte";
   import { describeError, jsonBody } from "./forms.ts";
   import type { TabState } from "./entry.ts";
   import { ReplyAccepted, type AgentInput, type InputReply } from "../shared/agent-input.ts";
@@ -21,6 +23,7 @@
   const navigation = [
     { view: "new", label: "New Work Item" },
     { view: "work", label: "Work Items" },
+    { view: "graph", label: "Graph" },
   ] as const;
   let items = $state<readonly WorkItem[]>([]);
   let titleQuery = $state("");
@@ -78,7 +81,7 @@
     settingsTrigger.focus();
   }
 
-  function select(id: string) {
+  function select(id: string, destination: "work" | "graph-detail" = "work") {
     if (selected !== id) {
       selected = tab.selected = id;
       outputs = tab.outputs = [];
@@ -89,15 +92,15 @@
       showReview = tab.showReview = false;
     }
     message = "";
-    setView("work");
+    setView(destination);
   }
 
   const loadItems = () => runRequest(requestJson(WorkItems, "/api/work-items"));
-  async function openDashboardItem(id: string) {
+  async function openItem(id: string, destination: "work" | "graph-detail" = "work") {
     try {
       if (!items.some((entry) => entry.id === id)) items = await loadItems();
       if (!items.some((entry) => entry.id === id)) throw new RequestError(404, "Work Item not found.");
-      select(id);
+      select(id, destination);
     } catch (error) {
       message = describeError(error);
     }
@@ -214,7 +217,8 @@
       </button>
       <div class="nav-actions">
         {#each navigation as entry (entry.view)}
-          <button class="nav-control" class:current={view === entry.view} aria-current={view === entry.view ? "page" : undefined} onclick={() => setView(entry.view)}>
+          {@const current = view === entry.view || entry.view === "graph" && view === "graph-detail"}
+          <button class="nav-control" class:current aria-current={current ? "page" : undefined} onclick={() => setView(entry.view)}>
             <span class="nav-icon {entry.view}" aria-hidden="true"></span>
             {entry.label}
           </button>
@@ -251,17 +255,30 @@
 
     <main>
       {#if message}<p class="error" role="alert">{message}</p>{/if}
+      {#if view === "graph" || view === "graph-detail"}
+        <WorkGraph selected={view === "graph-detail" ? selected : null}
+          onselect={(id) => openItem(id, "graph-detail")} onoverview={() => setView("graph")} />
+      {/if}
       {#if view === "new"}
         <NewWorkItem {tab} oncreate={created} />
       {:else if view === "providers"}
         <Providers {tab} />
       {:else if view === "dashboard"}
-        <Dashboard onopen={openDashboardItem} />
-      {:else if item}
+        <Dashboard onopen={openItem} />
+      {:else if item && view !== "graph"}
         <div class="heading">
           <div><h1>{item.title}</h1><p class="path">{item.worktree}</p></div>
           <button onclick={() => { showReview = tab.showReview = true; }}>Review changes</button>
         </div>
+        {#if item.node}
+          <p class="node-origin">
+            {item.node.kind === "task" ? "Task" : "Candidate"} from
+            <button type="button" onclick={() => select(item.node!.parentId)}>
+              {items.find((entry) => entry.id === item.node?.parentId)?.title ?? "Source Work Item"}
+            </button>
+            <code>{item.node.revision.slice(0, 12)}</code>
+          </p>
+        {/if}
         <div class="status">
           <span class="run-indicator" data-state={run?.status ?? "draft"}>
             {run?.status === "waiting" ? "Waiting for input" :
@@ -306,13 +323,14 @@
         {#key item.id}
           <WorkPrerequisites {item} {items} {readiness} {run}
             onupdate={(state) => { if (tab.selected === item.id) readiness = state; }} />
+          <WorkBranches {item} {items} unfinished={hasTurn} oncreate={created} onselect={select} />
         {/key}
         {#if showReview}
           {#key item.id}
             <Review id={item.id} agentActive={hasTurn} onclose={() => { showReview = tab.showReview = false; }} />
           {/key}
         {/if}
-      {:else}
+      {:else if view !== "graph"}
         <h1>Work Items</h1>
         <button class="primary" onclick={() => setView("new")}>New Work Item</button>
       {/if}
@@ -555,6 +573,15 @@
     background: currentColor;
   }
 
+  .nav-icon.graph::before {
+    top: 3px;
+    left: 6px;
+    width: 4px;
+    height: 4px;
+    background: currentColor;
+    box-shadow: -5px 7px currentColor, 5px 7px currentColor;
+  }
+
   .nav-icon.providers::before {
     top: 4px;
     left: 3px;
@@ -646,6 +673,16 @@
     color: var(--subtle);
     font: 12px/1.5 var(--mono);
     overflow-wrap: anywhere;
+  }
+
+  .node-origin {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 13px;
   }
 
   .status {

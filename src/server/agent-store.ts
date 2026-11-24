@@ -75,6 +75,13 @@ export function agentStore(path: string) {
   const insertOutput = db.prepare("INSERT INTO output (item_id, run_id, kind, text) VALUES (?, ?, ?, ?)");
   const readOutput = db.prepare(`SELECT sequence, run_id AS runId, kind, text FROM output
     WHERE item_id = ? AND sequence > ? ORDER BY sequence LIMIT 250`);
+  const recentChat = db.prepare(`SELECT run_id AS runId, kind, substr(text, -12000) AS text FROM output WHERE item_id = ?
+    AND kind IN ('prompt', 'text') ORDER BY sequence DESC LIMIT 160`);
+  const graphRuns = db.prepare(`SELECT ${runColumns} FROM runs
+    WHERE rowid IN (SELECT MAX(rowid) FROM runs GROUP BY item_id)`);
+  const graphCompletion = db.prepare("SELECT item_id AS id FROM work_item_completion");
+  const graphEdges = db.prepare(`SELECT item_id AS itemId, prerequisite_id AS prerequisiteId
+    FROM work_item_prerequisites ORDER BY rowid`);
   const decodeRun = (row: unknown) => row ? Schema.decodeUnknownSync(Run)(row) : null;
 
   function append(run: Run, kind: Output["kind"], text: string) {
@@ -197,6 +204,20 @@ export function agentStore(path: string) {
       });
     },
     append,
+    graph: () => ({
+      runs: Schema.decodeUnknownSync(Schema.Array(Run))(graphRuns.all()),
+      completed: graphCompletion.all().map((row) => String(row.id)),
+      edges: graphEdges.all(),
+    }),
+    transcript(item: string) {
+      const messages: { run: string; kind: string; text: string }[] = [];
+      for (const entry of recentChat.all(item).reverse()) {
+        const previous = messages.at(-1);
+        if (previous && previous.run === entry.runId && previous.kind === entry.kind) previous.text += String(entry.text);
+        else messages.push({ run: String(entry.runId), kind: String(entry.kind), text: String(entry.text) });
+      }
+      return messages.map((message) => (message.kind === "prompt" ? "User: " : "Agent: ") + message.text).join("\n\n").slice(-12000);
+    },
     snapshot(item: string, after: number) {
       return { run: decodeRun(latest.get(item)), outputs: Schema.decodeUnknownSync(Outputs)(readOutput.all(item, after)), readiness: readiness(item) };
     },

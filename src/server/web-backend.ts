@@ -3,6 +3,8 @@ import { Readable } from "node:stream";
 import { Effect } from "effect";
 import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
 import { InputReply, ReplyAccepted } from "../shared/agent-input.ts";
+import { CandidateInput, Handoff, TaskInput } from "../shared/work-nodes.ts";
+import { GraphJournal } from "../shared/work-graph.ts";
 import { CompletionUpdate, PrerequisiteUpdate, WorkReadiness } from "../shared/work-readiness.ts";
 import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
@@ -27,6 +29,7 @@ server.addHook("onRequest", async (request) => {
   if (request.headers["x-svipper-supervisor"] !== backendToken) throw new RequestError(403, "Use the Svipper supervisor.");
 });
 const closing = new AbortController();
+const worktreeOperations = new Set<string>();
 const endpoint = `http://127.0.0.1:${port}`;
 const agent = <S extends Parameters<typeof requestJson>[0]>(schema: S, path: string, init?: RequestInit) =>
   requestJson(schema, endpoint + path, {
@@ -35,6 +38,19 @@ const agent = <S extends Parameters<typeof requestJson>[0]>(schema: S, path: str
   });
 
 const json = (data: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(data) });
+function withWorktree<A>(id: string, operation: Effect.Effect<A, RequestError>) {
+  return Effect.acquireUseRelease(
+    Effect.try({
+      try: () => {
+        if (worktreeOperations.has(id)) throw new RequestError(409, "Another operation is using this Work Item's worktree.");
+        worktreeOperations.add(id);
+      },
+      catch: (error) => error instanceof RequestError ? error : new RequestError(500, "Could not reserve the worktree."),
+    }),
+    () => operation,
+    () => Effect.sync(() => { worktreeOperations.delete(id); }),
+  );
+}
 server.get("/api/health", async () => ({ release }));
 server.get("/api/workspace", async () => ({ repository: ownRepository }));
 server.post("/api/repository", ({ body }) => runRequest(Effect.gen(function* () {
@@ -63,6 +79,18 @@ server.post("/api/work-items", async (request, reply) => {
   return reply.code(201).send(item);
 });
 server.get("/api/active", async () => runRequest(agent(RunResult, "/active")));
+server.get("/api/work-graph", () => runRequest(agent(GraphJournal, "/graph").pipe(
+  Effect.map(({ runs, completed, edges }) => {
+    const status = new Map(runs.map((run) => [run.workItemId, run.status]));
+    const complete = new Set(completed);
+    return {
+      nodes: store.list().map(({ id, title, node }) => ({
+        id, title, node: node ?? null, run: status.get(id) ?? null, complete: complete.has(id),
+      })),
+      edges,
+    };
+  }),
+)));
 server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activity").pipe(
   Effect.map(({ active, recent, queued, needsInput }) => {
     const withTitle = (run: NonNullable<typeof active>): DashboardRun => ({
@@ -75,16 +103,42 @@ server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activi
   }),
 )));
 server.get<{ Params: { id: string } }>("/api/work-items/:id/changes", async ({ params }) =>
-  runRequest(store.get(params.id).pipe(Effect.flatMap((item) => gitChanges(item.worktree)))));
+  runRequest(store.get(params.id).pipe(Effect.flatMap((item) =>
+    gitChanges(item.worktree).pipe(Effect.map((result) => ({ ...result, managed: !!store.source(item.id) })))))));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/tasks", async ({ params, body }, reply) => {
+  const created = await runRequest(Effect.gen(function* () {
+    const parent = yield* store.get(params.id);
+    const input = yield* parse(TaskInput, body);
+    return yield* store.createNode(parent, input);
+  }));
+  return reply.code(201).send(created);
+});
+server.post<{ Params: { id: string } }>("/api/work-items/:id/candidates", async ({ params, body }, reply) => {
+  const created = await runRequest(withWorktree(params.id, Effect.gen(function* () {
+    const parent = yield* store.get(params.id);
+    if (reviews.busy(parent.id)) return yield* Effect.fail(new RequestError(409, "Wait for this Work Item's checks or update to finish."));
+    const input = yield* parse(CandidateInput, body);
+    const { run } = yield* agent(RunResult, `/items/${parent.id}/run`);
+    if (run) return yield* Effect.fail(new RequestError(409, "Finish or stop the source turn before branching."));
+    const { transcript } = yield* agent(Handoff, `/items/${parent.id}/handoff`);
+    const prompt = [
+      input.prompt,
+      "Source Work Item: " + parent.title + "\n\n" + parent.prompt.slice(0, 12000),
+      transcript ? "Recent source chat:\n\n" + transcript : "",
+    ].filter(Boolean).join("\n\n");
+    return yield* store.createNode(parent, { ...input, prompt });
+  })));
+  return reply.code(201).send(created);
+});
 for (const action of ["start", "queue"] as const) {
   server.post<{ Params: { id: string } }>(`/api/work-items/:id/${action}`, async ({ params, body }, reply) => {
-    const result = await runRequest(Effect.gen(function* () {
+    const result = await runRequest(withWorktree(params.id, Effect.gen(function* () {
       const item = yield* store.get(params.id);
       if (reviews.busy(item.id)) return yield* Effect.fail(new RequestError(409, "Wait for this Work Item's checks or update to finish."));
       const { prompt, mode } = yield* parse(PromptInput, body);
       const { selected } = store.model();
       return yield* agent(RunResult, "/" + action, json({ item, prompt, mode, model: selected ?? undefined }));
-    }));
+    })));
     return reply.code(action === "queue" ? 202 : 200).send(result);
   });
 }
@@ -117,7 +171,7 @@ server.get<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params })
   runRequest(store.get(params.id).pipe(Effect.map(() => reviews.state(params.id, store.source(params.id))))));
 
 function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
-  return runRequest(Effect.gen(function* () {
+  return runRequest(withWorktree(id, Effect.gen(function* () {
     const item = yield* store.get(id);
     const { tree } = yield* parse(ReviewInput, body);
     const { run } = yield* agent(RunResult, `/items/${item.id}/run`);
@@ -126,7 +180,7 @@ function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
     return yield* (action === "start"
       ? reviews.start(item, source, tree)
       : reviews.apply(item, source, tree).pipe(Effect.map((release) => ({ release }))));
-  }));
+  })));
 }
 
 server.post<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params, body }) => reviewRequest(params.id, body, "start"));

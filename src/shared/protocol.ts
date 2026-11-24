@@ -2,12 +2,14 @@ import { Effect, Schema } from "effect";
 import { AgentInputs } from "./agent-input.ts";
 import { ModelChoice } from "./providers.ts";
 import { WorkReadiness } from "./work-readiness.ts";
+import { WorkNode } from "./work-nodes.ts";
 
 export const WorkItem = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   prompt: Schema.String,
   worktree: Schema.String,
+  node: Schema.optionalKey(WorkNode),
 });
 export type WorkItem = typeof WorkItem.Type;
 export const WorkItems = Schema.Array(WorkItem);

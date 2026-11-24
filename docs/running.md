@@ -30,6 +30,10 @@ While the slot is busy, open another Work Item and choose **Queue implementation
 
 Expand **Prerequisites** in a Work Item to add other Work Items it depends on. You can queue implementation while a prerequisite is pending. Svipper skips blocked work and starts it automatically when every prerequisite is complete and a slot is free. Use **Mark Work Item complete** after reviewing its outcome. Reopen it to do more work.
 
+Expand **Tasks and candidates** in a managed Work Item to create a task with a separate worktree at the source baseline. Use **Branch from here** after the source turn ends to create a candidate from that baseline or from the current revision and selected files. Review the source diff before creating it. The new chat starts with your candidate instructions, the original request and recent source discussion.
+
+Open **Graph** to see open Work Items and their task and candidate branches, including completed nodes. Follow the dashed prerequisite arrows to dependent work. Select a node to open its graph and chat together. The detail view lists the selected node's prerequisites, including ones in other Work Items.
+
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
 
 Use **Filter by title** above the Work Item list to find a title by substring while keeping the current chat open. The local `GET /api/work-items` endpoint accepts the same case-insensitive filter through its optional `q` parameter.

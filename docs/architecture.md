@@ -26,6 +26,8 @@ Work Item prerequisites and completion decisions are stored in the same journal.
 
 An alternate Git index captures tracked edits and new files without modifying the Work Item's index. The checked build comes from a separate checkout of that captured Git tree. The browser review can apply the artifact only while its tree still matches the visible worktree. The supervisor advances the local accepted revision when it activates the build. Subsequent Work Items can branch from that revision.
 
+Tasks and candidates are linked Work Items with their own worktrees and sessions. A reviewed fork verifies the source commit and tree again at creation. Selected files are restored into an alternate index from the verified tree before the fork commit is created. The source branch, files and index stay intact. Candidate handoff includes a bounded excerpt of chat messages alongside the source request and new instructions.
+
 ## Reconnection
 
 Fastify delivers ordered output batches over server-sent events. The browser retains its current Work Item, unsent text and output position across a UI replacement. On reconnect, Fastify reads the next batch from the agent host's SQLite journal. The browser appends only entries beyond the last position it rendered.

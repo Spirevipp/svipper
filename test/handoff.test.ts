@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import type { DashboardActivity } from "../src/shared/agent-activity.ts";
 import type { Output, Run, RunSnapshot, WorkItem } from "../src/shared/protocol.ts";
+import type { WorkGraph } from "../src/shared/work-graph.ts";
 
 async function until<T>(probe: () => Promise<T | undefined>): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -69,6 +70,8 @@ test("managed Work Item review and live handoff preserve source and output", { t
     await writeFile(backendPath, backend.replace("=> ({ release })", '=> ({ release, check: "updated" })'));
     await writeFile(join(bad, entry, "web-backend.js"), 'throw new Error("expected fixture startup failure");');
     execFileSync("git", ["init", "-q", "-b", "main", worktree]);
+    execFileSync("git", ["-C", worktree, "config", "user.name", "Svipper Test"]);
+    execFileSync("git", ["-C", worktree, "config", "user.email", "svipper@example.invalid"]);
     execFileSync("git", ["-C", worktree, "-c", "user.name=Svipper Test", "-c", "user.email=svipper@example.invalid", "commit", "--allow-empty", "-qm", "Baseline"]);
     const original = execFileSync("git", ["-C", worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 
@@ -153,6 +156,42 @@ test("managed Work Item review and live handoff preserve source and output", { t
     assert.deepEqual(await fetch(`${origin}/_svipper/release`).then((response) => response.json()), { id: nextId });
     assert.equal((await fetch(`${origin}/api/work-items`).then((response) => response.json()) as WorkItem[])[0].id, item.id);
     assert.equal(execFileSync("git", ["-C", worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), original);
+
+    const taskReply = await post(`/api/work-items/${item.id}/tasks`, { title: "Shared work", prompt: "Complete shared work once" });
+    assert.equal(taskReply.status, 201);
+    const task = await taskReply.json() as WorkItem;
+    assert.deepEqual(task.node, { parentId: item.id, kind: "task", revision: original });
+    assert.notEqual(task.worktree, item.worktree);
+
+    const reviewPath = `${origin}/api/work-items/${item.id}/changes`;
+    await writeFile(join(item.worktree, "other.txt"), "Keep this only on the source");
+    const forkReview = await fetch(reviewPath).then((response) => response.json());
+    assert.deepEqual(forkReview.files, ["other.txt", "untracked.txt"]);
+    const payload = { title: "Independent candidate", prompt: "Refine the selected work", source: {
+      kind: "reviewed", head: forkReview.head, tree: forkReview.tree, paths: ["untracked.txt"],
+    }};
+    await writeFile(added, "updated after reviewing the fork");
+    assert.equal((await post(`/api/work-items/${item.id}/candidates`, payload)).status, 409);
+    const currentReview = await fetch(reviewPath).then((response) => response.json());
+    payload.source.tree = currentReview.tree;
+    const forked = await post(`/api/work-items/${item.id}/candidates`, payload);
+    assert.equal(forked.status, 201, forked.ok ? "" : await forked.text());
+    const candidate = await forked.json() as WorkItem;
+    assert.equal(candidate.node?.parentId, item.id);
+    assert.equal(candidate.node?.kind, "candidate");
+    assert.notEqual(candidate.node?.revision, original);
+    assert.equal(execFileSync("git", ["-C", candidate.worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), candidate.node?.revision);
+    assert.match(candidate.prompt, /Refine the selected work/);
+    assert.match(candidate.prompt, /User: Stream fixture output/);
+    assert.match(candidate.prompt, /fixture-40/);
+    assert.equal(await readFile(join(candidate.worktree, "untracked.txt"), "utf8"), "updated after reviewing the fork");
+    await assert.rejects(readFile(join(candidate.worktree, "other.txt")), { code: "ENOENT" });
+    assert.equal(await readFile(join(item.worktree, "other.txt"), "utf8"), "Keep this only on the source");
+    assert.equal(execFileSync("git", ["-C", item.worktree, "diff", "--cached", "--name-only"], { encoding: "utf8" }), "");
+    const graph = await fetch(`${origin}/api/work-graph`).then((response) => response.json()) as WorkGraph;
+    assert.equal(graph.nodes.find((node) => node.id === item.id)?.run, "stopped");
+    assert.deepEqual(graph.nodes.find((node) => node.id === task.id)?.node, task.node);
+    assert.deepEqual(graph.nodes.find((node) => node.id === candidate.id)?.node, candidate.node);
   } finally {
     if (child && child.exitCode === null) {
       const done = new Promise<void>((resolve) => child!.once("exit", () => resolve()));

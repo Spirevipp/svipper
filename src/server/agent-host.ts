@@ -132,6 +132,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   registerProviderConnections(server, sdk, repository ?? process.cwd());
   server.get("/health", async () => ({ ready: true }));
   server.get("/active", async () => ({ run: database.active() }));
+  server.get("/graph", async () => database.graph());
   server.get("/activity", async () => {
     const { active, recent, unfinished, queued } = database.activity();
     const needsInput = unfinished.flatMap((run) => {
@@ -143,6 +144,8 @@ const program = Effect.scoped(Effect.gen(function* () {
   });
   server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
     ({ run: database.current(params.item) }));
+  server.get<{ Params: { item: string } }>("/items/:item/handoff", async ({ params }) =>
+    ({ transcript: database.transcript(params.item) }));
   server.post<{ Params: { item: string } }>("/items/:item/prerequisites", async ({ params, body }) => {
     const { prerequisites } = await runRequest(parse(PrerequisiteUpdate, body));
     const result = database.setPrerequisites(params.item, prerequisites);

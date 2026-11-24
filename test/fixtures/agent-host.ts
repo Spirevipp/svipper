@@ -8,6 +8,7 @@ const server = makeServer();
 let timer: NodeJS.Timeout | undefined;
 let waitingRun: string | undefined;
 server.get("/active", async () => ({ run: store.active() }));
+server.get("/graph", async () => store.graph());
 server.get("/activity", async () => {
   const { active, recent, unfinished, queued } = store.activity();
   return {
@@ -19,6 +20,8 @@ server.get("/activity", async () => {
 });
 server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
   ({ run: store.current(params.item) }));
+server.get<{ Params: { item: string } }>("/items/:item/handoff", async ({ params }) =>
+  ({ transcript: store.transcript(params.item) }));
 server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async ({ params, query }) =>
   ({ ...store.snapshot(params.item, cursor(query.after)), inputs: [] }));
 server.post<{ Body: { item: WorkItem; prompt: string; mode?: TurnMode } }>("/start", async ({ body }) => {

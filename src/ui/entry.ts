@@ -9,7 +9,7 @@ export interface TabState {
   draft: string;
   outputs: Output[];
   run: Run | null;
-  view: "work" | "new" | "dashboard" | "providers";
+  view: "work" | "new" | "dashboard" | "providers" | "graph" | "graph-detail";
   provider: string;
   signIn: Attempt | null;
   showReview: boolean;

@@ -1,5 +1,5 @@
 ---
-Status: planned
+Status: in-progress
 Timestamp: "2026-11-23T23:59:00+01:00"
 Commit: "38b301a"
 ---
@@ -9,6 +9,8 @@ Commit: "38b301a"
 ## Description
 
 Make work visible across open Work Items and provide tools to inspect and compare candidates.
+
+The Graph overview and node detail view show the Work Item tree, prerequisites, execution state and each node's chat. Live previews and comparison remain open.
 
 - Show all open Work Items in a top-down Graph overview, with the full task and candidate graph of each.
 - Open the corresponding Work Item in a dedicated graph detail view when the user clicks a node. Preselect that node and show its status, chat, outputs and available actions in an information block.
