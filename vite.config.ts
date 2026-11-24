@@ -1,0 +1,11 @@
+import { foldkit } from "@foldkit/vite-plugin"
+import { defineConfig } from "vite"
+
+export default defineConfig({
+  plugins: [foldkit({ devToolsMcpPort: false })],
+  optimizeDeps: { entries: ["index.html"] },
+  server: {
+    fs: { allow: ["index.html", "src/api.ts", "src/web", "node_modules"] },
+    watch: { ignored: ["**/vendor/**", "**/.data/**"] },
+  },
+})

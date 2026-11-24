@@ -1,0 +1,36 @@
+import { sql } from "drizzle-orm"
+import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
+
+export const tasks = sqliteTable("tasks", {
+  id: text().primaryKey(),
+  title: text().notNull(),
+  description: text().notNull().default(""),
+  status: text({ enum: ["todo", "in_progress", "done"] }).notNull().default("todo"),
+  priority: text({ enum: ["low", "normal", "high"] }).notNull().default("normal"),
+  revision: integer().notNull().default(1),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, (task) => [
+  check("tasks_title_length", sql`length(trim(${task.title})) between 1 and 160`),
+  check("tasks_description_length", sql`length(${task.description}) <= 10000`),
+  check("tasks_valid_status", sql`${task.status} in ('todo', 'in_progress', 'done')`),
+  check("tasks_valid_priority", sql`${task.priority} in ('low', 'normal', 'high')`),
+  check("tasks_positive_revision", sql`${task.revision} > 0`),
+])
+
+export const taskTags = sqliteTable("task_tags", {
+  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  tag: text().notNull(),
+}, (tag) => [
+  primaryKey({ columns: [tag.taskId, tag.tag] }),
+  check("task_tags_length", sql`length(trim(${tag.tag})) between 1 and 32`),
+])
+
+export const taskDependencies = sqliteTable("task_dependencies", {
+  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  prerequisiteId: text("prerequisite_id").notNull().references(() => tasks.id, { onDelete: "restrict" }),
+}, (edge) => [
+  primaryKey({ columns: [edge.taskId, edge.prerequisiteId] }),
+  index("task_dependencies_by_prerequisite").on(edge.prerequisiteId),
+  check("task_dependencies_distinct_tasks", sql`${edge.taskId} <> ${edge.prerequisiteId}`),
+])

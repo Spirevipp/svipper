@@ -1,0 +1,29 @@
+{
+  "name": "svipper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/server.ts --dev",
+    "build": "bun --bun vite build",
+    "start": "bun src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src",
+    "db:generate": "bun --bun drizzle-kit generate",
+    "db:check": "bun --bun drizzle-kit check"
+  },
+  "dependencies": {
+    "@effect/platform-browser": "4.1.5",
+    "@effect/platform-bun": "4.1.5",
+    "@effect/sql-sqlite-bun": "4.1.5",
+    "drizzle-orm": "1.0.0-rc.6",
+    "effect": "4.1.5",
+    "foldkit": "0.171.0"
+  },
+  "devDependencies": {
+    "@foldkit/vite-plugin": "0.29.1",
+    "@types/bun": "1.4.5",
+    "drizzle-kit": "1.0.0-rc.6",
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
+  }
+}
