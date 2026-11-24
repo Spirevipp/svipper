@@ -19,7 +19,7 @@ try {
   for (const file of ["agent-host", "agent-store", "browser-entry", "database", "git-worktrees", "provider-connections", "releases", "server", "supervisor"]) {
     stable.update(await readFile(join(stage, "server/src/server", file + ".js")));
   }
-  for (const file of ["protocol", "providers", "workspace"]) stable.update(await readFile(join(stage, "server/src/shared", file + ".js")));
+  for (const file of ["agent-activity", "protocol", "providers", "workspace"]) stable.update(await readFile(join(stage, "server/src/shared", file + ".js")));
   await writeFile(join(stage, "manifest.json"), JSON.stringify({ id: randomUUID(), dependencies, host: stable.digest("hex") }));
   await writeFile(join(stage, "package.json"), '{"type":"module"}\n');
   await rm(output, { recursive: true, force: true });

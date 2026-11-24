@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { Effect } from "effect";
+import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
 import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 import { gitChanges, workItemStore } from "./work-items.ts";
@@ -59,6 +60,14 @@ server.post("/api/work-items", async (request, reply) => {
   return reply.code(201).send(item);
 });
 server.get("/api/active", async () => runRequest(agent(RunResult, "/active")));
+server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activity").pipe(
+  Effect.map(({ active, recent, pendingInput }) => {
+    const withTitle = (run: NonNullable<typeof active>): DashboardRun => ({
+      ...run, title: store.title(run.workItemId) ?? "Work Item unavailable",
+    });
+    return { active: active && withTitle(active), recent: recent.map(withTitle), pendingInput };
+  }),
+)));
 server.get<{ Params: { id: string } }>("/api/work-items/:id/changes", async ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.flatMap((item) => gitChanges(item.worktree)))));
 server.post<{ Params: { id: string } }>("/api/work-items/:id/start", async ({ params, body }) =>

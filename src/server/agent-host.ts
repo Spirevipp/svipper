@@ -79,12 +79,34 @@ const program = Effect.scoped(Effect.gen(function* () {
   registerProviderConnections(server, sdk, repository ?? process.cwd());
   server.get("/health", async () => ({ ready: true }));
   server.get("/active", async () => ({ run: database.active() }));
+  server.get("/activity", () => runRequest(Effect.gen(function* () {
+    const run = database.active();
+    const session = run?.status === "running" ? database.session(run.workItemId) : undefined;
+    let pendingInput: string[] = [];
+    if (session) {
+      const sessionID = Session.ID.make(session);
+      const [forms, permissions] = yield* Effect.all([
+        sdk.sessions.form.list({ sessionID }), sdk.permission.list({ sessionID }),
+      ], { concurrency: "unbounded" }).pipe(
+        Effect.mapError(() => new RequestError(502, "OpenCode could not check for pending input.")),
+      );
+      pendingInput = [
+        ...forms.map((form) => `Form: ${form.title}`),
+        ...permissions.map((request) => `Approval: ${request.action}`),
+      ];
+    }
+    const activity = database.activity();
+    return {
+      ...activity,
+      pendingInput: activity.active?.id === run?.id && activity.active?.status === "running" ? pendingInput : [],
+    };
+  })));
   server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async (request) =>
     database.snapshot(request.params.item, cursor(request.query.after)));
   server.post("/start", async (request) => runRequest(Effect.gen(function* () {
     const { item, prompt, mode, model } = yield* parse(TurnInput, request.body);
     const run = yield* Effect.try({
-      try: () => database.reserve(item.id, prompt),
+      try: () => database.reserve(item.id, prompt, mode),
       catch: (error) => error instanceof RequestError ? error : new RequestError(500, "Could not reserve an agent slot."),
     });
     yield* Effect.gen(function* () {

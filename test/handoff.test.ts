@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import type { DashboardActivity } from "../src/shared/agent-activity.ts";
 import type { Output, Run, RunSnapshot, WorkItem } from "../src/shared/protocol.ts";
 
 async function until<T>(probe: () => Promise<T | undefined>): Promise<T> {
@@ -90,6 +91,12 @@ test("managed Work Item review and live handoff preserve source and output", { t
       headers: { origin, "content-type": "application/json", ...(authorization ? { authorization } : {}) },
       body: JSON.stringify(data),
     });
+    const activity = async () => {
+      const reply = await fetch(origin + "/api/agent-activity");
+      assert.equal(reply.status, 200);
+      return await reply.json() as DashboardActivity;
+    };
+    assert.deepEqual(await activity(), { active: null, recent: [], pendingInput: [] });
     const created = await post("/api/work-items", { title: "Live continuity", repository: worktree, branch: "main", prompt: "Stream fixture output" });
     assert.equal(created.status, 201);
     const item = await created.json() as WorkItem;
@@ -106,9 +113,12 @@ test("managed Work Item review and live handoff preserve source and output", { t
     assert.equal(stale.status, 409);
     assert.match(await stale.text(), /worktree changed/);
     assert.equal(execFileSync("git", ["-C", worktree, "status", "--porcelain"], { encoding: "utf8" }), "");
-    const started = await post(`/api/work-items/${item.id}/start`, { prompt: item.prompt });
+    const started = await post(`/api/work-items/${item.id}/start`, { prompt: item.prompt, mode: "build" });
     assert.equal(started.status, 200);
     const turn = (await started.json() as { run: Run }).run;
+    assert.deepEqual(await activity(), {
+      active: { ...turn, mode: "build", title: item.title }, recent: [], pendingInput: [],
+    });
     const received: Output[] = [];
     const firstStream = snapshots(origin, item.id, 0);
     for await (const update of firstStream) {
@@ -128,6 +138,16 @@ test("managed Work Item review and live handoff preserve source and output", { t
     assert.deepEqual(received.filter((entry) => entry.kind === "text").map((entry) => entry.text),
       Array.from({ length: 40 }, (_, index) => `fixture-${index + 1}\n`));
     assert.equal(new Set(received.map((entry) => entry.sequence)).size, received.length);
+    const waiting = await post(`/api/work-items/${item.id}/start`, { prompt: "Wait for input", mode: "plan" });
+    assert.equal(waiting.status, 200);
+    const discussion = (await waiting.json() as { run: Run }).run;
+    const completed = { ...turn, status: "completed", mode: "build", title: item.title };
+    const pending = { ...discussion, mode: "plan", title: item.title };
+    assert.deepEqual(await activity(), { active: pending, recent: [completed], pendingInput: ["Form: Choose an option"] });
+    assert.equal((await post(`/api/work-items/${item.id}/stop`, {})).status, 200);
+    assert.deepEqual(await activity(), {
+      active: null, recent: [{ ...pending, status: "stopped" }, completed], pendingInput: [],
+    });
     const failed = await post("/_svipper/apply", { directory: bad }, `Bearer ${token}`);
     assert.equal(failed.status, 409);
     assert.deepEqual(await fetch(`${origin}/_svipper/release`).then((response) => response.json()), { id: nextId });

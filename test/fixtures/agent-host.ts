@@ -1,16 +1,28 @@
 import { join } from "node:path";
 import { agentStore } from "../../src/server/agent-store.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "../../src/server/server.ts";
-import { WorkItem } from "../../src/shared/protocol.ts";
+import type { TurnMode, WorkItem } from "../../src/shared/protocol.ts";
 
 const store = agentStore(join(process.env.SVIPPER_STATE_DIR!, "agent.sqlite"));
 const server = makeServer();
 let timer: NodeJS.Timeout | undefined;
+let waitingRun: string | undefined;
 server.get("/active", async () => ({ run: store.active() }));
+server.get("/activity", async () => {
+  const activity = store.activity();
+  return {
+    ...activity,
+    pendingInput: activity.active && activity.active.id === waitingRun ? ["Form: Choose an option"] : [],
+  };
+});
 server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async ({ params, query }) =>
   store.snapshot(params.item, cursor(query.after)));
-server.post<{ Body: { item: WorkItem; prompt: string } }>("/start", async ({ body }) => {
-  const run = store.status(store.reserve(body.item.id, body.prompt), "running");
+server.post<{ Body: { item: WorkItem; prompt: string; mode?: TurnMode } }>("/start", async ({ body }) => {
+  const run = store.status(store.reserve(body.item.id, body.prompt, body.mode), "running");
+  if (body.prompt === "Wait for input") {
+    waitingRun = run.id;
+    return { run };
+  }
   let i = 0;
   timer = setInterval(() => {
     store.append(run, "text", `fixture-${++i}\n`);

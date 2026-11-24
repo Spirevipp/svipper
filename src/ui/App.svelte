@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { Effect } from "effect";
+  import Dashboard from "./Dashboard.svelte";
   import NewWorkItem from "./NewWorkItem.svelte";
   import Providers from "./Providers.svelte";
   import Review from "./Review.svelte";
@@ -76,6 +77,15 @@
   }
 
   const loadItems = () => runRequest(requestJson(WorkItems, "/api/work-items"));
+  async function openDashboardItem(id: string) {
+    try {
+      if (!items.some((entry) => entry.id === id)) items = await loadItems();
+      if (!items.some((entry) => entry.id === id)) throw new RequestError(404, "Work Item not found.");
+      select(id);
+    } catch (error) {
+      message = describeError(error);
+    }
+  }
   async function refreshActive() {
     active = (await runRequest(requestJson(RunResult, "/api/active"))).run;
   }
@@ -221,15 +231,7 @@
       {:else if view === "providers"}
         <Providers {tab} />
       {:else if view === "dashboard"}
-        <h1>Dashboard</h1>
-        {#if active}
-          <div class="panel dashboard-state">
-            <p>An agent turn is <span class="run-indicator" data-state={active.status}>{active.status}</span>.</p>
-            <button onclick={() => select(active!.workItemId)}>Open active Work Item</button>
-          </div>
-        {:else}
-          <div class="panel dashboard-state"><p>No active agent turn.</p></div>
-        {/if}
+        <Dashboard onopen={openDashboardItem} />
       {:else if item}
         <div class="heading">
           <div><h1>{item.title}</h1><p class="path">{item.worktree}</p></div>
@@ -640,10 +642,6 @@
 
   .run-indicator:is([data-state="stopping"], [data-state="stopped"], [data-state="interrupted"], [data-state="failed"]) {
     color: var(--rose);
-  }
-
-  .dashboard-state {
-    max-width: 580px;
   }
 
   .conversation {

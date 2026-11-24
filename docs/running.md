@@ -22,6 +22,8 @@ The web interface defaults to a charcoal dark theme with blue accents, muted tex
 
 Click the Svipper logo, name or **Home** icon to open the Dashboard. The Home icon highlights when the Dashboard is selected. **New Work Item** appears before **Work Items** in the top bar. Your chat messages appear on the right and agent replies on the left.
 
+The Dashboard shows **Needs Input**, **Running Agents** and **Recent Agents**. A turn with a pending OpenCode form or permission request appears under Needs Input with the request summary. The Dashboard can show these requests today. In-app responses are [planned](../plans/work-items-and-agents.md#dashboard-agent-activity). Recent Agents shows the ten latest finished turns. Click an entry to open its Work Item. New implementation turns use a blue Work task label, and planning turns use a lavender Discussion label. Older turns without a recorded mode use a neutral Agent label.
+
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
 
 ## Develop Svipper in the browser

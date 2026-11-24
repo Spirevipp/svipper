@@ -25,6 +25,7 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
     id INTEGER PRIMARY KEY CHECK(id = 1), provider TEXT NOT NULL, model TEXT NOT NULL
   ) STRICT;`);
   const getById = db.prepare("SELECT id, title, prompt, worktree FROM work_items WHERE id = ?");
+  const getTitle = db.prepare("SELECT title FROM work_items WHERE id = ?");
   const getAll = db.prepare("SELECT id, title, prompt, worktree FROM work_items ORDER BY rowid DESC");
   const insert = db.prepare("INSERT INTO work_items (id, title, prompt, worktree) VALUES (?, ?, ?, ?)");
   const setSource = db.prepare("INSERT INTO work_item_sources (id, repository, branch, base, accepted) VALUES (?, ?, ?, ?, ?)");
@@ -35,6 +36,7 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
   return {
     close: () => db.close(),
     list: () => Schema.decodeUnknownSync(WorkItems)(getAll.all()),
+    title: (id: string) => getTitle.get(id)?.title as string | undefined,
     get: (id: string) => Effect.gen(function* () {
       const row = getById.get(id);
       if (!row) return yield* Effect.fail(new RequestError(404, "Work Item not found."));

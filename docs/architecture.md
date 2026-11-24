@@ -8,6 +8,8 @@ Fastify owns Work Items, Git worktrees, model preference and the browser API. A 
 
 `svipper.sqlite` stores Work Items, worktree associations and model preference. `agent.sqlite` stores session associations, run status and sequenced user-visible output. `opencode.sqlite` keeps the embedded SDK's sessions and credentials. `reviews.sqlite` records the status and output of checked builds. The databases and release artifacts live outside source worktrees.
 
+For the Dashboard, the agent host reads recent turns and their recorded modes from `agent.sqlite` and checks for pending input on the running session through the OpenCode SDK. Fastify adds Work Item titles. Turns already in the journal before modes were recorded retain their history with an unknown mode.
+
 ## Review and release
 
 An alternate Git index captures tracked edits and new files without modifying the Work Item's index. The checked build comes from a separate checkout of that captured Git tree. The browser review can apply the artifact only while its tree still matches the visible worktree. The supervisor advances the local accepted revision when it activates the build. Subsequent Work Items can branch from that revision.
