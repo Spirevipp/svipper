@@ -1,7 +1,7 @@
 ---
 Status: planned
 Timestamp: "2026-11-24T18:38:41+01:00"
-Commit: "345f938"
+Commit: "01f70f1"
 ---
 
 # 22 — Feature Plan: Request classification
