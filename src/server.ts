@@ -5,12 +5,20 @@ import { HttpRouter, HttpServer, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 import type { SqlError } from "effect/sql/SqlError"
 
+import { claimAgentRun, completeAgentRun, enqueueAgentRun, listAgentRuns } from "./agent-queue"
 import { Api } from "./api"
 import { Database, databaseLayer, readDatabaseStatus } from "./db"
 import { getTask, listTasks, saveTask } from "./task-store"
 
 const hostname = "127.0.0.1"
 const development = Bun.argv.includes("--dev")
+
+const storageUnavailable = (message: string, error: unknown) => Effect.logError(message, error).pipe(
+  Effect.andThen(Effect.fail(new HttpApiError.ServiceUnavailable({}))),
+)
+
+const handleStorage = (message: string) => <A, E>(operation: Effect.Effect<A, E | SqlError | EffectDrizzleQueryError>) =>
+  operation.pipe(Effect.catchTag(["SqlError", "EffectDrizzleQueryError"], (error) => storageUnavailable(message, error)))
 
 const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
   Effect.gen(function*() {
@@ -25,21 +33,30 @@ const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
 const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
   Effect.gen(function*() {
     const db = yield* Database
-    const unavailable = (error: unknown) => Effect.logError("Task storage failed", error).pipe(
-      Effect.andThen(Effect.fail(new HttpApiError.ServiceUnavailable({}))),
-    )
-    const handleStorage = <A, E>(operation: Effect.Effect<A, E | SqlError | EffectDrizzleQueryError>) =>
-      operation.pipe(Effect.catchTag(["SqlError", "EffectDrizzleQueryError"], unavailable))
+    const handleTaskStorage = handleStorage("Task storage failed")
 
     return handlers
-      .handle("list", () => listTasks(db).pipe(handleStorage))
-      .handle("get", ({ params }) => getTask(db, params.id).pipe(handleStorage))
+      .handle("list", () => listTasks(db).pipe(handleTaskStorage))
+      .handle("get", ({ params }) => getTask(db, params.id).pipe(handleTaskStorage))
       .handle("create", ({ payload }) => saveTask(db, payload).pipe(
-        handleStorage,
-        Effect.catchTag("TaskNotFound", unavailable),
+        handleTaskStorage,
+        Effect.catchTag("TaskNotFound", (error) => storageUnavailable("Task storage failed", error)),
       ))
       .handle("update", ({ params, payload }) =>
-        saveTask(db, payload, { id: params.id, revision: payload.revision }).pipe(handleStorage))
+        saveTask(db, payload, { id: params.id, revision: payload.revision }).pipe(handleTaskStorage))
+  }),
+)
+
+const AgentRunHandlers = HttpApiBuilder.group(Api, "agentRuns", (handlers) =>
+  Effect.gen(function*() {
+    const db = yield* Database
+    const handleQueueStorage = handleStorage("Agent queue storage failed")
+
+    return handlers
+      .handle("list", () => listAgentRuns(db).pipe(handleQueueStorage))
+      .handle("enqueue", ({ payload }) => enqueueAgentRun(db, payload.kind).pipe(handleQueueStorage))
+      .handle("claim", ({ payload }) => claimAgentRun(db, payload.kind).pipe(handleQueueStorage))
+      .handle("complete", ({ params }) => completeAgentRun(db, params.id).pipe(handleQueueStorage))
   }),
 )
 
@@ -77,7 +94,7 @@ const program = Effect.gen(function*() {
   }
 
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
-    Layer.provide(Layer.merge(StatusHandlers, TaskHandlers)),
+    Layer.provide(Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers)),
     Layer.provide(databaseLayer(filename, path.join(root, "drizzle"))),
   )
   const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))

@@ -29,6 +29,21 @@ Set `PORT` to override the public port in either mode. SQLite defaults to `.data
 - `src/db.ts` uses Drizzle's native `effect-sqlite-bun` driver with `@effect/sql-sqlite-bun`. Drizzle is pinned to a release candidate for this integration. [Drizzle release notes](https://github.com/drizzle-team/drizzle-orm/releases/tag/v1.0.0-rc.6)
 - `vendor/effect` and `vendor/foldkit` are Git submodules pinned to the installed Effect and Foldkit releases. Start with `vendor/effect/packages/platform/bun` and `vendor/foldkit/examples` for source and examples.
 
+## Agent run queue
+
+Workers use the queue to track runs as `queued`, `running`, or `done`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/agent-runs` | List runs in enqueue order |
+| POST | `/api/agent-runs` | Enqueue a run and return its ID |
+| POST | `/api/agent-runs/claim` | Claim the oldest queued run of the requested kind |
+| POST | `/api/agent-runs/{id}/complete` | Mark a running entry done and release its slot |
+
+Enqueue and claim both take `{"kind":"BUILD"}` or `{"kind":"DISCUSS"}`. Start work only after a successful claim. Claim returns `null` when there is no queued run of that kind or the BUILD slot is occupied. DISCUSS workers can claim and run in parallel with each other and with BUILD.
+
+Report completion when the agent has stopped. Completion can be retried for the same ID and returns `409` for queued entries or `404` for unknown IDs. Runs persist across server restarts. If a worker exits without reporting completion, confirm its agent has stopped before completing the entry manually.
+
 ## Task API
 
 Use the OpenAPI document at `/api/openapi.json` for the request and response schemas. The task endpoints are:

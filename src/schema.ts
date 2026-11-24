@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -33,4 +33,16 @@ export const taskDependencies = sqliteTable("task_dependencies", {
   primaryKey({ columns: [edge.taskId, edge.prerequisiteId] }),
   index("task_dependencies_by_prerequisite").on(edge.prerequisiteId),
   check("task_dependencies_distinct_tasks", sql`${edge.taskId} <> ${edge.prerequisiteId}`),
+])
+
+export const agentRuns = sqliteTable("agent_runs", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  kind: text({ enum: ["BUILD", "DISCUSS"] }).notNull(),
+  status: text({ enum: ["queued", "running", "done"] }).notNull().default("queued"),
+}, (run) => [
+  check("agent_runs_valid_kind", sql`${run.kind} in ('BUILD', 'DISCUSS')`),
+  check("agent_runs_valid_status", sql`${run.status} in ('queued', 'running', 'done')`),
+  index("agent_runs_by_queue").on(run.kind, run.status, run.id),
+  uniqueIndex("agent_runs_one_running_build").on(run.kind)
+    .where(sql`${run.kind} = 'BUILD' and ${run.status} = 'running'`),
 ])

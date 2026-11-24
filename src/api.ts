@@ -46,6 +46,25 @@ export class TaskConflict extends Schema.TaggedError<TaskConflict>()("TaskConfli
   reason: Schema.Literals(["cycle", "stale"]),
 }, { httpApiStatus: 409 }) {}
 
+export const AgentRunKind = Schema.Literals(["BUILD", "DISCUSS"])
+export type AgentRunKind = typeof AgentRunKind.Type
+
+const AgentRunId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+const AgentRunInput = Schema.Struct({ kind: AgentRunKind })
+export const AgentRun = Schema.Struct({
+  ...AgentRunInput.fields,
+  id: AgentRunId,
+  status: Schema.Literals(["queued", "running", "done"]),
+})
+
+export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()("AgentRunNotFound", {
+  id: AgentRunId,
+}, { httpApiStatus: 404 }) {}
+
+export class AgentRunNotRunning extends Schema.TaggedError<AgentRunNotRunning>()("AgentRunNotRunning", {
+  id: AgentRunId,
+}, { httpApiStatus: 409 }) {}
+
 const TaskPath = { id: TaskId }
 const Unavailable = HttpApiError.ServiceUnavailable
 
@@ -69,6 +88,24 @@ export const Api = HttpApi.make("Svipper").add(
       payload: TaskEdit,
       success: Task,
       error: [TaskNotFound, InvalidPrerequisites, TaskConflict, Unavailable],
+    }),
+  ),
+  HttpApiGroup.make("agentRuns").add(
+    HttpApiEndpoint.get("list", "/api/agent-runs", { success: Schema.Array(AgentRun), error: Unavailable }),
+    HttpApiEndpoint.post("enqueue", "/api/agent-runs", {
+      payload: AgentRunInput,
+      success: AgentRun.pipe(HttpApiSchema.status(201)),
+      error: Unavailable,
+    }),
+    HttpApiEndpoint.post("claim", "/api/agent-runs/claim", {
+      payload: AgentRunInput,
+      success: Schema.NullOr(AgentRun),
+      error: Unavailable,
+    }),
+    HttpApiEndpoint.post("complete", "/api/agent-runs/:id/complete", {
+      params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
+      success: AgentRun,
+      error: [AgentRunNotFound, AgentRunNotRunning, Unavailable],
     }),
   ),
 )
