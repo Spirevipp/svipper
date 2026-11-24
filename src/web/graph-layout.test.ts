@@ -17,7 +17,7 @@ test("uncrosses parallel branches even when their tasks arrived in opposite orde
   const order = (column: number) => graph.nodes.filter((node) => node.column === column).map(({ task }) => task.id)
   const mates: Record<string, string> = { a: "1", b: "2", c: "3" }
 
-  expect(order(2)).toEqual(order(1).map((id) => mates[id]))
+  expect(order(2)).toEqual(order(1).map((id) => mates[id]!))
   expect(graph.edges).toHaveLength(9)
   const positions = new Map(graph.nodes.map((node) => [node.task.id, node]))
   expect(positions.get("start")!.y).toBe(positions.get("b")!.y)
