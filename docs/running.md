@@ -34,6 +34,8 @@ Expand **Tasks and candidates** in a managed Work Item to create a task with a s
 
 Open **Graph** to see all Work Items and their branches on one scrollable canvas. Follow the dashed arrows from prerequisites to dependent work. Use **Jump to active node** to locate an open Work Item, task or candidate. Hover over or click a node for its summary, then choose **Open Work Item** to open its chat and controls.
 
+Drag the canvas background or scroll to pan. Use the zoom controls, pinch on a trackpad, or hold **Ctrl** or **Command** while scrolling to zoom at the pointer. **Fit** frames the full graph. Click the percentage to reset to 100%.
+
 Select a node in a graph with two candidates to access **Compare candidates** below the canvas. Compare both diffs against the Work Item baseline. For Svipper candidates, run **Check and build** and **Start preview** on each side to open the checked versions together. Record the selected candidate and your reason. Both candidates stay in the Graph.
 
 Open the selected Svipper candidate and use **Check integrated candidate** in its review. Svipper merges the candidate with the current target in a separate checkout and runs the full checks there. **Accept and apply** advances the checked target and activates the release. A checked-out branch must be clean for its fast-forward. Svipper requires a new check if the target changed after the integration build.
