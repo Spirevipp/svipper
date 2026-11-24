@@ -10,9 +10,11 @@
   import WorkBranches from "./WorkBranches.svelte";
   import WorkGraph from "./WorkGraph.svelte";
   import TaskPlanReview from "./TaskPlanReview.svelte";
+  import ExecutionSettings from "./ExecutionSettings.svelte";
   import { describeError, jsonBody } from "./forms.ts";
   import type { TabState } from "./entry.ts";
   import { ReplyAccepted, type AgentInput, type InputReply } from "../shared/agent-input.ts";
+  import { ExecutionState } from "../shared/execution.ts";
   import type { WorkReadiness } from "../shared/work-readiness.ts";
   import type { TaskPlan } from "../shared/task-plan.ts";
   import {
@@ -37,7 +39,7 @@
   let inputs = $state<readonly AgentInput[]>([]);
   let readiness = $state<WorkReadiness>({ complete: false, prerequisites: [] });
   let taskPlan = $state<TaskPlan | null>(null);
-  let active = $state<Run | null>(null);
+  let execution = $state<ExecutionState>({ limit: 1, running: [] });
   let message = $state("");
   let disconnected = $state(false);
   let busy = $state(false);
@@ -53,6 +55,7 @@
   });
   const hasTurn = $derived(!!run && isUnfinished(run.status));
   const blocked = $derived(readiness.prerequisites.some((entry) => !entry.complete));
+  const full = $derived(execution.running.length >= execution.limit);
   const pendingReply = $derived(inputs.find((input) => input.state !== "open"));
   const outputGroups = $derived.by(() => {
     const groups: Output[] = [];
@@ -110,7 +113,13 @@
     }
   }
   async function refreshActive() {
-    active = (await runRequest(requestJson(RunResult, "/api/active"))).run;
+    execution = await runRequest(requestJson(ExecutionState, "/api/execution"));
+  }
+
+  function trackRun(id: string, next: Run | null) {
+    const running = execution.running.filter((entry) => entry.workItemId !== id);
+    if (next && isActive(next.status)) running.push(next);
+    execution = { ...execution, running };
   }
 
   onMount(() => {
@@ -150,8 +159,7 @@
         inputs = update.inputs;
         readiness = update.readiness;
         taskPlan = update.taskPlan;
-        if (run && isActive(run.status)) active = run;
-        else if (active?.workItemId === id) active = null;
+        trackRun(id, run);
         disconnected = false;
       }).catch((error) => { if (watching) message = describeError(error); });
     });
@@ -190,7 +198,7 @@
       if (tab.selected !== id) return;
       if (tab.draft === draftAtStart) draft = tab.draft = "";
       run = tab.run = started;
-      if (started && isActive(started.status)) active = started;
+      trackRun(id, started);
     } catch (error) {
       message = describeError(error);
     } finally {
@@ -246,7 +254,7 @@
           </button>
         {/each}
         <details bind:this={settingsMenu} bind:open={settingsOpen} onfocusout={dismissSettings}>
-          <summary class="nav-control" class:current={view === "providers"} bind:this={settingsTrigger}>
+          <summary class="nav-control" class:current={view === "providers" || view === "execution"} bind:this={settingsTrigger}>
             Settings <span class="chevron" aria-hidden="true"></span>
           </summary>
           <div class="settings-options">
@@ -254,6 +262,8 @@
               <span class="nav-icon providers" aria-hidden="true"></span>
               Providers
             </button>
+            <button class="nav-control" class:current={view === "execution"} aria-current={view === "execution" ? "page" : undefined}
+              onclick={() => { setView("execution"); settingsTrigger.focus(); }}>Execution</button>
           </div>
         </details>
       </div>
@@ -285,6 +295,8 @@
         <NewWorkItem {tab} oncreate={created} />
       {:else if view === "providers"}
         <Providers {tab} />
+      {:else if view === "execution"}
+        <ExecutionSettings {execution} onupdate={(state) => { execution = state; }} />
       {:else if view === "dashboard"}
         <Dashboard onopen={openItem} />
       {:else if item && view !== "graph"}
@@ -337,12 +349,12 @@
           <label for="follow-up">Follow-up prompt</label>
           <textarea id="follow-up" placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
           <div class="controls">
-            <button onclick={() => start("plan")} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Discuss / plan</button>
+            <button onclick={() => start("plan")} disabled={busy || full || blocked || hasTurn || readiness.complete}>Discuss / plan</button>
             {#if !item.guidance?.splitting}
-              <button onclick={() => start("plan", "start", true)} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Draft task plan</button>
+              <button onclick={() => start("plan", "start", true)} disabled={busy || full || blocked || hasTurn || readiness.complete}>Draft task plan</button>
             {/if}
-            <button class="primary" onclick={() => start("build")} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Start implementation</button>
-            {#if (active || blocked) && !hasTurn && !readiness.complete}
+            <button class="primary" onclick={() => start("build")} disabled={busy || full || blocked || hasTurn || readiness.complete}>Start implementation</button>
+            {#if (full || blocked) && !hasTurn && !readiness.complete}
               <button onclick={() => start("build", "queue")} disabled={busy}>Queue implementation</button>
             {/if}
             <button class="danger" onclick={stop} disabled={busy || (run?.status !== "queued" && run?.status !== "running" && run?.status !== "waiting")}>

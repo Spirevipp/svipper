@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { Effect } from "effect";
 import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
 import { InputReply, ReplyAccepted } from "../shared/agent-input.ts";
+import { ExecutionLimit, ExecutionState } from "../shared/execution.ts";
 import { AdoptTaskPlan, TaskPlan, proposalError } from "../shared/task-plan.ts";
 import { CandidateInput, Handoff, TaskInput } from "../shared/work-nodes.ts";
 import { GraphJournal } from "../shared/work-graph.ts";
@@ -80,6 +81,10 @@ server.post("/api/work-items", async (request, reply) => {
   return reply.code(201).send(item);
 });
 server.get("/api/active", async () => runRequest(agent(RunResult, "/active")));
+server.get("/api/execution", () => runRequest(agent(ExecutionState, "/execution")));
+server.post("/api/execution", ({ body }) => runRequest(parse(ExecutionLimit, body).pipe(
+  Effect.flatMap((input) => agent(ExecutionState, "/execution", json(input))),
+)));
 server.get("/api/work-graph", () => runRequest(agent(GraphJournal, "/graph").pipe(
   Effect.map(({ runs, completed, edges }) => {
     const status = new Map(runs.map((run) => [run.workItemId, run.status]));
@@ -93,12 +98,13 @@ server.get("/api/work-graph", () => runRequest(agent(GraphJournal, "/graph").pip
   }),
 )));
 server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activity").pipe(
-  Effect.map(({ active, recent, queued, needsInput }) => {
+  Effect.map(({ active, executing, recent, queued, needsInput }) => {
     const withTitle = (run: NonNullable<typeof active>): DashboardRun => ({
       ...run, title: store.title(run.workItemId) ?? "Work Item unavailable",
     });
     return {
-      active: active && withTitle(active), recent: recent.map(withTitle), queued: queued.map(withTitle),
+      active: active && withTitle(active), executing: executing.map(withTitle),
+      recent: recent.map(withTitle), queued: queued.map(withTitle),
       needsInput: needsInput.map((run) => ({ ...withTitle(run), requests: run.requests })),
     };
   }),

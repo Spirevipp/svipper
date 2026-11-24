@@ -8,7 +8,7 @@
   let activity = $state<DashboardActivity | null>(null);
   let failure = $state("");
   const pending = $derived(activity?.needsInput ?? []);
-  const active = $derived(activity?.active && !pending.some((run) => run.id === activity?.active?.id) ? [activity.active] : []);
+  const active = $derived(activity?.executing.filter((entry) => !pending.some((run) => run.id === entry.id)) ?? []);
   const agentTypes = { build: "Work task", plan: "Discussion", unknown: "Agent" } as const;
   const sections: { id: string; title: string; empty: string; runs: readonly (DashboardRun & { requests?: readonly string[] })[] }[] = $derived([
     { id: "needs-input", title: "Needs Input", empty: "No agents need input.", runs: pending },

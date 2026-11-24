@@ -1,7 +1,9 @@
 import { join } from "node:path";
+import { realpath } from "node:fs/promises";
 import { AbsolutePath, Agent, Location, Model, OpenCode, Provider, Session } from "@opencode/sdk/effect";
 import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { InputReply } from "../shared/agent-input.ts";
+import { ExecutionLimit } from "../shared/execution.ts";
 import { parse, RequestError, type Run, runRequest, TurnInput } from "../shared/protocol.ts";
 import { CompletionUpdate, PrerequisiteUpdate } from "../shared/work-readiness.ts";
 import { agentInputs } from "./agent-input.ts";
@@ -18,6 +20,13 @@ function configuredModel() {
   const separator = model.indexOf("/");
   if (separator < 1 || separator === model.length - 1) throw new Error("SVIPPER_MODEL must be provider/model.");
   return { providerID: Provider.ID.make(model.slice(0, separator)), id: Model.ID.make(model.slice(separator + 1)) };
+}
+
+function resolveWorkspace(input: TurnInput) {
+  return Effect.tryPromise({
+    try: () => realpath(input.item.worktree),
+    catch: () => new RequestError(409, "The Work Item's worktree is unavailable."),
+  }).pipe(Effect.map((worktree) => ({ ...input, item: { ...input.item, worktree } })));
 }
 
 const program = Effect.scoped(Effect.gen(function* () {
@@ -81,6 +90,10 @@ const program = Effect.scoped(Effect.gen(function* () {
   }
   const collector = yield* Effect.forkScoped(events);
   yield* Deferred.await(connected).pipe(Effect.timeout("10 seconds"));
+  for (const { runId, worktree } of database.pendingWorkspaces()) {
+    const path = yield* Effect.promise(() => realpath(worktree).catch(() => worktree));
+    database.rememberWorkspace(runId, path);
+  }
   // Reconcile state when the host itself restarts. Fastify replacements keep this host and collector alive.
   const { unfinished } = database.activity();
   if (unfinished.length) {
@@ -94,6 +107,12 @@ const program = Effect.scoped(Effect.gen(function* () {
       if (current?.id === run.id && (run.status === "waiting" || !session || !Object.hasOwn(openCodeActive, session))) {
         database.status(current, "interrupted", "The agent host restarted before this turn finished.");
         finish(current);
+      } else if (current?.id === run.id && session) {
+        const existing = yield* sdk.sessions.get({ sessionID: Session.ID.make(session) });
+        if (existing) {
+          const path = yield* Effect.promise(() => realpath(existing.location.directory).catch(() => existing.location.directory));
+          database.rememberWorkspace(run.id, path);
+        }
       }
     }
   }
@@ -124,9 +143,12 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   const queueWorker = yield* Effect.forkScoped(Effect.forever(Queue.take(queueSignal).pipe(
     Effect.andThen(Effect.gen(function* () {
-      if (closing || database.active() || inputs.hasReadyReply()) return;
+      if (closing || !database.hasCapacity() || inputs.hasReadyReply()) return;
       const next = database.claim();
-      if (next) yield* startRun(next.run, next.input).pipe(Effect.ignore);
+      if (next) {
+        yield* startRun(next.run, next.input).pipe(Effect.ignore);
+        if (database.hasCapacity()) checkQueue();
+      }
     })),
   )));
   server.addHook("onRequest", async (request) => {
@@ -136,15 +158,23 @@ const program = Effect.scoped(Effect.gen(function* () {
   registerProviderConnections(server, sdk, repository ?? process.cwd());
   server.get("/health", async () => ({ ready: true }));
   server.get("/active", async () => ({ run: database.active() }));
+  server.get("/execution", async () => database.execution());
+  server.post("/execution", async ({ body }) => {
+    const input = await runRequest(parse(ExecutionLimit, body));
+    const state = database.setLimit(input.limit);
+    inputs.capacityChanged();
+    checkQueue();
+    return state;
+  });
   server.get("/graph", async () => database.graph());
   server.get("/activity", async () => {
-    const { active, recent, unfinished, queued } = database.activity();
+    const { active, executing, recent, unfinished, queued } = database.activity();
     const needsInput = unfinished.flatMap((run) => {
       const requests = inputs.snapshot(run).map((request) =>
         request.kind === "form" ? `Form: ${request.title}` : `Approval: ${request.action}`);
       return requests.length ? [{ ...run, requests }] : [];
     });
-    return { active, recent, queued, needsInput };
+    return { active, executing, recent, queued, needsInput };
   });
   server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
     ({ run: database.current(params.item) }));
@@ -177,14 +207,14 @@ const program = Effect.scoped(Effect.gen(function* () {
     return reply.code(202).send({ accepted: true });
   });
   server.post("/start", async (request) => runRequest(Effect.gen(function* () {
-    const input = yield* parse(TurnInput, request.body);
+    const input = yield* parse(TurnInput, request.body).pipe(Effect.flatMap(resolveWorkspace));
     const { item, prompt, mode } = input;
     const run = yield* Effect.try({
       try: () => {
-        if (!database.active() && inputs.hasReadyReply()) {
+        if (database.hasCapacity() && inputs.hasReadyReply()) {
           throw new RequestError(409, "An agent is resuming from a queued reply.");
         }
-        return database.reserve(item.id, prompt, mode);
+        return database.reserve(item.id, prompt, mode, item.worktree);
       },
       catch: (error) => error instanceof RequestError ? error : new RequestError(500, "Could not reserve an agent slot."),
     });
@@ -192,7 +222,7 @@ const program = Effect.scoped(Effect.gen(function* () {
     return { run: database.snapshot(item.id, 0).run };
   })));
   server.post("/queue", async ({ body }, reply) => {
-    const input = await runRequest(parse(TurnInput, body));
+    const input = await runRequest(parse(TurnInput, body).pipe(Effect.flatMap(resolveWorkspace)));
     if (closing) throw new RequestError(503, "The agent host is shutting down.");
     const run = database.enqueue(input);
     checkQueue();

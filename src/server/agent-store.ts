@@ -17,14 +17,19 @@ export function agentStore(path: string) {
       id TEXT PRIMARY KEY, item_id TEXT NOT NULL, status TEXT NOT NULL
     ) STRICT;
     CREATE TABLE IF NOT EXISTS run_modes (run_id TEXT PRIMARY KEY, mode TEXT NOT NULL) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON runs((1))
-      WHERE status IN (${activeStates});
+    DROP INDEX IF EXISTS one_active_run;
+    CREATE INDEX IF NOT EXISTS runs_by_status ON runs(status);
     CREATE UNIQUE INDEX IF NOT EXISTS one_scheduled_run_per_item ON runs(item_id)
       WHERE status IN (${unfinishedStates});
     DROP INDEX IF EXISTS one_unfinished_run_per_item;
     CREATE TABLE IF NOT EXISTS queued_turns (
       run_id TEXT PRIMARY KEY, input TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS run_worktrees (run_id TEXT PRIMARY KEY, worktree TEXT NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS runs_by_worktree ON run_worktrees(worktree);
+    INSERT OR IGNORE INTO run_worktrees
+      SELECT run_id, json_extract(input, '$.item.worktree') FROM queued_turns;
+    CREATE TABLE IF NOT EXISTS execution_limit (id INTEGER PRIMARY KEY CHECK(id=1), maximum INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS work_item_completion (item_id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS task_plan_requests (run_id TEXT PRIMARY KEY) STRICT;
     CREATE TABLE IF NOT EXISTS task_plans (
@@ -44,7 +49,16 @@ export function agentStore(path: string) {
   const runColumns = "id, item_id AS workItemId, status";
   const activityColumns = `${runColumns}, (SELECT mode FROM run_modes WHERE run_id = runs.id) AS mode`;
   const latest = db.prepare(`SELECT ${runColumns} FROM runs WHERE item_id = ? ORDER BY rowid DESC LIMIT 1`);
-  const active = db.prepare(`SELECT ${activityColumns} FROM runs WHERE status IN (${activeStates})`);
+  const active = db.prepare(`SELECT ${activityColumns} FROM runs WHERE status IN (${activeStates}) ORDER BY rowid`);
+  const activeCount = db.prepare(`SELECT COUNT(*) AS count FROM runs WHERE status IN (${activeStates})`);
+  const limit = db.prepare("SELECT maximum FROM execution_limit WHERE id=1");
+  const setLimit = db.prepare("INSERT INTO execution_limit VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET maximum=excluded.maximum");
+  const workspaceBusy = db.prepare(`SELECT 1 FROM runs JOIN run_worktrees AS workspace ON workspace.run_id=runs.id
+    WHERE workspace.worktree=? AND status IN (${sessionStates}) LIMIT 1`);
+  const assignWorkspace = db.prepare("INSERT INTO run_worktrees VALUES (?, ?)");
+  const setWorkspace = db.prepare("INSERT INTO run_worktrees VALUES (?, ?) ON CONFLICT(run_id) DO UPDATE SET worktree=excluded.worktree");
+  const pendingWorkspaces = db.prepare(`SELECT run_id AS runId, worktree FROM run_worktrees JOIN runs ON runs.id=run_worktrees.run_id
+    WHERE status IN (${unfinishedStates})`);
   const unfinished = db.prepare(`SELECT ${activityColumns} FROM runs WHERE status IN (${sessionStates}) ORDER BY rowid DESC`);
   const queued = db.prepare(`SELECT ${activityColumns} FROM runs WHERE status = 'queued' ORDER BY rowid`);
   const recent = db.prepare(`SELECT ${activityColumns} FROM runs
@@ -59,10 +73,14 @@ export function agentStore(path: string) {
   const enqueue = db.prepare("INSERT INTO queued_turns VALUES (?, ?)");
   const nextQueued = db.prepare(`SELECT ${runColumns}, queued_turns.input FROM runs
     JOIN queued_turns ON queued_turns.run_id = runs.id
+    JOIN run_worktrees AS workspace ON workspace.run_id = runs.id
     WHERE status = 'queued' AND NOT EXISTS (
       SELECT 1 FROM work_item_prerequisites AS edge
       LEFT JOIN work_item_completion AS result ON result.item_id = edge.prerequisite_id
       WHERE edge.item_id = runs.item_id AND result.item_id IS NULL
+    ) AND NOT EXISTS (
+      SELECT 1 FROM runs AS occupied JOIN run_worktrees AS other ON other.run_id = occupied.id
+      WHERE other.worktree = workspace.worktree AND occupied.status IN (${sessionStates})
     ) ORDER BY runs.rowid LIMIT 1`);
   const removeQueued = db.prepare("DELETE FROM queued_turns WHERE run_id = ?");
   const isComplete = db.prepare("SELECT 1 FROM work_item_completion WHERE item_id = ?");
@@ -113,11 +131,12 @@ export function agentStore(path: string) {
     }
   }
 
-  function record(workItemId: string, prompt: string, mode: TurnMode | undefined, status: "starting" | "queued"): Run {
+  function record(workItemId: string, prompt: string, mode: TurnMode | undefined, status: "starting" | "queued", worktree?: string): Run {
     if (current.get(workItemId)) throw new RequestError(409, "This Work Item already has an unfinished turn.");
     if (isComplete.get(workItemId)) throw new RequestError(409, "Reopen this Work Item before starting another turn.");
     const run = { id: randomUUID(), workItemId, status };
     insertRun.run(run.id, workItemId, status);
+    if (worktree) assignWorkspace.run(run.id, worktree);
     if (mode) insertMode.run(run.id, mode);
     append(run, "prompt", prompt);
     return run;
@@ -136,11 +155,24 @@ export function agentStore(path: string) {
     }
   }
 
+  const allowedTurns = () => Number(limit.get()?.maximum ?? 1);
+  const hasCapacity = () => Number(activeCount.get()?.count) < allowedTurns();
+  const execution = () => ({ limit: allowedTurns(), running: Schema.decodeUnknownSync(Schema.Array(Run))(active.all()) });
+
   return {
     close: () => db.close(),
     active: () => decodeRun(active.get()),
+    hasCapacity,
+    execution,
+    pendingWorkspaces: () => pendingWorkspaces.all().map((row) => ({ runId: String(row.runId), worktree: String(row.worktree) })),
+    rememberWorkspace: (runId: string, worktree: string) => { setWorkspace.run(runId, worktree); },
+    setLimit(maximum: number) {
+      setLimit.run(maximum);
+      return execution();
+    },
     activity: () => ({
       active: Schema.decodeUnknownSync(AgentActivity.fields.active)(active.get() ?? null),
+      executing: Schema.decodeUnknownSync(AgentActivity.fields.executing)(active.all()),
       recent: Schema.decodeUnknownSync(AgentActivity.fields.recent)(recent.all()),
       queued: Schema.decodeUnknownSync(AgentActivity.fields.queued)(queued.all()),
       unfinished: Schema.decodeUnknownSync(AgentActivity.fields.recent)(unfinished.all()),
@@ -174,24 +206,25 @@ export function agentStore(path: string) {
     },
     session: (item: string) => sessionByItem.get(item)?.session_id as string | undefined,
     rememberSession: (item: string, session: string) => setSession.run(item, session),
-    reserve(workItemId: string, prompt: string, mode?: TurnMode): Run {
+    reserve(workItemId: string, prompt: string, mode?: TurnMode, worktree?: string): Run {
       return transaction(() => {
         if (current.get(workItemId)) throw new RequestError(409, "This Work Item already has an unfinished turn.");
-        if (active.get()) throw new RequestError(409, "An agent turn is already active.");
+        if (!hasCapacity()) throw new RequestError(409, "All execution slots are occupied.");
+        if (worktree && workspaceBusy.get(worktree)) throw new RequestError(409, "This worktree is in use by another turn.");
         requireReady(workItemId);
-        return record(workItemId, prompt, mode, "starting");
+        return record(workItemId, prompt, mode, "starting", worktree);
       });
     },
     enqueue(input: TurnInput) {
       return transaction(() => {
-        const run = record(input.item.id, input.prompt, input.mode, "queued");
+        const run = record(input.item.id, input.prompt, input.mode, "queued", input.item.worktree);
         enqueue.run(run.id, JSON.stringify(input));
         return run;
       });
     },
     claim() {
       return transaction(() => {
-        if (active.get()) return null;
+        if (!hasCapacity()) return null;
         const row = nextQueued.get();
         if (!row) return null;
         const run = { ...Schema.decodeUnknownSync(Run)(row), status: "starting" } satisfies Run;
@@ -199,6 +232,14 @@ export function agentStore(path: string) {
         updateRun.run(run.status, run.id);
         removeQueued.run(run.id);
         return { run, input };
+      });
+    },
+    resume(run: Run) {
+      return transaction(() => {
+        const parked = decodeRun(current.get(run.workItemId));
+        if (parked?.id !== run.id || parked.status !== "waiting" || !hasCapacity()) return false;
+        updateRun.run("running", run.id);
+        return true;
       });
     },
     cancelQueued(run: Run) {

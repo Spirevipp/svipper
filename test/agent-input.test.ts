@@ -77,6 +77,7 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
       const tags = [
         "CHECK_FORM", "CHECK_PERMISSION", "CHECK_STOP", "HOLD_FORM", "HOLD_PERMISSION", "HOLD_STOP",
         "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_CANCELLED", "CHECK_GUIDE",
+        "HOLD_PARALLEL_A", "HOLD_PARALLEL_B",
       ];
       const prompt = tags.find((tag) =>
         body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(tag)));
@@ -391,6 +392,35 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
     assert.deepEqual(dependent.readiness.prerequisites, [{ id: tasks[0].id, complete: false }]);
     const again = await post(itemPath(planItem, "adopt-task-plan"), { id: plan.id });
     assert.deepEqual(await again.json(), tasks);
+
+    assert.equal((await post("/api/execution", { limit: 0 })).status, 400);
+    assert.equal((await post("/api/execution", { limit: 2 })).status, 200);
+    const parallelA = await create("HOLD_PARALLEL_A");
+    const parallelB = await create("HOLD_PARALLEL_B");
+    const gateA = streamGate();
+    const gateB = streamGate();
+    gates.set(parallelA.prompt, gateA);
+    gates.set(parallelB.prompt, gateB);
+    const runA = await start(parallelA);
+    const alias = await post("/api/work-items", { title: "Same workspace", prompt: "Wait", worktree: parallelA.worktree });
+    const aliasItem = await alias.json() as WorkItem;
+    assert.equal((await post(itemPath(aliasItem, "start"), { prompt: aliasItem.prompt })).status, 409);
+    const runB = await start(parallelB);
+    await until(async () => {
+      const active = (await activity()).executing;
+      if (active.every((run) => run.status === "running") && active.length === 2) {
+        assert.deepEqual(active.map(({ id }) => id), [runA.id, runB.id]);
+        return true;
+      }
+    }, "Candidates did not execute simultaneously");
+    const aliasRun = await queue(aliasItem);
+    gateB.open();
+    await verifyDispatched(parallelB, runB.id);
+    assert.equal((await snapshot(aliasItem)).run?.status, "queued");
+    gateA.open();
+    await verifyDispatched(parallelA, runA.id);
+    await verifyDispatched(aliasItem, aliasRun);
+    assert.equal((await post("/api/execution", { limit: 1 })).status, 200);
     assert.deepEqual(providerFailures, []);
   } catch (error) {
     console.error(logs, requests);

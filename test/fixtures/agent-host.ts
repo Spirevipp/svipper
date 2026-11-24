@@ -8,11 +8,12 @@ const server = makeServer();
 let timer: NodeJS.Timeout | undefined;
 let waitingRun: string | undefined;
 server.get("/active", async () => ({ run: store.active() }));
+server.get("/execution", async () => store.execution());
 server.get("/graph", async () => store.graph());
 server.get("/activity", async () => {
-  const { active, recent, unfinished, queued } = store.activity();
+  const { active, executing, recent, unfinished, queued } = store.activity();
   return {
-    active, recent, queued,
+    active, executing, recent, queued,
     needsInput: unfinished.filter((run) => run.id === waitingRun).map((run) => ({
       ...run, requests: ["Form: Choose an option"],
     })),

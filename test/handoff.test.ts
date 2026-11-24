@@ -99,7 +99,7 @@ test("managed Work Item review and live handoff preserve source and output", { t
       assert.equal(reply.status, 200);
       return await reply.json() as DashboardActivity;
     };
-    assert.deepEqual(await activity(), { active: null, recent: [], queued: [], needsInput: [] });
+    assert.deepEqual(await activity(), { active: null, executing: [], recent: [], queued: [], needsInput: [] });
     const created = await post("/api/work-items", { title: "Live continuity", repository: worktree, branch: "main", prompt: "Stream fixture output" });
     assert.equal(created.status, 201);
     const item = await created.json() as WorkItem;
@@ -120,7 +120,8 @@ test("managed Work Item review and live handoff preserve source and output", { t
     assert.equal(started.status, 200);
     const turn = (await started.json() as { run: Run }).run;
     assert.deepEqual(await activity(), {
-      active: { ...turn, mode: "build", title: item.title }, recent: [], queued: [], needsInput: [],
+      active: { ...turn, mode: "build", title: item.title },
+      executing: [{ ...turn, mode: "build", title: item.title }], recent: [], queued: [], needsInput: [],
     });
     const received: Output[] = [];
     const firstStream = snapshots(origin, item.id, 0);
@@ -146,10 +147,10 @@ test("managed Work Item review and live handoff preserve source and output", { t
     const discussion = (await waiting.json() as { run: Run }).run;
     const completed = { ...turn, status: "completed", mode: "build", title: item.title };
     const pending = { ...discussion, mode: "plan", title: item.title };
-    assert.deepEqual(await activity(), { active: pending, recent: [completed], queued: [], needsInput: [{ ...pending, requests: ["Form: Choose an option"] }] });
+    assert.deepEqual(await activity(), { active: pending, executing: [pending], recent: [completed], queued: [], needsInput: [{ ...pending, requests: ["Form: Choose an option"] }] });
     assert.equal((await post(`/api/work-items/${item.id}/stop`, {})).status, 200);
     assert.deepEqual(await activity(), {
-      active: null, recent: [{ ...pending, status: "stopped" }, completed], queued: [], needsInput: [],
+      active: null, executing: [], recent: [{ ...pending, status: "stopped" }, completed], queued: [], needsInput: [],
     });
     const failed = await post("/_svipper/apply", { directory: bad }, `Bearer ${token}`);
     assert.equal(failed.status, 409);

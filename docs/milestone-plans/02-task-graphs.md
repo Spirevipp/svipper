@@ -10,7 +10,7 @@ Commit: "ec5fba8"
 
 Turn a request into a Work Item and support independent approaches to its tasks.
 
-Managed Work Items can propose and adopt a reviewed task plan, then fork reviewed partial work into independent candidate worktrees. The candidate's chat starts with a source handoff. Parallel dispatch and the full acceptance scenario remain open.
+Managed Work Items can propose and adopt a reviewed task plan, then fork reviewed partial work into independent candidate worktrees. The candidate's chat starts with a source handoff. Configurable slots allow independent worktrees to execute concurrently. The full acceptance scenario remains open.
 
 - Submit a request through **New Work Item** and revisit it through **Work Items**.
 - Offer optional discussion, planning and guided task splitting. Let the user review the draft graph before implementation and take a direct route for simple requests.

@@ -114,13 +114,15 @@ export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
     reconsider(run, turn);
   }
 
-  function deliveryReady(active: Run | null) {
+  function deliveryReady() {
     if (closing) return;
     for (const delivery of deliveries.values()) {
       const { run, reply } = delivery;
       const turn = turns.get(run.id);
+      const current = database.current(run.workItemId);
       if (!delivery.sending && turn && !turn.stopping && turn.inputs.has(reply.id)
-          && (!active || active.id === run.id && active.status === "running")) return delivery;
+          && current?.id === run.id
+          && (current.status === "running" || current.status === "waiting" && database.hasCapacity())) return delivery;
     }
   }
 
@@ -134,7 +136,7 @@ export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
   }
 
   const dispatch = Effect.gen(function* () {
-    const delivery = deliveryReady(database.active());
+    const delivery = deliveryReady();
     if (!delivery) return;
     const { run, reply } = delivery;
     const turn = turns.get(run.id)!;
@@ -145,8 +147,8 @@ export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
       signal();
       return;
     }
+    if (current.status === "waiting" && !database.resume(current)) return;
     delivery.sending = true;
-    if (current.status === "waiting") database.status(current, "running");
     const sessionID = Session.ID.make(session);
     const pending = turn.inputs.get(reply.id)!;
     const result = yield* Effect.result(send(sessionID, pending.request, reply));
@@ -162,6 +164,7 @@ export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
     const after = database.current(run.workItemId);
     if (after?.id === run.id) reconsider(after, turn);
     signal();
+    slotChanged();
   });
   const worker = yield* Effect.forkScoped(Effect.forever(Queue.take(wake).pipe(Effect.andThen(dispatch))));
 
@@ -169,7 +172,8 @@ export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
     observe,
     worker,
     close: () => { closing = true; },
-    hasReadyReply: () => !!deliveryReady(database.active()),
+    capacityChanged: signal,
+    hasReadyReply: () => !!deliveryReady(),
     snapshot(run: Run | null): AgentInput[] {
       if (!run) return [];
       const turn = turns.get(run.id);
