@@ -3,6 +3,7 @@ import { AgentInputs } from "./agent-input.ts";
 import { ModelChoice } from "./providers.ts";
 import { WorkReadiness } from "./work-readiness.ts";
 import { WorkNode } from "./work-nodes.ts";
+import { PlanningStages, TaskPlan } from "./task-plan.ts";
 
 export const WorkItem = Schema.Struct({
   id: Schema.String,
@@ -10,14 +11,16 @@ export const WorkItem = Schema.Struct({
   prompt: Schema.String,
   worktree: Schema.String,
   node: Schema.optionalKey(WorkNode),
+  guidance: Schema.optionalKey(PlanningStages),
 });
 export type WorkItem = typeof WorkItem.Type;
 export const WorkItems = Schema.Array(WorkItem);
-const WorkItemFields = { title: Schema.NonEmptyString, prompt: Schema.NonEmptyString };
+const WorkItemFields = { title: Schema.NonEmptyString, prompt: Schema.NonEmptyString, guidance: Schema.optionalKey(PlanningStages) };
 export const WorkItemInput = Schema.Union([
   Schema.Struct({ ...WorkItemFields, repository: Schema.NonEmptyString, branch: Schema.NonEmptyString }),
   Schema.Struct({ ...WorkItemFields, worktree: Schema.NonEmptyString }),
 ]);
+export type WorkItemInput = typeof WorkItemInput.Type;
 
 export const RunStatus = Schema.Literals(["queued", "starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "interrupted"]);
 export type RunStatus = typeof RunStatus.Type;
@@ -39,7 +42,9 @@ export type Output = typeof Output.Type;
 export const Outputs = Schema.Array(Output);
 export const TurnMode = Schema.Literals(["plan", "build"]);
 export type TurnMode = typeof TurnMode.Type;
-export const PromptInput = Schema.Struct({ prompt: Schema.NonEmptyString, mode: Schema.optionalKey(TurnMode) });
+export const PromptInput = Schema.Struct({
+  prompt: Schema.NonEmptyString, mode: Schema.optionalKey(TurnMode), taskPlan: Schema.optionalKey(Schema.Literal(true)),
+});
 export const TurnInput = Schema.Struct({ ...PromptInput.fields, item: WorkItem, model: Schema.optionalKey(ModelChoice) });
 export type TurnInput = typeof TurnInput.Type;
 export const Changes = Schema.Struct({ status: Schema.String, diff: Schema.String, tree: Schema.String });
@@ -96,5 +101,7 @@ export const runRequest = <A>(effect: Effect.Effect<A, RequestError>): Promise<A
     return result.success;
   });
 
-export const RunSnapshot = Schema.Struct({ run: Schema.NullOr(Run), outputs: Outputs, inputs: AgentInputs, readiness: WorkReadiness });
+export const RunSnapshot = Schema.Struct({
+  run: Schema.NullOr(Run), outputs: Outputs, inputs: AgentInputs, readiness: WorkReadiness, taskPlan: Schema.NullOr(TaskPlan),
+});
 export type RunSnapshot = typeof RunSnapshot.Type;

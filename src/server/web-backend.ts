@@ -3,10 +3,11 @@ import { Readable } from "node:stream";
 import { Effect } from "effect";
 import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
 import { InputReply, ReplyAccepted } from "../shared/agent-input.ts";
+import { AdoptTaskPlan, TaskPlan, proposalError } from "../shared/task-plan.ts";
 import { CandidateInput, Handoff, TaskInput } from "../shared/work-nodes.ts";
 import { GraphJournal } from "../shared/work-graph.ts";
 import { CompletionUpdate, PrerequisiteUpdate, WorkReadiness } from "../shared/work-readiness.ts";
-import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItemInput } from "../shared/protocol.ts";
+import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, type WorkItem, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 import { gitChanges, workItemStore } from "./work-items.ts";
 import { repositoryBranches } from "./git-worktrees.ts";
@@ -130,14 +131,48 @@ server.post<{ Params: { id: string } }>("/api/work-items/:id/candidates", async 
   })));
   return reply.code(201).send(created);
 });
+server.post<{ Params: { id: string } }>("/api/work-items/:id/adopt-task-plan", ({ params, body }) =>
+  runRequest(withWorktree(params.id, Effect.gen(function* () {
+    const parent = yield* store.get(params.id);
+    const { id } = yield* parse(AdoptTaskPlan, body);
+    const { run } = yield* agent(RunResult, `/items/${parent.id}/run`);
+    if (run) return yield* Effect.fail(new RequestError(409, "Finish the planning turn before adopting its draft."));
+    const plan = yield* agent(TaskPlan, `/items/${parent.id}/task-plans/${encodeURIComponent(id)}`);
+    const error = proposalError(plan);
+    if (error) return yield* Effect.fail(new RequestError(409, error));
+    const adopted = yield* Effect.try({
+      try: () => store.beginPlan(plan.id, parent.id),
+      catch: (issue) => issue instanceof RequestError ? issue : new RequestError(500, "Could not prepare adoption."),
+    });
+    const created = new Map<string, WorkItem>();
+    for (const task of plan.tasks) {
+      const item = yield* store.createNode(parent, task, { plan: plan.id, key: task.key });
+      created.set(task.key, item);
+    }
+    if (!adopted) {
+      for (const task of plan.tasks) {
+        yield* agent(WorkReadiness, `/items/${created.get(task.key)!.id}/prerequisites`, json({
+          prerequisites: task.prerequisites.map((key) => created.get(key)!.id),
+        }));
+      }
+      store.finishPlan(plan.id);
+    }
+    return [...created.values()];
+  }))));
 for (const action of ["start", "queue"] as const) {
   server.post<{ Params: { id: string } }>(`/api/work-items/:id/${action}`, async ({ params, body }, reply) => {
     const result = await runRequest(withWorktree(params.id, Effect.gen(function* () {
       const item = yield* store.get(params.id);
       if (reviews.busy(item.id)) return yield* Effect.fail(new RequestError(409, "Wait for this Work Item's checks or update to finish."));
-      const { prompt, mode } = yield* parse(PromptInput, body);
+      if (store.planPending(item.id) || store.adoptingPlan(item.id)) {
+        return yield* Effect.fail(new RequestError(409, "Finish adopting the task plan before starting work."));
+      }
+      const input = yield* parse(PromptInput, body);
+      if (input.taskPlan && input.mode !== "plan") {
+        return yield* Effect.fail(new RequestError(400, "Draft task plans use planning mode."));
+      }
       const { selected } = store.model();
-      return yield* agent(RunResult, "/" + action, json({ item, prompt, mode, model: selected ?? undefined }));
+      return yield* agent(RunResult, "/" + action, json({ ...input, item, model: selected ?? undefined }));
     })));
     return reply.code(action === "queue" ? 202 : 200).send(result);
   });
@@ -199,7 +234,7 @@ server.get<{ Params: { id: string }; Querystring: { after?: string } }>("/api/wo
       while (!signal.aborted) {
         const snapshot = await runRequest(agent(RunSnapshot, `/items/${item.id}?after=${after}`));
         const last = snapshot.outputs.at(-1);
-        const status = JSON.stringify([snapshot.run, snapshot.inputs, snapshot.readiness]);
+        const status = JSON.stringify([snapshot.run, snapshot.inputs, snapshot.readiness, snapshot.taskPlan?.id]);
         if (last || status !== priorStatus) {
           after = last?.sequence ?? after;
           priorStatus = status;

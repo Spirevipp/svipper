@@ -3,6 +3,7 @@ import App from "./App.svelte";
 import theme from "./theme.css?inline";
 import type { Attempt } from "../shared/providers.ts";
 import type { Output, Run } from "../shared/protocol.ts";
+import type { PlanningStages } from "../shared/task-plan.ts";
 
 export interface TabState {
   selected: string | null;
@@ -13,7 +14,7 @@ export interface TabState {
   provider: string;
   signIn: Attempt | null;
   showReview: boolean;
-  newItem: { title: string; repository: string; branch: string; prompt: string };
+  newItem: { title: string; repository: string; branch: string; prompt: string; guidance?: PlanningStages };
 }
 
 export function mountApp(target: HTMLElement, tab: TabState) {

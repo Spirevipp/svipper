@@ -34,6 +34,8 @@ Expand **Tasks and candidates** in a managed Work Item to create a task with a s
 
 Open **Graph** to see open Work Items and their task and candidate branches, including completed nodes. Follow the dashed prerequisite arrows to dependent work. Select a node to open its graph and chat together. The detail view lists the selected node's prerequisites, including ones in other Work Items.
 
+**New Work Item** lets you choose discussion, planning and task splitting. **Discuss / plan** uses the selected stages. When the agent proposes tasks, review the draft and its prerequisites, then choose **Adopt task plan**. This creates draft tasks and their worktrees. You can request revisions in the planning chat or start straightforward work directly.
+
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
 
 Use **Filter by title** above the Work Item list to find a title by substring while keeping the current chat open. The local `GET /api/work-items` endpoint accepts the same case-insensitive filter through its optional `q` parameter.

@@ -9,10 +9,12 @@
   import WorkPrerequisites from "./WorkPrerequisites.svelte";
   import WorkBranches from "./WorkBranches.svelte";
   import WorkGraph from "./WorkGraph.svelte";
+  import TaskPlanReview from "./TaskPlanReview.svelte";
   import { describeError, jsonBody } from "./forms.ts";
   import type { TabState } from "./entry.ts";
   import { ReplyAccepted, type AgentInput, type InputReply } from "../shared/agent-input.ts";
   import type { WorkReadiness } from "../shared/work-readiness.ts";
+  import type { TaskPlan } from "../shared/task-plan.ts";
   import {
     isActive, isUnfinished, parse, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItem, WorkItems,
     type Output, type Run, type TurnMode,
@@ -34,6 +36,7 @@
   let run = $state<Run | null>(initial.run);
   let inputs = $state<readonly AgentInput[]>([]);
   let readiness = $state<WorkReadiness>({ complete: false, prerequisites: [] });
+  let taskPlan = $state<TaskPlan | null>(null);
   let active = $state<Run | null>(null);
   let message = $state("");
   let disconnected = $state(false);
@@ -88,6 +91,7 @@
       run = tab.run = null;
       inputs = [];
       readiness = { complete: false, prerequisites: [] };
+      taskPlan = null;
       draft = tab.draft = "";
       showReview = tab.showReview = false;
     }
@@ -145,6 +149,7 @@
         run = tab.run = update.run;
         inputs = update.inputs;
         readiness = update.readiness;
+        taskPlan = update.taskPlan;
         if (run && isActive(run.status)) active = run;
         else if (active?.workItemId === id) active = null;
         disconnected = false;
@@ -161,16 +166,27 @@
     select(item.id);
   }
 
-  async function start(mode: TurnMode, action: "start" | "queue" = "start") {
+  async function start(mode: TurnMode, action: "start" | "queue" = "start", draftTasks = false) {
     if (!item) return;
     const id = item.id;
     const draftAtStart = draft;
     busy = true;
     message = "";
-    const next = draft.trim() || (!outputs.length ? item.prompt :
+    let next = draft.trim() || (!outputs.length ? item.prompt :
       mode === "plan" ? "Continue discussing and planning this Work Item." : "Implement the agreed change for this Work Item.");
+    const stages = item.guidance;
+    const proposeTasks = mode === "plan" && (draftTasks || stages?.splitting);
+    if (mode === "plan") {
+      const directions = [
+        stages?.discussion ? "Clarify any requirements that materially affect the work." : "",
+        stages?.planning ? "Describe the proposed approach and open decisions." : "",
+        proposeTasks ? "When ready, use propose_work_item_tasks to save the draft tasks and prerequisites for user review. Identify common prerequisite work once. Do not start implementation." : "",
+      ].filter(Boolean);
+      if (directions.length) next += "\n\n" + directions.join(" ");
+    }
     try {
-      const { run: started } = await runRequest(requestJson(RunResult, `/api/work-items/${id}/${action}`, jsonBody({ prompt: next, mode })));
+      const { run: started } = await runRequest(requestJson(RunResult, `/api/work-items/${id}/${action}`,
+        jsonBody({ prompt: next, mode, ...(proposeTasks ? { taskPlan: true } : {}) })));
       if (tab.selected !== id) return;
       if (tab.draft === draftAtStart) draft = tab.draft = "";
       run = tab.run = started;
@@ -198,6 +214,12 @@
 
   async function reply(id: string, input: InputReply) {
     await runRequest(requestJson(ReplyAccepted, `/api/work-items/${id}/reply`, jsonBody(input)));
+  }
+
+  async function adoptPlan(id: string, plan: string) {
+    const tasks = await runRequest(requestJson(WorkItems, `/api/work-items/${id}/adopt-task-plan`, jsonBody({ id: plan })));
+    const known = new Set(items.map((entry) => entry.id));
+    items = [...tasks.filter((entry) => !known.has(entry.id)).reverse(), ...items];
   }
 
 </script>
@@ -306,11 +328,19 @@
               onreply={(response) => reply(item.id, response)} />
           {/each}
         {/if}
+        {#if taskPlan}
+          {#key taskPlan.id}
+            <TaskPlanReview plan={taskPlan} unfinished={hasTurn} onadopt={(id) => adoptPlan(item.id, id)} />
+          {/key}
+        {/if}
         <div class="composer">
           <label for="follow-up">Follow-up prompt</label>
           <textarea id="follow-up" placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
           <div class="controls">
             <button onclick={() => start("plan")} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Discuss / plan</button>
+            {#if !item.guidance?.splitting}
+              <button onclick={() => start("plan", "start", true)} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Draft task plan</button>
+            {/if}
             <button class="primary" onclick={() => start("build")} disabled={busy || !!active || blocked || hasTurn || readiness.complete}>Start implementation</button>
             {#if (active || blocked) && !hasTurn && !readiness.complete}
               <button onclick={() => start("build", "queue")} disabled={busy}>Queue implementation</button>

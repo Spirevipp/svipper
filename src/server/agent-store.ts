@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Schema } from "effect";
 import { AgentActivity } from "../shared/agent-activity.ts";
+import { TaskPlan, type TaskProposal } from "../shared/task-plan.ts";
 import { Output, Outputs, RequestError, Run, type RunStatus, TurnInput, type TurnMode } from "../shared/protocol.ts";
 import { openDatabase } from "./database.ts";
 
@@ -25,6 +26,11 @@ export function agentStore(path: string) {
       run_id TEXT PRIMARY KEY, input TEXT NOT NULL
     ) STRICT;
     CREATE TABLE IF NOT EXISTS work_item_completion (item_id TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE IF NOT EXISTS task_plan_requests (run_id TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE IF NOT EXISTS task_plans (
+      id TEXT PRIMARY KEY, item_id TEXT NOT NULL, proposal TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS task_plans_by_item ON task_plans(item_id);
     CREATE TABLE IF NOT EXISTS work_item_prerequisites (
       item_id TEXT NOT NULL, prerequisite_id TEXT NOT NULL,
       PRIMARY KEY (item_id, prerequisite_id), CHECK (item_id <> prerequisite_id)
@@ -82,7 +88,14 @@ export function agentStore(path: string) {
   const graphCompletion = db.prepare("SELECT item_id AS id FROM work_item_completion");
   const graphEdges = db.prepare(`SELECT item_id AS itemId, prerequisite_id AS prerequisiteId
     FROM work_item_prerequisites ORDER BY rowid`);
+  const allowTaskPlan = db.prepare("INSERT OR IGNORE INTO task_plan_requests VALUES (?)");
+  const taskPlanAllowed = db.prepare("SELECT 1 FROM task_plan_requests WHERE run_id = ?");
+  const insertTaskPlan = db.prepare("INSERT INTO task_plans VALUES (?, ?, ?)");
+  const latestTaskPlan = db.prepare("SELECT id, proposal FROM task_plans WHERE item_id = ? ORDER BY rowid DESC LIMIT 1");
+  const taskPlanById = db.prepare("SELECT id, proposal FROM task_plans WHERE item_id = ? AND id = ?");
   const decodeRun = (row: unknown) => row ? Schema.decodeUnknownSync(Run)(row) : null;
+  const decodePlan = (row: { id?: unknown; proposal?: unknown } | undefined) =>
+    row ? Schema.decodeUnknownSync(TaskPlan)({ ...JSON.parse(String(row.proposal)), id: row.id }) : null;
 
   function append(run: Run, kind: Output["kind"], text: string) {
     insertOutput.run(run.workItemId, run.id, kind, text);
@@ -204,6 +217,13 @@ export function agentStore(path: string) {
       });
     },
     append,
+    allowTaskPlan: (run: Run) => { allowTaskPlan.run(run.id); },
+    saveTaskPlan(run: Run, proposal: TaskProposal) {
+      if (!taskPlanAllowed.get(run.id)) return false;
+      insertTaskPlan.run(randomUUID(), run.workItemId, JSON.stringify(proposal));
+      return true;
+    },
+    taskPlan: (item: string, plan: string) => decodePlan(taskPlanById.get(item, plan)),
     graph: () => ({
       runs: Schema.decodeUnknownSync(Schema.Array(Run))(graphRuns.all()),
       completed: graphCompletion.all().map((row) => String(row.id)),
@@ -219,7 +239,10 @@ export function agentStore(path: string) {
       return messages.map((message) => (message.kind === "prompt" ? "User: " : "Agent: ") + message.text).join("\n\n").slice(-12000);
     },
     snapshot(item: string, after: number) {
-      return { run: decodeRun(latest.get(item)), outputs: Schema.decodeUnknownSync(Outputs)(readOutput.all(item, after)), readiness: readiness(item) };
+      return {
+        run: decodeRun(latest.get(item)), outputs: Schema.decodeUnknownSync(Outputs)(readOutput.all(item, after)),
+        readiness: readiness(item), taskPlan: decodePlan(latestTaskPlan.get(item)),
+      };
     },
   };
 }

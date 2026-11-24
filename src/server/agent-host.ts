@@ -7,6 +7,7 @@ import { CompletionUpdate, PrerequisiteUpdate } from "../shared/work-readiness.t
 import { agentInputs } from "./agent-input.ts";
 import { registerProviderConnections } from "./provider-connections.ts";
 import { agentStore } from "./agent-store.ts";
+import { taskPlanTool } from "./task-plan-tool.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 
 const { SVIPPER_STATE_DIR: stateDir, SVIPPER_AGENT_TOKEN: token, SVIPPER_MODEL: model, SVIPPER_REPOSITORY: repository } = process.env;
@@ -24,7 +25,9 @@ const program = Effect.scoped(Effect.gen(function* () {
     Effect.sync(() => agentStore(join(stateDir, "agent.sqlite"))),
     (store) => Effect.sync(() => store.close()),
   );
-  const sdk = yield* OpenCode.create({ database: { path: join(stateDir, "opencode.sqlite") } });
+  const sdk = yield* OpenCode.create({
+    database: { path: join(stateDir, "opencode.sqlite") }, plugins: [taskPlanTool(database)],
+  });
   const queueSignal = yield* Queue.sliding<void>(1);
   const checkQueue = () => { Queue.offerUnsafe(queueSignal, undefined); };
   const inputs = yield* agentInputs(database, sdk, checkQueue);
@@ -97,7 +100,7 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   const server = makeServer();
   let closing = false;
-  function startRun(run: Run, { item, prompt, mode, model }: TurnInput) {
+  function startRun(run: Run, { item, prompt, mode, model, taskPlan }: TurnInput) {
     return Effect.gen(function* () {
       const existing = database.session(item.id);
       const sessionID = existing ? Session.ID.make(existing) : (yield* sdk.sessions.create({
@@ -108,6 +111,7 @@ const program = Effect.scoped(Effect.gen(function* () {
       const choice = model ? { providerID: Provider.ID.make(model.provider), id: Model.ID.make(model.model) } : selectedModel;
       if (choice) yield* sdk.sessions.switchModel({ sessionID, model: choice });
       if (mode) yield* sdk.sessions.switchAgent({ sessionID, agent: Agent.ID.make(mode) });
+      if (taskPlan && mode === "plan") database.allowTaskPlan(run);
       yield* sdk.sessions.prompt({ sessionID, text: prompt });
     }).pipe(Effect.mapError(() => {
       if (database.current(item.id)?.id === run.id) {
@@ -146,6 +150,11 @@ const program = Effect.scoped(Effect.gen(function* () {
     ({ run: database.current(params.item) }));
   server.get<{ Params: { item: string } }>("/items/:item/handoff", async ({ params }) =>
     ({ transcript: database.transcript(params.item) }));
+  server.get<{ Params: { item: string; id: string } }>("/items/:item/task-plans/:id", async ({ params }) => {
+    const draft = database.taskPlan(params.item, params.id);
+    if (!draft) throw new RequestError(404, "Task plan not found.");
+    return draft;
+  });
   server.post<{ Params: { item: string } }>("/items/:item/prerequisites", async ({ params, body }) => {
     const { prerequisites } = await runRequest(parse(PrerequisiteUpdate, body));
     const result = database.setPrerequisites(params.item, prerequisites);

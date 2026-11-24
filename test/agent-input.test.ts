@@ -76,7 +76,7 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
       };
       const tags = [
         "CHECK_FORM", "CHECK_PERMISSION", "CHECK_STOP", "HOLD_FORM", "HOLD_PERMISSION", "HOLD_STOP",
-        "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_CANCELLED",
+        "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_THIRD", "QUEUE_CANCELLED", "CHECK_GUIDE",
       ];
       const prompt = tags.find((tag) =>
         body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(tag)));
@@ -90,14 +90,29 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
       }
       const toolResult = body.messages.some((message) => message.role === "tool");
       const hasQuestion = body.tools?.some((tool) => tool.function.name === "question");
-      const ask = prompt?.startsWith("CHECK_") && !toolResult && hasQuestion;
+      const draftPlan = prompt === "CHECK_GUIDE" && !toolResult;
+      if (draftPlan) assert(body.tools?.some((tool) => tool.function.name === "propose_work_item_tasks"));
+      const ask = prompt?.startsWith("CHECK_") && !toolResult && hasQuestion && !draftPlan;
       requests.push(prompt + (toolResult ? ":resumed" : ""));
       response.writeHead(200, { "content-type": "text/event-stream" });
       const write = (delta: unknown, finish_reason: string | null = null) => response.write("data: " + JSON.stringify({
         ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }],
       }) + "\n\n");
       write({ role: "assistant", content: "" });
-      if (ask) {
+      if (draftPlan) {
+        write({ tool_calls: [{
+          index: 0, id: "call_plan_fixture", type: "function", function: {
+            name: "propose_work_item_tasks",
+            arguments: JSON.stringify({
+              summary: "Implement shared work, then a dependent task.",
+              tasks: [
+                { key: "shared", title: "Shared implementation", prompt: "Implement shared work.", prerequisites: [] },
+                { key: "dependent", title: "Variant design", prompt: "Design the variant.", prerequisites: ["shared"] },
+              ],
+            }),
+          },
+        }] });
+      } else if (ask) {
         write({ tool_calls: [{
           index: 0, id: "call_question_fixture", type: "function", function: {
             name: "question",
@@ -111,7 +126,7 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
         write({ content: toolResult ? "Continued after input." : "Second Work Item started." });
       }
       if (!toolResult) await gates.get(prompt ?? "")?.wait;
-      write({}, ask ? "tool_calls" : "stop");
+      write({}, ask || draftPlan ? "tool_calls" : "stop");
       response.end("data: [DONE]\n\n");
     } catch (error) {
       providerFailures.push(error);
@@ -354,6 +369,28 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
     assert.equal((await post(itemPath(first, "start"), { prompt: first.prompt })).status, 409);
     assert.equal((await post(itemPath(first, "completion"), { complete: false })).status, 200);
     assert.deepEqual((await activity()).queued, []);
+
+    const planItem = await create("CHECK_GUIDE");
+    const denied = await post(itemPath(planItem, "start"), { prompt: planItem.prompt, mode: "build", taskPlan: true });
+    assert.equal(denied.status, 400);
+    const planned = await post(itemPath(planItem, "start"), { prompt: planItem.prompt, mode: "plan", taskPlan: true });
+    assert.equal(planned.status, 200);
+    const plan = await until(async () => {
+      const next = await snapshot(planItem);
+      assert.notEqual(next.run?.status, "failed", JSON.stringify(next.outputs));
+      if (next.run?.status === "completed" && next.taskPlan) return next.taskPlan;
+    }, "The planning turn did not save its task draft");
+    assert.deepEqual(plan.tasks.map((task) => task.prerequisites), [[], ["shared"]]);
+    const adopted = await post(itemPath(planItem, "adopt-task-plan"), { id: plan.id });
+    assert.equal(adopted.status, 200, adopted.ok ? "" : await adopted.text());
+    const tasks = await adopted.json() as WorkItem[];
+    assert.deepEqual(tasks.map((task) => task.node?.parentId), [planItem.id, planItem.id]);
+    assert.notEqual(tasks[0].worktree, tasks[1].worktree);
+    const dependent = await snapshot(tasks[1]);
+    assert.equal(dependent.run, null);
+    assert.deepEqual(dependent.readiness.prerequisites, [{ id: tasks[0].id, complete: false }]);
+    const again = await post(itemPath(planItem, "adopt-task-plan"), { id: plan.id });
+    assert.deepEqual(await again.json(), tasks);
     assert.deepEqual(providerFailures, []);
   } catch (error) {
     console.error(logs, requests);

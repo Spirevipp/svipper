@@ -28,6 +28,8 @@ An alternate Git index captures tracked edits and new files without modifying th
 
 Tasks and candidates are linked Work Items with their own worktrees and sessions. A reviewed fork verifies the source commit and tree again at creation. Selected files are restored into an alternate index from the verified tree before the fork commit is created. The source branch, files and index stay intact. Candidate handoff includes a bounded excerpt of chat messages alongside the source request and new instructions.
 
+The agent host registers a typed OpenCode tool for task proposals. It records drafts only for explicitly requested planning turns and checks task keys and acyclic prerequisites. Adoption creates task worktrees and registers their prerequisites before enabling execution. It records each assigned task so repeating the same adoption after an interruption reuses the worktrees already created.
+
 ## Reconnection
 
 Fastify delivers ordered output batches over server-sent events. The browser retains its current Work Item, unsent text and output position across a UI replacement. On reconnect, Fastify reads the next batch from the agent host's SQLite journal. The browser appends only entries beyond the last position it rendered.

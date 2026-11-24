@@ -12,6 +12,8 @@
   let repository = $state(initial.repository);
   let branch = $state(initial.branch);
   let prompt = $state(initial.prompt);
+  let guidance = $state({ ...(initial.guidance ?? { discussion: true, planning: true, splitting: true }) });
+  $effect(() => { tab.newItem.guidance = { ...guidance }; });
   let branches = $state<readonly string[]>([]);
   let loaded = $state("");
   let busy = $state(false);
@@ -61,9 +63,9 @@
     message = "";
     try {
       const item = await runRequest(requestJson(WorkItem, "/api/work-items", jsonBody({
-        title: title.trim(), repository, branch, prompt: prompt.trim(),
+        title: title.trim(), repository, branch, prompt: prompt.trim(), guidance: { ...guidance },
       })));
-      tab.newItem = { title: "", repository, branch, prompt: "" };
+      tab.newItem = { title: "", repository, branch, prompt: "", guidance: { ...guidance } };
       oncreate(item);
     } catch (error) {
       message = describeError(error);
@@ -88,6 +90,12 @@
     </div>
   {/if}
   <label>Prompt<textarea rows="5" required bind:value={prompt} oninput={(event) => { tab.newItem.prompt = event.currentTarget.value; }}></textarea></label>
+  <fieldset class="guidance">
+    <legend>Guided intake</legend>
+    <label><input type="checkbox" bind:checked={guidance.discussion} /> Discuss requirements</label>
+    <label><input type="checkbox" bind:checked={guidance.planning} /> Plan the approach</label>
+    <label><input type="checkbox" bind:checked={guidance.splitting} /> Propose tasks and prerequisites</label>
+  </fieldset>
   <button class="primary" type="submit" disabled={busy || loaded !== repository || !branch}>Create Work Item</button>
 </form>
 
@@ -103,4 +111,8 @@
   .branch-field {
     margin-bottom: 14px;
   }
+
+  .guidance { margin: 10px 0; border: 1px solid var(--line); }
+  .guidance label { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .guidance input { width: auto; }
 </style>
