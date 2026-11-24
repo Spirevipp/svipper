@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { Effect } from "effect";
+  import AgentInputCard from "./AgentInput.svelte";
   import Dashboard from "./Dashboard.svelte";
   import NewWorkItem from "./NewWorkItem.svelte";
   import Providers from "./Providers.svelte";
   import Review from "./Review.svelte";
   import { describeError, jsonBody } from "./forms.ts";
   import type { TabState } from "./entry.ts";
+  import { ReplyAccepted, type AgentInput, type InputReply } from "../shared/agent-input.ts";
   import {
-    isActive, parse, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItem, WorkItems,
+    isActive, isUnfinished, parse, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItem, WorkItems,
     type Output, type Run, type TurnMode,
   } from "../shared/protocol.ts";
 
@@ -24,6 +26,7 @@
   let draft = $state(initial.draft);
   let outputs = $state<readonly Output[]>(initial.outputs);
   let run = $state<Run | null>(initial.run);
+  let inputs = $state<readonly AgentInput[]>([]);
   let active = $state<Run | null>(null);
   let message = $state("");
   let disconnected = $state(false);
@@ -34,6 +37,8 @@
   let settingsTrigger: HTMLElement;
 
   const item = $derived(items.find((entry) => entry.id === selected));
+  const hasTurn = $derived(!!run && isUnfinished(run.status));
+  const pendingReply = $derived(inputs.find((input) => input.state !== "open"));
   const outputGroups = $derived.by(() => {
     const groups: Output[] = [];
     for (const entry of outputs) {
@@ -69,6 +74,7 @@
       selected = tab.selected = id;
       outputs = tab.outputs = [];
       run = tab.run = null;
+      inputs = [];
       draft = tab.draft = "";
       showReview = tab.showReview = false;
     }
@@ -124,6 +130,7 @@
         tab.outputs.push(...update.outputs.filter((entry) => entry.sequence > last));
         outputs = [...tab.outputs];
         run = tab.run = update.run;
+        inputs = update.inputs;
         if (run && isActive(run.status)) active = run;
         else if (active?.workItemId === id) active = null;
         disconnected = false;
@@ -167,12 +174,16 @@
     message = "";
     try {
       const result = await runRequest(requestJson(RunResult, `/api/work-items/${item.id}/stop`, { method: "POST" }));
-      run = tab.run = result.run;
+      if (tab.selected === item.id) run = tab.run = result.run;
     } catch (error) {
       message = describeError(error);
     } finally {
       busy = false;
     }
+  }
+
+  async function reply(id: string, input: InputReply) {
+    await runRequest(requestJson(ReplyAccepted, `/api/work-items/${id}/reply`, jsonBody(input)));
   }
 
 </script>
@@ -238,7 +249,7 @@
           <button onclick={() => { showReview = tab.showReview = true; }}>Review changes</button>
         </div>
         <div class="status">
-          <span class="run-indicator" data-state={run?.status ?? "draft"}>{run?.status ?? "draft"}</span>
+          <span class="run-indicator" data-state={run?.status ?? "draft"}>{run?.status === "waiting" ? "Waiting for input" : run?.status ?? "draft"}</span>
           {#if disconnected}<span role="status">Reconnecting output…</span>{/if}
         </div>
         <section class="conversation" aria-label="Agent output">
@@ -255,18 +266,24 @@
             <div class="entry user"><span class="message-author">Your initial prompt</span><pre>{item.prompt}</pre></div>
           {/each}
         </section>
+        {#if run}
+          {#each inputs as input (input.id)}
+            <AgentInputCard {input} runId={run.id} locked={!!pendingReply && pendingReply.id !== input.id}
+              onreply={(response) => reply(item.id, response)} />
+          {/each}
+        {/if}
         <div class="composer">
           <label for="follow-up">Follow-up prompt</label>
           <textarea id="follow-up" placeholder="Write a follow-up…" bind:value={draft} oninput={(event) => { tab.draft = event.currentTarget.value; }}></textarea>
           <div class="controls">
-            <button onclick={() => start("plan")} disabled={busy || !!active}>Discuss / plan</button>
-            <button class="primary" onclick={() => start("build")} disabled={busy || !!active}>Start implementation</button>
-            <button class="danger" onclick={stop} disabled={busy || run?.status !== "running"}>Stop</button>
+            <button onclick={() => start("plan")} disabled={busy || !!active || hasTurn}>Discuss / plan</button>
+            <button class="primary" onclick={() => start("build")} disabled={busy || !!active || hasTurn}>Start implementation</button>
+            <button class="danger" onclick={stop} disabled={busy || (run?.status !== "running" && run?.status !== "waiting")}>Stop</button>
           </div>
         </div>
         {#if showReview}
           {#key item.id}
-            <Review id={item.id} agentActive={!!run && isActive(run.status)} onclose={() => { showReview = tab.showReview = false; }} />
+            <Review id={item.id} agentActive={hasTurn} onclose={() => { showReview = tab.showReview = false; }} />
           {/key}
         {/if}
       {:else}
@@ -638,6 +655,10 @@
 
   .run-indicator[data-state="completed"] {
     color: var(--mint);
+  }
+
+  .run-indicator[data-state="waiting"] {
+    color: var(--lavender);
   }
 
   .run-indicator:is([data-state="stopping"], [data-state="stopped"], [data-state="interrupted"], [data-state="failed"]) {

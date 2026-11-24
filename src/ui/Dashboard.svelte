@@ -1,18 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { DashboardActivity } from "../shared/agent-activity.ts";
+  import { DashboardActivity, type DashboardRun } from "../shared/agent-activity.ts";
   import { requestJson, runRequest } from "../shared/protocol.ts";
   import { describeError } from "./forms.ts";
 
   let { onopen }: { onopen: (id: string) => void } = $props();
   let activity = $state<DashboardActivity | null>(null);
   let failure = $state("");
-  const pending = $derived(activity?.pendingInput ?? []);
-  const active = $derived(activity?.active ? [activity.active] : []);
+  const pending = $derived(activity?.needsInput ?? []);
+  const active = $derived(activity?.active && !pending.some((run) => run.id === activity?.active?.id) ? [activity.active] : []);
   const agentTypes = { build: "Work task", plan: "Discussion", unknown: "Agent" } as const;
-  const sections = $derived([
-    { id: "needs-input", title: "Needs Input", empty: "No agents need input.", runs: pending.length ? active : [] },
-    { id: "running", title: "Running Agents", empty: "No agents running.", runs: pending.length ? [] : active },
+  const sections: { id: string; title: string; empty: string; runs: readonly (DashboardRun & { requests?: readonly string[] })[] }[] = $derived([
+    { id: "needs-input", title: "Needs Input", empty: "No agents need input.", runs: pending },
+    { id: "running", title: "Running Agents", empty: "No agents running.", runs: active },
     { id: "recent", title: "Recent Agents", empty: "No finished turns yet.", runs: activity?.recent ?? [] },
   ]);
 
@@ -57,12 +57,12 @@
                 <span class="agent-title">{run.title}</span>
                 <span class="agent-meta">
                   <span class="agent-type">{agentTypes[run.mode ?? "unknown"]}</span>
-                  <span class="agent-status">{section.id === "needs-input" ? "Waiting" : run.status}</span>
+                  <span class="agent-status">{run.status}</span>
                 </span>
               </button>
-              {#if section.id === "needs-input"}
+              {#if run.requests?.length}
                 <ul class="requests">
-                  {#each pending as request}<li>{request}</li>{/each}
+                  {#each run.requests as request}<li>{request}</li>{/each}
                 </ul>
               {/if}
             </li>

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { Effect } from "effect";
 import { AgentActivity, type DashboardRun } from "../shared/agent-activity.ts";
+import { InputReply, ReplyAccepted } from "../shared/agent-input.ts";
 import { parse, PromptInput, requestJson, RequestError, RunResult, RunSnapshot, runRequest, WorkItemInput } from "../shared/protocol.ts";
 import { cursor, makeServer, ready, shutdownSignal } from "./server.ts";
 import { gitChanges, workItemStore } from "./work-items.ts";
@@ -61,11 +62,14 @@ server.post("/api/work-items", async (request, reply) => {
 });
 server.get("/api/active", async () => runRequest(agent(RunResult, "/active")));
 server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activity").pipe(
-  Effect.map(({ active, recent, pendingInput }) => {
+  Effect.map(({ active, recent, needsInput }) => {
     const withTitle = (run: NonNullable<typeof active>): DashboardRun => ({
       ...run, title: store.title(run.workItemId) ?? "Work Item unavailable",
     });
-    return { active: active && withTitle(active), recent: recent.map(withTitle), pendingInput };
+    return {
+      active: active && withTitle(active), recent: recent.map(withTitle),
+      needsInput: needsInput.map((run) => ({ ...withTitle(run), requests: run.requests })),
+    };
   }),
 )));
 server.get<{ Params: { id: string } }>("/api/work-items/:id/changes", async ({ params }) =>
@@ -81,6 +85,14 @@ server.post<{ Params: { id: string } }>("/api/work-items/:id/start", async ({ pa
 server.post<{ Params: { id: string } }>("/api/work-items/:id/stop", async ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.flatMap((item) =>
     agent(RunResult, `/items/${item.id}/stop`, { method: "POST" })))));
+server.post<{ Params: { id: string } }>("/api/work-items/:id/reply", async ({ params, body }, reply) => {
+  const result = await runRequest(Effect.gen(function* () {
+    const item = yield* store.get(params.id);
+    const input = yield* parse(InputReply, body);
+    return yield* agent(ReplyAccepted, `/items/${item.id}/reply`, json(input));
+  }));
+  return reply.code(202).send(result);
+});
 
 server.get<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.map(() => reviews.state(params.id, store.source(params.id))))));
@@ -89,8 +101,8 @@ function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
   return runRequest(Effect.gen(function* () {
     const item = yield* store.get(id);
     const { tree } = yield* parse(ReviewInput, body);
-    const { run } = yield* agent(RunResult, "/active");
-    if (run?.workItemId === id) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
+    const { run } = yield* agent(RunResult, `/items/${item.id}/run`);
+    if (run) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
     const source = store.source(id);
     return yield* (action === "start"
       ? reviews.start(item, source, tree)
@@ -114,7 +126,7 @@ server.get<{ Params: { id: string }; Querystring: { after?: string } }>("/api/wo
       while (!signal.aborted) {
         const snapshot = await runRequest(agent(RunSnapshot, `/items/${item.id}?after=${after}`));
         const last = snapshot.outputs.at(-1);
-        const status = JSON.stringify(snapshot.run);
+        const status = JSON.stringify([snapshot.run, snapshot.inputs]);
         if (last || status !== priorStatus) {
           after = last?.sequence ?? after;
           priorStatus = status;

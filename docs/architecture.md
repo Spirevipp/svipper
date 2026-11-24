@@ -4,11 +4,19 @@
 
 The supervisor owns the stable loopback URL and active release. It stages checked artifacts, serves the browser entry point and release assets, and proxies API requests to Fastify. A replacement backend reports readiness before traffic switches. The supervisor retains the last compatible release for a normal restart.
 
-Fastify owns Work Items, Git worktrees, model preference and the browser API. A separate agent host embeds OpenCode through `@opencode/sdk/effect`. It handles provider authorization and credential storage through the SDK, tracks one active turn and records user-visible output. Compatible releases replace Fastify and the Svelte bundle while the agent host stays active.
+Fastify owns Work Items, Git worktrees, model preference and the browser API. A separate agent host embeds OpenCode through `@opencode/sdk/effect`. It handles provider authorization and credential storage through the SDK, admits one executing turn at a time and records user-visible output. Compatible releases replace Fastify and the Svelte bundle while the agent host stays active.
 
 `svipper.sqlite` stores Work Items, worktree associations and model preference. `agent.sqlite` stores session associations, run status and sequenced user-visible output. `opencode.sqlite` keeps the embedded SDK's sessions and credentials. `reviews.sqlite` records the status and output of checked builds. The databases and release artifacts live outside source worktrees.
 
-For the Dashboard, the agent host reads recent turns and their recorded modes from `agent.sqlite` and checks for pending input on the running session through the OpenCode SDK. Fastify adds Work Item titles. Turns already in the journal before modes were recorded retain their history with an unknown mode.
+For the Dashboard, the agent host combines recent turns and their recorded modes from `agent.sqlite` with pending requests from OpenCode's event stream. Fastify adds Work Item titles. Turns already in the journal before modes were recorded retain their history with an unknown mode.
+
+## Agent input and execution capacity
+
+The agent host associates each request with its OpenCode session and Svipper run. It releases the execution slot when the provider stream has ended and every outstanding tool call is known to be blocked on a request. Requests without a correlated tool call and requests nested in Code Mode keep the turn's slot. Their controls remain available in the owning chat.
+
+SQLite enforces one executing turn globally and one unfinished turn per Work Item. A reply to a parked turn queues in the agent host, then claims the slot before the host calls the SDK's reply or cancellation API. Ready replies take precedence over new turns, preserving the original run and its output. The host accepts only one outstanding reply per Work Item. Permission responses are scoped to one request through **Allow once** and **Deny**. When OpenCode rejects an answer, the form reopens with the error.
+
+Compatible web replacements and browser reconnects retain pending requests and queued replies in the same agent host. An agent-host restart interrupts a waiting turn and preserves its journaled transcript.
 
 ## Review and release
 
@@ -23,7 +31,7 @@ Each Svelte bundle uses content-based component style IDs. On replacement, the b
 ## Verification
 
 - `pnpm build` type-checks the server and Svelte code and produces the release artifacts.
-- `pnpm test` checks automatic worktree creation, review of untracked files, rejection of a stale review, same-run output replay and startup failure recovery.
+- `pnpm test` checks automatic worktree creation, review of untracked files, rejection of a stale review, same-run output replay and startup failure recovery. It also drives real OpenCode form and permission tools against a local deterministic provider to verify slot release, queued replies, same-turn continuation and cancellation while another Work Item runs.
 - `pnpm smoke:agent <worktree> <provider/model>` verifies a streaming turn through the SDK with a working provider.
 
 On macOS ARM64, Svipper used a saved OpenAI API key to plan and implement a change in a managed worktree, verify it, apply the build and create a follow-up from the accepted revision. The release, OpenAI connection and model choice survived a restart. Sign in with ChatGPT also completed in the internal browser, and a GPT-6 Luna test turn succeeded with the subscription connection active.

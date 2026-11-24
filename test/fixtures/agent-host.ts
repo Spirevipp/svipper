@@ -9,14 +9,18 @@ let timer: NodeJS.Timeout | undefined;
 let waitingRun: string | undefined;
 server.get("/active", async () => ({ run: store.active() }));
 server.get("/activity", async () => {
-  const activity = store.activity();
+  const { active, recent, unfinished } = store.activity();
   return {
-    ...activity,
-    pendingInput: activity.active && activity.active.id === waitingRun ? ["Form: Choose an option"] : [],
+    active, recent,
+    needsInput: unfinished.filter((run) => run.id === waitingRun).map((run) => ({
+      ...run, requests: ["Form: Choose an option"],
+    })),
   };
 });
+server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
+  ({ run: store.current(params.item) }));
 server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async ({ params, query }) =>
-  store.snapshot(params.item, cursor(query.after)));
+  ({ ...store.snapshot(params.item, cursor(query.after)), inputs: [] }));
 server.post<{ Body: { item: WorkItem; prompt: string; mode?: TurnMode } }>("/start", async ({ body }) => {
   const run = store.status(store.reserve(body.item.id, body.prompt, body.mode), "running");
   if (body.prompt === "Wait for input") {

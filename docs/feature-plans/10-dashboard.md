@@ -10,7 +10,9 @@ Commit: "806a671"
 
 Group agent activity under **Needs Input**, **Running Agents** and **Recent Agents**. Needs Input takes priority when an agent has a pending form, approval or decision. Open the relevant chat or work from each entry. Give each agent type a distinct color and text label, consistent across the three groups. The initial types are Work task in blue and Discussion in lavender. Add Idea agents in mint when intake is implemented, and assign distinct accents to other types as they are introduced.
 
-Extend the first Dashboard as intake and scheduling become available. Show outstanding input from every agent, including requests that outlive a turn. Let the user answer questions, review suggestion cards and make approval decisions in the owning chat. Support multiple running agents and keep the recent history ordered and bounded.
+The Dashboard shows each unfinished turn with an outstanding input request. The owning Work Item chat handles OpenCode form answers, dismissals and permission decisions. A confirmed wait releases the execution slot so a waiting and a running Work Item can appear at the same time.
+
+Extend the Dashboard as intake and scheduling become available. Show requests that outlive a turn, support suggestion cards and multiple executing agents, and keep the recent history ordered and bounded.
 
 The Svipper logo, name and Home icon form a single Dashboard control. Users enter work through New Work Item and return through Work Items. Graph provides the overview and node detail views. Settings groups configuration, including Providers. Inbox and Ideas belong to the feature-complete intake goal.
 

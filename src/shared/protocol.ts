@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { AgentInputs } from "./agent-input.ts";
 import { ModelChoice } from "./providers.ts";
 
 export const WorkItem = Schema.Struct({
@@ -15,7 +16,7 @@ export const WorkItemInput = Schema.Union([
   Schema.Struct({ ...WorkItemFields, worktree: Schema.NonEmptyString }),
 ]);
 
-export const RunStatus = Schema.Literals(["starting", "running", "stopping", "completed", "stopped", "failed", "interrupted"]);
+export const RunStatus = Schema.Literals(["starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "interrupted"]);
 export type RunStatus = typeof RunStatus.Type;
 export const Run = Schema.Struct({
   id: Schema.String,
@@ -42,6 +43,7 @@ export const Release = Schema.Struct({ id: Schema.String });
 
 export const isActive = (status: RunStatus) =>
   status === "starting" || status === "running" || status === "stopping";
+export const isUnfinished = (status: RunStatus) => status === "waiting" || isActive(status);
 
 export class RequestError extends Error {
   constructor(readonly statusCode: number, message: string) {
@@ -87,5 +89,5 @@ export const runRequest = <A>(effect: Effect.Effect<A, RequestError>): Promise<A
     return result.success;
   });
 
-export const RunSnapshot = Schema.Struct({ run: Schema.NullOr(Run), outputs: Outputs });
+export const RunSnapshot = Schema.Struct({ run: Schema.NullOr(Run), outputs: Outputs, inputs: AgentInputs });
 export type RunSnapshot = typeof RunSnapshot.Type;
