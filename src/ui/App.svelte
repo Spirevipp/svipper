@@ -147,7 +147,7 @@
     select(item.id);
   }
 
-  async function start(mode: TurnMode) {
+  async function start(mode: TurnMode, action: "start" | "queue" = "start") {
     if (!item) return;
     const id = item.id;
     const draftAtStart = draft;
@@ -156,7 +156,7 @@
     const next = draft.trim() || (!outputs.length ? item.prompt :
       mode === "plan" ? "Continue discussing and planning this Work Item." : "Implement the agreed change for this Work Item.");
     try {
-      const { run: started } = await runRequest(requestJson(RunResult, `/api/work-items/${id}/start`, jsonBody({ prompt: next, mode })));
+      const { run: started } = await runRequest(requestJson(RunResult, `/api/work-items/${id}/${action}`, jsonBody({ prompt: next, mode })));
       if (tab.selected !== id) return;
       if (tab.draft === draftAtStart) draft = tab.draft = "";
       run = tab.run = started;
@@ -278,7 +278,12 @@
           <div class="controls">
             <button onclick={() => start("plan")} disabled={busy || !!active || hasTurn}>Discuss / plan</button>
             <button class="primary" onclick={() => start("build")} disabled={busy || !!active || hasTurn}>Start implementation</button>
-            <button class="danger" onclick={stop} disabled={busy || (run?.status !== "running" && run?.status !== "waiting")}>Stop</button>
+            {#if active && !hasTurn}
+              <button onclick={() => start("build", "queue")} disabled={busy}>Queue implementation</button>
+            {/if}
+            <button class="danger" onclick={stop} disabled={busy || (run?.status !== "queued" && run?.status !== "running" && run?.status !== "waiting")}>
+              {run?.status === "queued" ? "Remove from queue" : "Stop"}
+            </button>
           </div>
         </div>
         {#if showReview}
@@ -657,7 +662,7 @@
     color: var(--mint);
   }
 
-  .run-indicator[data-state="waiting"] {
+  .run-indicator:is([data-state="waiting"], [data-state="queued"]) {
     color: var(--lavender);
   }
 

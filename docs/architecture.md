@@ -18,6 +18,8 @@ SQLite enforces one executing turn globally and one unfinished turn per Work Ite
 
 Compatible web replacements and browser reconnects retain pending requests and queued replies in the same agent host. An agent-host restart interrupts a waiting turn and preserves its journaled transcript.
 
+The agent journal also stores explicit queued turns. The host records the prompt and queue entry together, then claims the oldest ready entry when a slot opens. Claiming a turn reserves the slot and preserves its run ID. A restart retains unclaimed turns and reconciles claimed turns with the SDK. Removing a queued turn retains its journal without dispatching it.
+
 ## Review and release
 
 An alternate Git index captures tracked edits and new files without modifying the Work Item's index. The checked build comes from a separate checkout of that captured Git tree. The browser review can apply the artifact only while its tree still matches the visible worktree. The supervisor advances the local accepted revision when it activates the build. Subsequent Work Items can branch from that revision.

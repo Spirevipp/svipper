@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { AbsolutePath, Agent, Location, Model, OpenCode, Provider, Session } from "@opencode/sdk/effect";
-import { Deferred, Effect, Fiber, Stream } from "effect";
+import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { InputReply } from "../shared/agent-input.ts";
 import { parse, RequestError, type Run, runRequest, TurnInput } from "../shared/protocol.ts";
 import { agentInputs } from "./agent-input.ts";
@@ -24,7 +24,9 @@ const program = Effect.scoped(Effect.gen(function* () {
     (store) => Effect.sync(() => store.close()),
   );
   const sdk = yield* OpenCode.create({ database: { path: join(stateDir, "opencode.sqlite") } });
-  const inputs = yield* agentInputs(database, sdk);
+  const queueSignal = yield* Queue.sliding<void>(1);
+  const checkQueue = () => { Queue.offerUnsafe(queueSignal, undefined); };
+  const inputs = yield* agentInputs(database, sdk, checkQueue);
   const selectedModel = configuredModel();
   const connected = yield* Deferred.make<void>();
   // Match the committed text at the end of a part to the deltas already recorded.
@@ -71,6 +73,7 @@ const program = Effect.scoped(Effect.gen(function* () {
   function finish(run: Run) {
     textParts.delete(run.id);
     inputs.finish(run);
+    checkQueue();
   }
   const collector = yield* Effect.forkScoped(events);
   yield* Deferred.await(connected).pipe(Effect.timeout("10 seconds"));
@@ -93,45 +96,8 @@ const program = Effect.scoped(Effect.gen(function* () {
 
   const server = makeServer();
   let closing = false;
-  server.addHook("onRequest", async (request) => {
-    if (request.headers.authorization !== `Bearer ${token}`) throw new RequestError(403, "Agent host access denied.");
-    if (closing) throw new RequestError(503, "The agent host is shutting down.");
-  });
-  registerProviderConnections(server, sdk, repository ?? process.cwd());
-  server.get("/health", async () => ({ ready: true }));
-  server.get("/active", async () => ({ run: database.active() }));
-  server.get("/activity", async () => {
-    const { active, recent, unfinished } = database.activity();
-    const needsInput = unfinished.flatMap((run) => {
-      const requests = inputs.snapshot(run).map((request) =>
-        request.kind === "form" ? `Form: ${request.title}` : `Approval: ${request.action}`);
-      return requests.length ? [{ ...run, requests }] : [];
-    });
-    return { active, recent, needsInput };
-  });
-  server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
-    ({ run: database.current(params.item) }));
-  server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async (request) => {
-    const snapshot = database.snapshot(request.params.item, cursor(request.query.after));
-    return { ...snapshot, inputs: inputs.snapshot(snapshot.run) };
-  });
-  server.post<{ Params: { item: string } }>("/items/:item/reply", async ({ params, body }, reply) => {
-    const value = await runRequest(parse(InputReply, body));
-    inputs.enqueue(params.item, value);
-    return reply.code(202).send({ accepted: true });
-  });
-  server.post("/start", async (request) => runRequest(Effect.gen(function* () {
-    const { item, prompt, mode, model } = yield* parse(TurnInput, request.body);
-    const run = yield* Effect.try({
-      try: () => {
-        if (!database.active() && inputs.hasReadyReply()) {
-          throw new RequestError(409, "An agent is resuming from a queued reply.");
-        }
-        return database.reserve(item.id, prompt, mode);
-      },
-      catch: (error) => error instanceof RequestError ? error : new RequestError(500, "Could not reserve an agent slot."),
-    });
-    yield* Effect.gen(function* () {
+  function startRun(run: Run, { item, prompt, mode, model }: TurnInput) {
+    return Effect.gen(function* () {
       const existing = database.session(item.id);
       const sessionID = existing ? Session.ID.make(existing) : (yield* sdk.sessions.create({
         title: item.title,
@@ -149,11 +115,68 @@ const program = Effect.scoped(Effect.gen(function* () {
       }
       return new RequestError(502, "OpenCode could not accept the prompt.");
     }));
+  }
+
+  const queueWorker = yield* Effect.forkScoped(Effect.forever(Queue.take(queueSignal).pipe(
+    Effect.andThen(Effect.gen(function* () {
+      if (closing || database.active() || inputs.hasReadyReply()) return;
+      const next = database.claim();
+      if (next) yield* startRun(next.run, next.input).pipe(Effect.ignore);
+    })),
+  )));
+  server.addHook("onRequest", async (request) => {
+    if (request.headers.authorization !== `Bearer ${token}`) throw new RequestError(403, "Agent host access denied.");
+    if (closing) throw new RequestError(503, "The agent host is shutting down.");
+  });
+  registerProviderConnections(server, sdk, repository ?? process.cwd());
+  server.get("/health", async () => ({ ready: true }));
+  server.get("/active", async () => ({ run: database.active() }));
+  server.get("/activity", async () => {
+    const { active, recent, unfinished, queued } = database.activity();
+    const needsInput = unfinished.flatMap((run) => {
+      const requests = inputs.snapshot(run).map((request) =>
+        request.kind === "form" ? `Form: ${request.title}` : `Approval: ${request.action}`);
+      return requests.length ? [{ ...run, requests }] : [];
+    });
+    return { active, recent, queued, needsInput };
+  });
+  server.get<{ Params: { item: string } }>("/items/:item/run", async ({ params }) =>
+    ({ run: database.current(params.item) }));
+  server.get<{ Params: { item: string }; Querystring: { after?: string } }>("/items/:item", async (request) => {
+    const snapshot = database.snapshot(request.params.item, cursor(request.query.after));
+    return { ...snapshot, inputs: inputs.snapshot(snapshot.run) };
+  });
+  server.post<{ Params: { item: string } }>("/items/:item/reply", async ({ params, body }, reply) => {
+    const value = await runRequest(parse(InputReply, body));
+    inputs.enqueue(params.item, value);
+    return reply.code(202).send({ accepted: true });
+  });
+  server.post("/start", async (request) => runRequest(Effect.gen(function* () {
+    const input = yield* parse(TurnInput, request.body);
+    const { item, prompt, mode } = input;
+    const run = yield* Effect.try({
+      try: () => {
+        if (!database.active() && inputs.hasReadyReply()) {
+          throw new RequestError(409, "An agent is resuming from a queued reply.");
+        }
+        return database.reserve(item.id, prompt, mode);
+      },
+      catch: (error) => error instanceof RequestError ? error : new RequestError(500, "Could not reserve an agent slot."),
+    });
+    yield* startRun(run, input);
     return { run: database.snapshot(item.id, 0).run };
   })));
+  server.post("/queue", async ({ body }, reply) => {
+    const input = await runRequest(parse(TurnInput, body));
+    if (closing) throw new RequestError(503, "The agent host is shutting down.");
+    const run = database.enqueue(input);
+    checkQueue();
+    return reply.code(202).send({ run });
+  });
   server.post<{ Params: { item: string } }>("/items/:item/stop", async (request) =>
     runRequest(Effect.gen(function* () {
       const run = database.current(request.params.item);
+      if (run?.status === "queued") return { run: database.cancelQueued(run) };
       if (!run || (run.status !== "running" && run.status !== "waiting") || inputs.stopping(run)) {
         return yield* Effect.fail(new RequestError(409, "This Work Item has no turn ready to stop."));
       }
@@ -179,9 +202,11 @@ const program = Effect.scoped(Effect.gen(function* () {
     Effect.promise(() => server.listen({ host: "127.0.0.1", port: 0 })).pipe(Effect.tap((address) => Effect.sync(() => ready(address)))),
     () => Effect.promise(() => server.close()),
   );
+  checkQueue();
   yield* Effect.promise(shutdownSignal).pipe(
     Effect.raceFirst(Fiber.await(collector).pipe(Effect.flatMap(() => Effect.fail(new Error("OpenCode event collection stopped."))))),
     Effect.raceFirst(Fiber.await(inputs.worker).pipe(Effect.flatMap(() => Effect.fail(new Error("Agent reply delivery stopped."))))),
+    Effect.raceFirst(Fiber.await(queueWorker).pipe(Effect.flatMap(() => Effect.fail(new Error("Queued turn dispatch stopped."))))),
   );
   closing = true;
   inputs.close();

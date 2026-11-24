@@ -16,7 +16,7 @@ export const WorkItemInput = Schema.Union([
   Schema.Struct({ ...WorkItemFields, worktree: Schema.NonEmptyString }),
 ]);
 
-export const RunStatus = Schema.Literals(["starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "interrupted"]);
+export const RunStatus = Schema.Literals(["queued", "starting", "running", "waiting", "stopping", "completed", "stopped", "failed", "interrupted"]);
 export type RunStatus = typeof RunStatus.Type;
 export const Run = Schema.Struct({
   id: Schema.String,
@@ -38,16 +38,20 @@ export const TurnMode = Schema.Literals(["plan", "build"]);
 export type TurnMode = typeof TurnMode.Type;
 export const PromptInput = Schema.Struct({ prompt: Schema.NonEmptyString, mode: Schema.optionalKey(TurnMode) });
 export const TurnInput = Schema.Struct({ ...PromptInput.fields, item: WorkItem, model: Schema.optionalKey(ModelChoice) });
+export type TurnInput = typeof TurnInput.Type;
 export const Changes = Schema.Struct({ status: Schema.String, diff: Schema.String, tree: Schema.String });
 export const Release = Schema.Struct({ id: Schema.String });
 
 export const isActive = (status: RunStatus) =>
   status === "starting" || status === "running" || status === "stopping";
-export const isUnfinished = (status: RunStatus) => status === "waiting" || isActive(status);
+export const isUnfinished = (status: RunStatus) => status === "queued" || status === "waiting" || isActive(status);
 
 export class RequestError extends Error {
-  constructor(readonly statusCode: number, message: string) {
+  readonly statusCode: number;
+
+  constructor(statusCode: number, message: string) {
     super(message);
+    this.statusCode = statusCode;
   }
 }
 

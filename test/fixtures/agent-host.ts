@@ -9,9 +9,9 @@ let timer: NodeJS.Timeout | undefined;
 let waitingRun: string | undefined;
 server.get("/active", async () => ({ run: store.active() }));
 server.get("/activity", async () => {
-  const { active, recent, unfinished } = store.activity();
+  const { active, recent, unfinished, queued } = store.activity();
   return {
-    active, recent,
+    active, recent, queued,
     needsInput: unfinished.filter((run) => run.id === waitingRun).map((run) => ({
       ...run, requests: ["Form: Choose an option"],
     })),

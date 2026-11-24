@@ -62,26 +62,30 @@ server.post("/api/work-items", async (request, reply) => {
 });
 server.get("/api/active", async () => runRequest(agent(RunResult, "/active")));
 server.get("/api/agent-activity", () => runRequest(agent(AgentActivity, "/activity").pipe(
-  Effect.map(({ active, recent, needsInput }) => {
+  Effect.map(({ active, recent, queued, needsInput }) => {
     const withTitle = (run: NonNullable<typeof active>): DashboardRun => ({
       ...run, title: store.title(run.workItemId) ?? "Work Item unavailable",
     });
     return {
-      active: active && withTitle(active), recent: recent.map(withTitle),
+      active: active && withTitle(active), recent: recent.map(withTitle), queued: queued.map(withTitle),
       needsInput: needsInput.map((run) => ({ ...withTitle(run), requests: run.requests })),
     };
   }),
 )));
 server.get<{ Params: { id: string } }>("/api/work-items/:id/changes", async ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.flatMap((item) => gitChanges(item.worktree)))));
-server.post<{ Params: { id: string } }>("/api/work-items/:id/start", async ({ params, body }) =>
-  runRequest(Effect.gen(function* () {
-    const item = yield* store.get(params.id);
-    if (reviews.busy(item.id)) return yield* Effect.fail(new RequestError(409, "Wait for this Work Item's checks or update to finish."));
-    const { prompt, mode } = yield* parse(PromptInput, body);
-    const { selected } = store.model();
-    return yield* agent(RunResult, "/start", json({ item, prompt, mode, model: selected ?? undefined }));
-  })));
+for (const action of ["start", "queue"] as const) {
+  server.post<{ Params: { id: string } }>(`/api/work-items/:id/${action}`, async ({ params, body }, reply) => {
+    const result = await runRequest(Effect.gen(function* () {
+      const item = yield* store.get(params.id);
+      if (reviews.busy(item.id)) return yield* Effect.fail(new RequestError(409, "Wait for this Work Item's checks or update to finish."));
+      const { prompt, mode } = yield* parse(PromptInput, body);
+      const { selected } = store.model();
+      return yield* agent(RunResult, "/" + action, json({ item, prompt, mode, model: selected ?? undefined }));
+    }));
+    return reply.code(action === "queue" ? 202 : 200).send(result);
+  });
+}
 server.post<{ Params: { id: string } }>("/api/work-items/:id/stop", async ({ params }) =>
   runRequest(store.get(params.id).pipe(Effect.flatMap((item) =>
     agent(RunResult, `/items/${item.id}/stop`, { method: "POST" })))));

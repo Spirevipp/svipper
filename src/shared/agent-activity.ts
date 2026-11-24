@@ -6,6 +6,7 @@ const WaitingRun = Schema.Struct({ ...ActivityRun.fields, requests: Schema.Array
 export const AgentActivity = Schema.Struct({
   active: Schema.NullOr(ActivityRun),
   recent: Schema.Array(ActivityRun),
+  queued: Schema.Array(ActivityRun),
   needsInput: Schema.Array(WaitingRun),
 });
 
@@ -14,6 +15,7 @@ export type DashboardRun = typeof DashboardRun.Type;
 export const DashboardActivity = Schema.Struct({
   active: Schema.NullOr(DashboardRun),
   recent: Schema.Array(DashboardRun),
+  queued: Schema.Array(DashboardRun),
   needsInput: Schema.Array(Schema.Struct({ ...WaitingRun.fields, title: Schema.String })),
 });
 export type DashboardActivity = typeof DashboardActivity.Type;

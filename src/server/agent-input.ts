@@ -34,6 +34,7 @@ function formTool(metadata: unknown) {
 export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
   database: ReturnType<typeof agentStore>,
   sdk: OpenCode.Interface,
+  slotChanged: () => void,
 ) {
   // Requests and their replies belong to the lifetime of the embedded SDK instance.
   const turns = new Map<string, Turn>();
@@ -50,13 +51,17 @@ export const agentInputs = Effect.fn("Svipper.agentInputs")(function* (
     if ([...turn.tools].every(([key, name]) => name !== undefined && name !== "execute" && blocked.has(key))) {
       database.status(run, "waiting");
       signal();
+      slotChanged();
     }
   }
 
   function settle(run: Run, turn: Turn, id: string) {
     turn.inputs.delete(id);
     const delivery = deliveries.get(run.id);
-    if (delivery?.reply.id === id && !delivery.sending) deliveries.delete(run.id);
+    if (delivery?.reply.id === id && !delivery.sending) {
+      deliveries.delete(run.id);
+      slotChanged();
+    }
   }
 
   function observe(run: Run, event: OpenCodeEvent) {

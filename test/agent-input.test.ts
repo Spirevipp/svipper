@@ -10,6 +10,7 @@ import { test } from "node:test";
 import type { DashboardActivity } from "../src/shared/agent-activity.ts";
 import type { InputReply } from "../src/shared/agent-input.ts";
 import type { Run, RunSnapshot, WorkItem } from "../src/shared/protocol.ts";
+import { agentStore } from "../src/server/agent-store.ts";
 
 async function until<T>(probe: () => Promise<T | undefined>, message: string): Promise<T> {
   const deadline = Date.now() + 10000;
@@ -25,6 +26,32 @@ function streamGate() {
   const { promise, resolve } = Promise.withResolvers<void>();
   return { wait: promise, open: resolve };
 }
+
+test("unclaimed queued turns survive reopening the agent journal", async () => {
+  const root = await mkdtemp(join(tmpdir(), "svipper-queue-journal-"));
+  const path = join(root, "agent.sqlite");
+  const item = { id: "item", title: "Queued work", prompt: "Initial prompt", worktree: root };
+  const input = { item, prompt: "Queued prompt", mode: "build" as const };
+  try {
+    const original = agentStore(path);
+    let run: Run;
+    try {
+      run = original.enqueue(input);
+    } finally {
+      original.close();
+    }
+    const reopened = agentStore(path);
+    try {
+      assert.deepEqual(reopened.claim(), { input, run: { ...run, status: "starting" } });
+      assert.equal(reopened.claim(), null);
+      assert.equal(reopened.snapshot(item.id, 0).outputs.length, 1);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("the embedded OpenCode turn releases and reacquires the slot across forms and permissions", { timeout: 45000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "svipper-input-"));
@@ -47,7 +74,11 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
         messages: { role: string; content: unknown }[];
         tools?: { function: { name: string } }[];
       };
-      const prompt = ["CHECK_FORM", "CHECK_PERMISSION", "CHECK_STOP", "HOLD_FORM", "HOLD_PERMISSION", "HOLD_STOP"].find((tag) =>
+      const tags = [
+        "CHECK_FORM", "CHECK_PERMISSION", "CHECK_STOP", "HOLD_FORM", "HOLD_PERMISSION", "HOLD_STOP",
+        "HOLD_QUEUE", "QUEUE_FIRST", "QUEUE_SECOND", "QUEUE_CANCELLED",
+      ];
+      const prompt = tags.find((tag) =>
         body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes(tag)));
       const base = { id: "chatcmpl-input-fixture", model: "fixture", created: 1 };
       if (!body.stream) {
@@ -266,6 +297,44 @@ test("the embedded OpenCode turn releases and reacquires the slot across forms a
     heldProvider.open();
     await until(async () => (await snapshot(b)).run?.status === "completed" ? true : undefined, "B did not complete");
     assert(!requests.includes(a.prompt + ":resumed"));
+
+    const blocker = await create("HOLD_QUEUE");
+    const first = await create("QUEUE_FIRST");
+    const next = await create("QUEUE_SECOND");
+    const removed = await create("QUEUE_CANCELLED");
+    const releaseBlocker = streamGate();
+    gates.set(blocker.prompt, releaseBlocker);
+    await start(blocker);
+
+    async function queue(item: WorkItem) {
+      const response = await post(itemPath(item, "queue"), { prompt: item.prompt, mode: "build" });
+      assert.equal(response.status, 202, response.ok ? "" : await response.text());
+      const { run } = await response.json() as { run: Run };
+      assert.equal(run.status, "queued");
+      return run.id;
+    }
+
+    const firstId = await queue(first);
+    const nextId = await queue(next);
+    const removedId = await queue(removed);
+    assert.deepEqual((await activity()).queued.map(({ id }) => id), [firstId, nextId, removedId]);
+    assert.equal((await post(itemPath(first, "queue"), { prompt: first.prompt })).status, 409);
+    assert.equal((await post(itemPath(first, "start"), { prompt: first.prompt })).status, 409);
+    assert.equal((await post(itemPath(removed, "stop"), {})).status, 200);
+    assert.equal((await snapshot(removed)).run?.status, "stopped");
+    releaseBlocker.open();
+
+    for (const [item, id] of [[first, firstId], [next, nextId]] as const) {
+      await until(async () => {
+        const { run, outputs } = await snapshot(item);
+        if (run?.status !== "completed") return;
+        assert.equal(run.id, id);
+        assert.equal(outputs.filter((output) => output.kind === "prompt").length, 1);
+        return true;
+      }, "Queued work did not dispatch");
+    }
+    assert.deepEqual(requests.filter((prompt) => prompt.startsWith("QUEUE_")), ["QUEUE_FIRST", "QUEUE_SECOND"]);
+    assert.deepEqual((await activity()).queued, []);
     assert.deepEqual(providerFailures, []);
   } catch (error) {
     console.error(logs, requests);

@@ -13,6 +13,7 @@
   const sections: { id: string; title: string; empty: string; runs: readonly (DashboardRun & { requests?: readonly string[] })[] }[] = $derived([
     { id: "needs-input", title: "Needs Input", empty: "No agents need input.", runs: pending },
     { id: "running", title: "Running Agents", empty: "No agents running.", runs: active },
+    ...(activity?.queued.length ? [{ id: "queued", title: "Queued Work", empty: "", runs: activity.queued }] : []),
     { id: "recent", title: "Recent Agents", empty: "No finished turns yet.", runs: activity?.recent ?? [] },
   ]);
 

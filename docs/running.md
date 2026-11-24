@@ -26,6 +26,8 @@ The Dashboard shows **Needs Input**, **Running Agents** and **Recent Agents**. A
 
 Svipper admits one executing turn at a time. When OpenCode finishes streaming and all outstanding tools are confirmed to be waiting for input, the Work Item shows **Waiting for input** and another Work Item can start. If you reply while another turn is running, Svipper queues the reply and delivers it to the original turn as soon as the slot opens. **Stop** cancels a waiting turn and clears its queued reply. Input requests and queued replies live in the agent host. Finish or stop waiting turns before restarting it.
 
+While the slot is busy, open another Work Item and choose **Queue implementation**. The Dashboard shows queued Work Items in dispatch order. Choose **Remove from queue** in the Work Item to cancel it before dispatch. Svipper retains queued turns across restart and delivers ready input replies before dispatching queued turns.
+
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.
 
 ## Develop Svipper in the browser
