@@ -1,0 +1,244 @@
+import type { Document, Html, HtmlBuilder } from "foldkit/html"
+
+import { TaskPriority, TaskStatus } from "../api"
+import { layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { Message, type Draft, type Model } from "./model"
+
+const statusLabels = {
+  todo: "To do",
+  in_progress: "In progress",
+  done: "Done",
+}
+
+const priorityLabels = {
+  low: "Low",
+  normal: "Normal",
+  high: "High",
+}
+
+const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  if (model.tasks.length === 0) {
+    const loaded = model.loadState === "ready"
+    const message = loaded ? "No tasks yet" : model.loadState === "loading" ? "Loading tasks…" : "Tasks unavailable"
+    return h.div([h.Class("graph__empty"), h.Role("status")], [
+      h.strong([h.Class("graph__empty-title")], [message]),
+      ...(loaded ? [h.p([h.Class("graph__empty-hint")], ["Create a task to start the graph."])] : []),
+    ])
+  }
+
+  const { nodes, edges, width, height } = layoutGraph(model.tasks)
+  const selected = model.draft?.id
+  return h.div(
+    [h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph")],
+    [
+      h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
+        h.svg(
+          [
+            h.Class("graph__edges"),
+            h.AriaHidden(true),
+            h.Xmlns("http://www.w3.org/2000/svg"),
+            h.ViewBox(`0 0 ${width} ${height}`),
+          ],
+          edges.map((edge) => h.path([
+            h.Key(`${edge.from}:${edge.to}`),
+            h.Class(edge.from === selected || edge.to === selected ? "graph__edge graph__edge--selected" : "graph__edge"),
+            h.D(edge.path),
+          ])),
+        ),
+        ...nodes.map(({ task, x, y, waiting }) => {
+          const active = task.id === selected
+          const status = task.status === "todo" ? waiting ? "Waiting" : "Ready" : statusLabels[task.status]
+          const tone = task.status === "todo" && waiting ? "waiting" : task.status.replace("_", "-")
+          return h.button(
+            [
+              h.Key(task.id),
+              h.Type("button"),
+              h.Class(`task-node task-node--${tone}`),
+              h.AriaPressed(String(active)),
+              h.Style({ left: `${x}px`, top: `${y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
+              h.OnClick(Message.SelectedTask({ id: task.id })),
+            ],
+            [
+              h.span([h.Class("task-node__meta")], [
+                h.span([h.Class("task-node__status")], [status]),
+                ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
+              ]),
+              h.strong([h.Class("task-node__title")], [task.title]),
+              ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
+            ],
+          )
+        }),
+      ]),
+    ],
+  )
+}
+
+const titleInput = (draft: Draft, h: HtmlBuilder<Message>) => h.label([h.Class("task-field")], [
+  h.span([], ["Title"]),
+  h.input([
+    h.Class("task-field__control"),
+    h.Id("task-title"),
+    h.Type("text"),
+    h.Value(draft.title),
+    h.Maxlength(160),
+    h.Required(true),
+    h.OnInput((value) => Message.ChangedText({ field: "title", value })),
+  ]),
+])
+
+const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const draft = model.draft
+  if (draft === null) {
+    return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
+      h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
+      h.p([h.Class("task-editor__hint")], ["Select a task in the graph to view or edit it."]),
+    ])
+  }
+
+  const prerequisites = model.tasks.filter((task) => task.id !== draft.id)
+  return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
+    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], [draft.id === null ? "New task" : "Task details"])]),
+    h.form([h.Class("task-editor__form"), h.Key(draft.id ?? "new"), h.OnSubmit(Message.SubmittedTask())], [
+      h.fieldset([h.Class("task-editor__fields"), h.Disabled(model.saving)], [
+        titleInput(draft, h),
+        h.label([h.Class("task-field")], [
+          h.span([], ["Description"]),
+          h.textarea([
+            h.Class("task-field__control task-field__control--multiline"),
+            h.Value(draft.description),
+            h.Maxlength(10_000),
+            h.OnInput((value) => Message.ChangedText({ field: "description", value })),
+          ]),
+        ]),
+        h.div([h.Class("task-editor__field-pair")], [
+          h.label([h.Class("task-field")], [
+            h.span([], ["Status"]),
+            h.select(
+              [
+                h.Class("task-field__control"),
+                h.Value(draft.status),
+                h.OnChange((value) => Message.ChangedStatus({
+                  value: TaskStatus.literals.find((status) => status === value) ?? draft.status,
+                })),
+              ],
+              TaskStatus.literals.map((status) =>
+                h.option([h.Value(status), h.Selected(status === draft.status)], [statusLabels[status]])),
+            ),
+          ]),
+          h.label([h.Class("task-field")], [
+            h.span([], ["Priority"]),
+            h.select(
+              [
+                h.Class("task-field__control"),
+                h.Value(draft.priority),
+                h.OnChange((value) => Message.ChangedPriority({
+                  value: TaskPriority.literals.find((priority) => priority === value) ?? draft.priority,
+                })),
+              ],
+              TaskPriority.literals.map((priority) =>
+                h.option([h.Value(priority), h.Selected(priority === draft.priority)], [priorityLabels[priority]])),
+            ),
+          ]),
+        ]),
+        h.label([h.Class("task-field")], [
+          h.span([], ["Tags"]),
+          h.input([
+            h.Class("task-field__control"),
+            h.Type("text"),
+            h.Value(draft.tags),
+            h.AriaDescribedBy("tag-hint"),
+            h.OnInput((value) => Message.ChangedText({ field: "tags", value })),
+          ]),
+          h.span([h.Id("tag-hint"), h.Class("task-field__hint")], ["Separate tags with commas."]),
+        ]),
+        h.fieldset([h.Class("task-editor__prerequisites")], [
+          h.legend([h.Class("task-editor__legend")], ["Prerequisites"]),
+          prerequisites.length === 0
+            ? h.p([h.Class("task-editor__prerequisite-hint")], ["No other tasks available."])
+            : h.div([h.Class("task-editor__prerequisite-list")], prerequisites.map((task) =>
+              h.label([h.Key(task.id), h.Class("task-editor__prerequisite")], [
+                h.input([
+                  h.Class("task-editor__prerequisite-checkbox"),
+                  h.Type("checkbox"),
+                  h.Checked(draft.prerequisiteIds.includes(task.id)),
+                  h.OnChange(() => Message.ToggledPrerequisite({ id: task.id })),
+                ]),
+                h.span([], [task.title]),
+              ]))),
+        ]),
+      ]),
+      ...(model.error === null ? [] : [h.p([h.Class("task-editor__error"), h.Role("alert")], [model.error])]),
+      h.div([h.Class("task-editor__actions")], [
+        h.button([
+          h.Type("submit"),
+          h.Class("button button--primary"),
+          h.Disabled(!model.dirty || model.saving || model.loadState === "loading"),
+        ], [model.saving ? "Saving…" : "Save task"]),
+        h.button([
+          h.Type("button"),
+          h.Class("button"),
+          h.Disabled(model.saving),
+          h.OnClick(Message.ClosedEditor()),
+        ], [model.dirty ? "Discard changes" : "Close"]),
+      ]),
+    ]),
+  ])
+}
+
+export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
+  const taskCount = model.tasks.length
+  const dependencyCount = model.tasks.reduce((count, task) => count + task.prerequisiteIds.length, 0)
+
+  return {
+    title: "Task graph · Svipper",
+    body: h.div([h.Class(model.theme === "light" ? "app app--light" : "app")], [
+      h.header([h.Class("app__header")], [
+        h.div([h.Class("app__header-inner")], [
+          h.span([h.Class("app__brand")], ["Svipper"]),
+          h.button([
+            h.Class("button button--compact"),
+            h.Type("button"),
+            h.OnClick(Message.ClickedTheme()),
+          ], [model.theme === "dark" ? "Light mode" : "Dark mode"]),
+        ]),
+      ]),
+      h.main([h.Class("workspace")], [
+        h.div([h.Class("workspace__heading")], [
+          h.div([], [
+            h.h1([h.Class("workspace__title")], ["Task graph"]),
+            h.p([h.Class("workspace__description")], ["Arrows point from prerequisites to the tasks that depend on them."]),
+          ]),
+          h.div([h.Class("workspace__actions")], [
+            h.button([
+              h.Class("button"),
+              h.Type("button"),
+              h.Disabled(model.loadState === "loading" || model.saving),
+              h.OnClick(Message.ClickedRefresh()),
+            ], ["Refresh"]),
+            h.button([
+              h.Class("button button--primary"),
+              h.Type("button"),
+              h.Disabled(model.saving),
+              h.OnClick(Message.ClickedNewTask()),
+            ], ["New task"]),
+          ]),
+        ]),
+        ...(model.loadState === "failed"
+          ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
+          : []),
+        h.div([h.Class("workspace__grid")], [
+          h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
+            h.div([h.Class("panel__heading")], [
+              h.h2([h.Class("panel__title")], ["Dependencies"]),
+              h.p([h.Class("graph__count"), h.Role("status")], [
+                `${taskCount} ${taskCount === 1 ? "task" : "tasks"} · ${dependencyCount} ${dependencyCount === 1 ? "link" : "links"}`,
+              ]),
+            ]),
+            graphView(model, h),
+          ]),
+          taskEditor(model, h),
+        ]),
+      ]),
+    ]),
+  }
+}

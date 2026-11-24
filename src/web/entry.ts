@@ -1,10 +1,11 @@
 import { Runtime } from "foldkit"
 
-import { init, Message, Model, update, view } from "./main"
+import { Flags, flags, init, Message, Model, update, view } from "./main"
 import "./style.css"
 
 const application = Runtime.makeApplication({
   Model,
+  Flags,
   init,
   update,
   view,
@@ -12,4 +13,4 @@ const application = Runtime.makeApplication({
   devTools: { Message },
 })
 
-Runtime.run(application)
+Runtime.run(application, { flags })

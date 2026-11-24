@@ -12,7 +12,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Vite serves the Foldkit UI and proxies `/api` to the Effect HTTP server running in the same Bun process. The status page calls `GET /api/status` and displays the SQLite version returned by a Drizzle query.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Vite serves the Foldkit task graph and proxies `/api` to the Effect HTTP server running in the same Bun process. The server exposes a SQLite status check at `GET /api/status`.
 
 To run the built UI and API from Bun at [http://127.0.0.1:3000](http://127.0.0.1:3000):
 
@@ -69,6 +69,12 @@ Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creat
 ```
 
 `prerequisiteIds` identifies the tasks that this task depends on. Self-links and cycles return `409`. Unknown prerequisite IDs return `422`. A stale revision returns `409` with reason `stale`. Read the current task before deciding whether to retry an update.
+
+## Task graph
+
+Use **New task** to create a task, or select a task in the graph to edit it. Check its prerequisites in the editor. Arrows run from a prerequisite to its dependent. A to-do task displays **Waiting** while any of its direct prerequisites are unfinished and **Ready** when they are all done. Status remains editable, and dependency changes leave existing statuses in place. Use **Refresh** to load changes made by a separate API client.
+
+The graph opens in dark mode by default. The header's appearance toggle saves your choice in the browser.
 
 ## SQLite migrations
 

@@ -1,0 +1,59 @@
+import { Schema } from "effect"
+import { defineMessageUnion } from "foldkit/message"
+
+import { Task, TaskId, TaskPriority, TaskStatus } from "../api"
+
+export const Draft = Schema.Struct({
+  id: Schema.NullOr(TaskId),
+  revision: Schema.Int,
+  title: Schema.String,
+  description: Schema.String,
+  status: TaskStatus,
+  priority: TaskPriority,
+  tags: Schema.String,
+  prerequisiteIds: Schema.Array(TaskId),
+})
+export type Draft = typeof Draft.Type
+
+export const Theme = Schema.Literals(["dark", "light"])
+
+export const taskDraft = (task?: Task): Draft => ({
+  id: task?.id ?? null,
+  revision: task?.revision ?? 0,
+  title: task?.title ?? "",
+  description: task?.description ?? "",
+  status: task?.status ?? "todo",
+  priority: task?.priority ?? "normal",
+  tags: task?.tags.join(", ") ?? "",
+  prerequisiteIds: task?.prerequisiteIds ?? [],
+})
+
+export const Model = Schema.Struct({
+  theme: Theme,
+  tasks: Schema.Array(Task),
+  loadState: Schema.Literals(["loading", "ready", "failed"]),
+  draft: Schema.NullOr(Draft),
+  dirty: Schema.Boolean,
+  saving: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+})
+export type Model = typeof Model.Type
+
+export const Message = defineMessageUnion({
+  ClickedTheme: {},
+  StoredTheme: {},
+  ClickedRefresh: {},
+  ClickedNewTask: {},
+  SelectedTask: { id: TaskId },
+  ClosedEditor: {},
+  ChangedText: { field: Schema.Literals(["title", "description", "tags"]), value: Schema.String },
+  ChangedStatus: { value: TaskStatus },
+  ChangedPriority: { value: TaskPriority },
+  ToggledPrerequisite: { id: TaskId },
+  SubmittedTask: {},
+  ReceivedTasks: { tasks: Schema.Array(Task) },
+  FailedToLoadTasks: {},
+  SavedTask: { task: Task },
+  FailedToSaveTask: { message: Schema.String },
+})
+export type Message = typeof Message.Type
