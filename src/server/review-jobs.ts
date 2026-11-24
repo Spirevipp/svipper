@@ -6,10 +6,11 @@ import { Effect, Schema } from "effect";
 import { BuildRecord, type BuildState } from "../shared/workspace.ts";
 import { Release, requestJson, RequestError, runRequest, type WorkItem } from "../shared/protocol.ts";
 import { openDatabase } from "./database.ts";
-import { commitReview, currentHead, git, reviewTree } from "./git-worktrees.ts";
+import { acceptedRef, advanceBranch, commitReview, currentHead, git, reviewTree, revision } from "./git-worktrees.ts";
 import type { WorktreeSource } from "./work-items.ts";
 
 type Source = typeof WorktreeSource.Type;
+type Target = { ref: string; head: string; accepted: string | null };
 
 function runCommand(directory: string, args: string[], onOutput: (text: string) => void, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -44,13 +45,20 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
   ) STRICT;`);
   const columns = db.prepare("PRAGMA table_info(reviews)").all();
   if (!columns.some((column) => column.name === "owner")) db.exec("ALTER TABLE reviews ADD COLUMN owner INTEGER;");
-  const lookup = db.prepare("SELECT status, log, tree, commit_id AS commitId, directory, message, owner FROM reviews WHERE item = ?");
-  const record = db.prepare(`INSERT INTO reviews (item, status, log, tree, commit_id, directory, message, owner)
-    VALUES (?, 'building', '', ?, ?, ?, 'Preparing checked source.', ?)
+  for (const name of ["input_head", "target", "target_head", "accepted_base"]) {
+    if (!columns.some((column) => column.name === name)) db.exec("ALTER TABLE reviews ADD COLUMN " + name + " TEXT;");
+  }
+  const lookup = db.prepare(`SELECT status, log, tree, commit_id AS commitId, directory, message, owner,
+    input_head AS inputHead, target, target_head AS targetHead, accepted_base AS acceptedBase FROM reviews WHERE item = ?`);
+  const record = db.prepare(`INSERT INTO reviews
+    (item, status, log, tree, commit_id, directory, message, owner, input_head, target, target_head, accepted_base)
+    VALUES (?, 'building', '', ?, ?, ?, 'Preparing checked source.', ?, ?, ?, ?, ?)
     ON CONFLICT(item) DO UPDATE SET status='building', log='', tree=excluded.tree,
-    commit_id=excluded.commit_id, directory=excluded.directory, message=excluded.message, owner=excluded.owner
+    commit_id=excluded.commit_id, directory=excluded.directory, message=excluded.message, owner=excluded.owner,
+    input_head=excluded.input_head, target=excluded.target, target_head=excluded.target_head, accepted_base=excluded.accepted_base
     WHERE reviews.status NOT IN ('building', 'applied')`);
   const status = db.prepare("UPDATE reviews SET status=?, message=? WHERE item=?");
+  const recordCommit = db.prepare("UPDATE reviews SET commit_id=? WHERE item=?");
   const log = db.prepare("UPDATE reviews SET log=substr(log || ?, -100000) WHERE item=?");
   const jobs = new Map<string, { controller: AbortController; completion: Promise<void> }>();
   const applying = new Set<string>();
@@ -72,18 +80,26 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
       status.run("failed", "The app restarted during checks. Review the work and try again.", item);
       row = lookup.get(item);
     }
-    const build = row ? Schema.decodeUnknownSync(BuildRecord)({ ...row, commit: row.commitId }) : null;
+    let build: BuildRecord | null = null;
+    if (row) {
+      const { target, ...fields } = row;
+      build = Schema.decodeUnknownSync(BuildRecord)({ ...fields, commit: row.commitId, ...(target ? { target } : {}) });
+    }
     return { build, canApply: source?.repository === ownRepository };
   }
 
-  async function checkedSource(directory: string, itemId: string, source: Source, commit: string, signal: AbortSignal) {
+  async function checkedSource(directory: string, itemId: string, source: Source, commit: string, signal: AbortSignal, target?: Target) {
     const checkout = join(directory, "source");
     const stage = join(directory, "release");
     const write = (text: string) => log.run(text, itemId);
     const run = (args: string[]) => runCommand(checkout, args, write, signal);
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    await runRequest(git(source.repository, ["worktree", "add", "--detach", "--", checkout, commit]));
+    await runRequest(git(source.repository, ["worktree", "add", "--detach", "--", checkout, target?.head ?? commit]));
     try {
+      const verified = target ? await runRequest(git(checkout, ["merge", "--no-ff", "--no-edit", commit]).pipe(
+        Effect.mapError(() => new RequestError(409, "The candidate could not be merged with the target. Resolve the conflicts in the candidate and check again.")),
+        Effect.andThen(currentHead(checkout)),
+      )) : commit;
       for (const file of ["pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
         const expected = await readFile(join(dependencies, file));
         const actual = await readFile(join(checkout, file));
@@ -94,6 +110,7 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
       await run(["build"]);
       await run(["test"]);
       await cp(join(checkout, "dist"), stage, { recursive: true });
+      return verified;
     } finally {
       await runRequest(git(source.repository, ["worktree", "remove", "--force", "--", checkout]));
     }
@@ -102,25 +119,39 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
   return {
     state,
     busy: (id: string) => state(id, null).build?.status === "building" || applying.has(id),
-    start(item: WorkItem, source: Source | null, tree: string) {
+    start(item: WorkItem, source: Source | null, tree: string, integrate = false) {
       return Effect.gen(function* () {
         if (!source || source.repository !== ownRepository) return yield* Effect.fail(new RequestError(409, "Create a managed Work Item for the Svipper repository to build updates."));
         const previousStatus = state(item.id, source).build?.status;
         if (previousStatus === "building" || applying.has(item.id)) return yield* Effect.fail(new RequestError(409, "This Work Item already has an update in progress."));
         if (previousStatus === "applied") return yield* Effect.fail(new RequestError(409, "Create another Work Item for the next update."));
         const snapshot = yield* reviewTree(item.worktree);
-        if (snapshot.tree !== tree || (!snapshot.diff && item.node?.kind !== "candidate") || (yield* currentHead(item.worktree)) !== source.base) {
+        if (snapshot.tree !== tree || (!snapshot.diff && item.node?.kind !== "candidate" && snapshot.head === source.base)) {
           return yield* Effect.fail(new RequestError(409, "The worktree changed or has no changes. Review it again."));
         }
-        const commit = yield* commitReview(item.worktree, tree, source.base, item.title);
+        if (snapshot.head !== source.base) {
+          yield* git(item.worktree, ["merge-base", "--is-ancestor", source.base, snapshot.head]).pipe(
+            Effect.mapError(() => new RequestError(409, "The worktree moved away from its recorded baseline.")),
+          );
+        }
+        const commit = yield* commitReview(item.worktree, tree, snapshot.head, item.title);
+        let target: Target | undefined;
+        if (integrate) {
+          const accepted = yield* revision(source.repository, acceptedRef).pipe(Effect.orElseSucceed(() => null));
+          const ref = source.branch === acceptedRef ? acceptedRef : "refs/heads/" + source.branch;
+          const head = ref === acceptedRef ? accepted ?? source.base : yield* revision(source.repository, ref);
+          target = { ref, head, accepted };
+        }
         if (jobs.has(item.id) || applying.has(item.id)) return yield* Effect.fail(new RequestError(409, "This Work Item already has an update in progress."));
         const directory = join(stateDir, "builds", randomUUID());
         const prior = lookup.get(item.id)?.directory as string | undefined;
-        if (!record.run(item.id, tree, commit, directory, process.pid).changes) {
+        if (!record.run(item.id, tree, commit, directory, process.pid, snapshot.head,
+          target?.ref ?? null, target?.head ?? null, target?.accepted ?? null).changes) {
           return yield* Effect.fail(new RequestError(409, "This Work Item already has an update in progress."));
         }
         const controller = new AbortController();
-        const completion = checkedSource(directory, item.id, source, commit, controller.signal).then(() => {
+        const completion = checkedSource(directory, item.id, source, commit, controller.signal, target).then((built) => {
+          recordCommit.run(built, item.id);
           status.run("ready", "Checks passed. This build is ready to apply.", item.id);
         }, (error: unknown) => {
           status.run("failed", error instanceof Error ? error.message : "Checks failed.", item.id);
@@ -137,7 +168,7 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
           return yield* Effect.fail(new RequestError(409, "Check and build the candidate before previewing it."));
         }
         const snapshot = yield* reviewTree(item.worktree);
-        if (snapshot.tree !== tree || snapshot.head !== source.base) {
+        if (snapshot.tree !== tree || snapshot.head !== (found.inputHead ?? source.base)) {
           return yield* Effect.fail(new RequestError(409, "The candidate changed. Review and build it again."));
         }
         return {
@@ -154,19 +185,25 @@ export function reviewJobs(stateDir: string, ownRepository: string, dependencies
         applying.add(item.id);
         return yield* Effect.gen(function* () {
           const snapshot = yield* reviewTree(item.worktree);
-          if (snapshot.tree !== tree || (yield* currentHead(item.worktree)) !== source.base) {
+          if (snapshot.tree !== tree || snapshot.head !== (found.inputHead ?? source.base)) {
             return yield* Effect.fail(new RequestError(409, "The worktree changed since the checks. Review and build again."));
           }
           const control = yield* Effect.tryPromise({
             try: async () => JSON.parse(await readFile(join(stateDir, "control.json"), "utf8")) as { origin: string; token: string },
             catch: () => new RequestError(503, "The supervisor is unavailable."),
           });
+          if (item.node?.kind === "candidate" && !found.target) {
+            return yield* Effect.fail(new RequestError(409, "Check the selected candidate against its integration target first."));
+          }
+          if (typeof found.target === "string" && found.target !== acceptedRef) {
+            yield* advanceBranch(source.repository, found.target, String(found.targetHead), String(found.commitId));
+          }
           const result = yield* requestJson(Release, control.origin + "/_svipper/apply", {
             method: "POST",
             headers: { authorization: `Bearer ${control.token}`, "content-type": "application/json" },
             body: JSON.stringify({
               directory: join(String(found.directory), "release"),
-              acceptance: { commit: found.commitId, previous: source.accepted },
+              acceptance: { commit: found.commitId, previous: found.target ? found.acceptedBase : source.accepted },
             }),
           });
           status.run("applied", "The checked build is active.", item.id);

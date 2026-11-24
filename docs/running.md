@@ -36,6 +36,8 @@ Open **Graph** to see open Work Items and their task and candidate branches, inc
 
 With two candidates in a graph, open **Compare candidates** from its detail view. Compare both diffs against the Work Item baseline. For Svipper candidates, run **Check and build** and **Start preview** on each side to open the checked versions together. Record the selected candidate and your reason. Both candidates stay in the Graph.
 
+Open the selected Svipper candidate and use **Check integrated candidate** in its review. Svipper merges the candidate with the current target in a separate checkout and runs the full checks there. **Accept and apply** advances the checked target and activates the release. A checked-out branch must be clean for its fast-forward. Svipper requires a new check if the target changed after the integration build.
+
 **New Work Item** lets you choose discussion, planning and task splitting. **Discuss / plan** uses the selected stages. When the agent proposes tasks, review the draft and its prerequisites, then choose **Adopt task plan**. This creates draft tasks and their worktrees. You can request revisions in the planning chat or start straightforward work directly.
 
 Open a provider, model or base-branch dropdown and type to filter the list. Use the arrow keys and Enter to select a match, or Escape to close the list. Connected providers have a mint **Connected** badge in the list and in the selected value. Type `connected` in the provider filter to find them.

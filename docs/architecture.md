@@ -32,6 +32,8 @@ The agent host registers a typed OpenCode tool for task proposals. It records dr
 
 Candidate comparison uses the common root baseline and includes changes inherited from a fork. Checked Svipper previews run on their own loopback ports with separate checkouts and state. The preview uses the checked revision and can be stopped independently. Candidate decisions retain the selected and passed-over IDs and the operator's reason.
 
+Integration builds for the selected candidate start from the target's current commit. The merge and full checks run in a separate checkout. Activation verifies the reviewed candidate tree and recorded target before advancing it. Svipper fast-forwards a clean checked-out branch through Git and uses a compare-and-swap update for other local branch refs. The accepted revision remains the activation record.
+
 ## Reconnection
 
 Fastify delivers ordered output batches over server-sent events. The browser retains its current Work Item, unsent text and output position across a UI replacement. On reconnect, Fastify reads the next batch from the agent host's SQLite journal. The browser appends only entries beyond the last position it rendered.

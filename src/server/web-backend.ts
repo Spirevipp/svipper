@@ -257,15 +257,16 @@ server.get<{ Params: { id: string } }>("/api/work-items/:id/build", ({ params })
 function reviewRequest(id: string, body: unknown, action: "start" | "apply") {
   return runRequest(withWorktree(id, Effect.gen(function* () {
     const item = yield* store.get(id);
-    const { tree } = yield* parse(ReviewInput, body);
+    const { tree, integrate } = yield* parse(ReviewInput, body);
     const { run } = yield* agent(RunResult, `/items/${item.id}/run`);
     if (run) return yield* Effect.fail(new RequestError(409, "Wait for this agent turn to finish."));
-    if (action === "apply" && item.node?.kind === "candidate" && store.decision(store.root(item).id)?.chosen !== item.id) {
-      return yield* Effect.fail(new RequestError(409, "Record this candidate as the selection before applying it."));
+    if ((integrate || action === "apply" && item.node?.kind === "candidate") &&
+        store.decision(store.root(item).id)?.chosen !== item.id) {
+      return yield* Effect.fail(new RequestError(409, "Record this candidate as the selection before integrating it."));
     }
     const source = store.source(id);
     return yield* (action === "start"
-      ? reviews.start(item, source, tree)
+      ? reviews.start(item, source, tree, integrate)
       : reviews.apply(item, source, tree).pipe(Effect.map((release) => ({ release }))));
   })));
 }

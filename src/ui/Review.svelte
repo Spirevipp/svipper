@@ -18,6 +18,7 @@
   const endpoint = $derived("/api/work-items/" + id);
   const build = $derived(result.build);
   const reviewed = $derived(changes?.tree === build?.tree);
+  const integrate = $derived(candidate && !compareTitle && decision?.chosen === id);
   const Applied = Schema.Struct({ release: Release });
 
   const buildStatus = () => runRequest(requestJson(BuildState, endpoint + "/build"));
@@ -51,7 +52,9 @@
     failure = "";
     busy = true;
     try {
-      result = await runRequest(requestJson(BuildState, endpoint + "/build", jsonBody({ tree: changes.tree })));
+      result = await runRequest(requestJson(BuildState, endpoint + "/build", jsonBody({
+        tree: changes.tree, ...(integrate ? { integrate: true } : {}),
+      })));
     } catch (error) {
       failure = describeError(error);
     } finally {
@@ -101,12 +104,15 @@
       {#if changes.diff}<pre>{changes.diff}</pre>{/if}
     {/if}
     {#if result.canApply}
-      <button onclick={check} disabled={busy || agentActive || build?.status === "building" || build?.status === "applied" || (!candidate && !changes.diff)}>Check and build</button>
-      {#if build?.status === "ready" && !compareTitle && (!candidate || decision?.chosen === id)}
+      <button onclick={check} disabled={busy || agentActive || build?.status === "building" || build?.status === "applied" || (!candidate && !changes.diff)}>
+        {integrate ? "Check integrated candidate" : "Check and build"}
+      </button>
+      {#if build?.status === "ready" && !compareTitle && (!candidate || (integrate && build.target))}
         <button class="primary" onclick={apply} disabled={busy || agentActive || !reviewed}>Accept and apply</button>
       {/if}
       {#if build}
         <p role="status">{build.status === "building" ? "Checking…" : build.message}</p>
+        {#if build.target}<p>Integration target <code>{build.target}</code></p>{/if}
         {#if build.status === "ready" && !reviewed}<p>Review and build the current changes.</p>{/if}
         {#if build.log}<details open={build.status === "failed"}><summary>Build output</summary><pre>{build.log}</pre></details>{/if}
       {/if}

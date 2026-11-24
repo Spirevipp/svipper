@@ -30,7 +30,7 @@ export const repositoryRoot = (directory: string) => Effect.gen(function* () {
   });
 });
 
-const revision = (directory: string, ref: string) =>
+export const revision = (directory: string, ref: string) =>
   git(directory, ["rev-parse", "--verify", "--end-of-options", ref + "^{commit}"]).pipe(Effect.map((value) => value.trim()));
 
 export function repositoryBranches(directory: string, ownRepository?: string) {
@@ -116,3 +116,25 @@ export function forkRevision(directory: string, reviewed: { head: string; tree: 
 
 export const commitReview = (directory: string, tree: string, parent: string, message: string) =>
   git(directory, ["commit-tree", tree, "-p", parent], { input: message + "\n" }).pipe(Effect.map((output) => output.trim()));
+
+export function advanceBranch(repository: string, ref: string, expected: string, commit: string) {
+  return Effect.gen(function* () {
+    const head = yield* revision(repository, ref);
+    if (head === commit) return;
+    if (head !== expected) return yield* Effect.fail(new RequestError(409, "The target branch changed. Check the integration again."));
+    const worktrees = yield* git(repository, ["worktree", "list", "--porcelain", "-z"]);
+    let checkout: string | undefined;
+    for (const field of worktrees.split("\0")) {
+      if (field.startsWith("worktree ")) checkout = field.slice(9);
+      if (checkout && field === "branch " + ref) {
+        const changes = yield* git(checkout, ["status", "--porcelain"]);
+        if (changes || (yield* git(checkout, ["symbolic-ref", "HEAD"])).trim() !== ref || (yield* currentHead(checkout)) !== expected) {
+          return yield* Effect.fail(new RequestError(409, "The target checkout changed. Check it before integrating."));
+        }
+        yield* git(checkout, ["merge", "--ff-only", "--no-edit", commit]);
+        return;
+      }
+    }
+    yield* git(repository, ["update-ref", ref, commit, expected]);
+  });
+}
