@@ -1,7 +1,7 @@
 ---
 Status: planned
 Timestamp: "2026-11-24T18:35:21.894Z"
-Commit: null
+Commit: "e27fcf6"
 ---
 
 # 24 — Feature Plan: Model selection by task and workflow step
