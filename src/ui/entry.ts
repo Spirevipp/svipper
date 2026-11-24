@@ -11,6 +11,7 @@ export interface TabState {
   outputs: Output[];
   run: Run | null;
   view: "work" | "new" | "dashboard" | "providers" | "execution" | "graph" | "graph-detail";
+  graphSelection?: string | null;
   provider: string;
   signIn: Attempt | null;
   showReview: boolean;

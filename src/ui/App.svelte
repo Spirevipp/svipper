@@ -24,7 +24,14 @@
   } from "../shared/protocol.ts";
 
   let { tab }: { tab: TabState } = $props();
-  const initial = untrack(() => tab);
+  const initial = untrack(() => {
+    // The stable browser entry can carry the previous Graph detail view across a live update.
+    if (tab.view === "graph-detail") {
+      tab.graphSelection = tab.selected;
+      tab.view = "graph";
+    }
+    return tab;
+  });
   const navigation = [
     { view: "new", label: "New Work Item" },
     { view: "work", label: "Work Items" },
@@ -33,6 +40,7 @@
   let items = $state<readonly WorkItem[]>([]);
   let titleQuery = $state("");
   let selected = $state(initial.selected);
+  let graphSelection = $state(initial.graphSelection ?? null);
   let view = $state(initial.view);
   let draft = $state(initial.draft);
   let outputs = $state<readonly Output[]>(initial.outputs);
@@ -90,7 +98,7 @@
     settingsTrigger.focus();
   }
 
-  function select(id: string, destination: "work" | "graph-detail" = "work") {
+  function select(id: string) {
     if (selected !== id) {
       selected = tab.selected = id;
       outputs = tab.outputs = [];
@@ -102,15 +110,15 @@
       showReview = tab.showReview = false;
     }
     message = "";
-    setView(destination);
+    setView("work");
   }
 
   const loadItems = () => runRequest(requestJson(WorkItems, "/api/work-items"));
-  async function openItem(id: string, destination: "work" | "graph-detail" = "work") {
+  async function openItem(id: string) {
     try {
       if (!items.some((entry) => entry.id === id)) items = await loadItems();
       if (!items.some((entry) => entry.id === id)) throw new RequestError(404, "Work Item not found.");
-      select(id, destination);
+      select(id);
     } catch (error) {
       message = describeError(error);
     }
@@ -266,7 +274,7 @@
       </button>
       <div class="nav-actions">
         {#each navigation as entry (entry.view)}
-          {@const current = view === entry.view || entry.view === "graph" && view === "graph-detail"}
+          {@const current = view === entry.view}
           <button class="nav-control" class:current aria-current={current ? "page" : undefined} onclick={() => setView(entry.view)}>
             <span class="nav-icon {entry.view}" aria-hidden="true"></span>
             {entry.label}
@@ -319,13 +327,12 @@
       <p role="status">{!items.length ? "No work items yet." : !visibleItems.length ? "No matching work items." : ""}</p>
     </aside>
 
-    <main>
+    <main class:graph-main={view === "graph"}>
       {#if message}<p class="error" role="alert">{message}</p>{/if}
-      {#if view === "graph" || view === "graph-detail"}
-        <WorkGraph selected={view === "graph-detail" ? selected : null}
-          onselect={(id) => openItem(id, "graph-detail")} onoverview={() => setView("graph")} />
-      {/if}
-      {#if view === "new"}
+      {#if view === "graph"}
+        <WorkGraph {items} selected={graphSelection}
+          onselect={(id) => { graphSelection = tab.graphSelection = id; }} onopen={openItem} />
+      {:else if view === "new"}
         <NewWorkItem {tab} oncreate={created} />
       {:else if view === "providers"}
         <Providers {tab} />
@@ -333,7 +340,7 @@
         <ExecutionSettings {execution} onupdate={(state) => { execution = state; }} />
       {:else if view === "dashboard"}
         <Dashboard onopen={openItem} />
-      {:else if item && view !== "graph"}
+      {:else if item}
         <div class="heading">
           <div><h1>{item.title}</h1><p class="path">{item.worktree}</p></div>
           <button onclick={() => { showReview = tab.showReview = true; }}>Review changes</button>
@@ -407,7 +414,7 @@
               onclose={() => { showReview = tab.showReview = false; }} />
           {/key}
         {/if}
-      {:else if view !== "graph"}
+      {:else}
         <section aria-label="Getting started" class="work-empty">
           <h1>Work Items</h1>
           <p>Start with an outcome. Svipper gives the work its own Git worktree.</p>
@@ -743,6 +750,10 @@
     width: min(100%, 950px);
     margin-inline: auto;
     padding: clamp(19px, 4vw, 43px) var(--gutter) 50px;
+  }
+
+  main.graph-main {
+    width: 100%;
   }
 
   .heading {
