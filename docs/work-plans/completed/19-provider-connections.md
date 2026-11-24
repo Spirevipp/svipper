@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T23:43:14+01:00"
 Commit: "377fffb"
 ---
 
-# Work Plan: OpenCode provider connections
+# 19 — Work Plan: OpenCode provider connections
 
 ## Description
 

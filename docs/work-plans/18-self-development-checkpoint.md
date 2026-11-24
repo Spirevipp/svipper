@@ -4,7 +4,7 @@ Timestamp: "2026-11-24T00:40:06+01:00"
 Commit: "ea991fb"
 ---
 
-# Work Plan: Minimal self-development checkpoint
+# 18 — Work Plan: Minimal self-development checkpoint
 
 ## Description
 
@@ -21,4 +21,4 @@ Use Svipper to make, review, test and activate a change to itself in the already
 
 Use the accepted revision as a starting point for subsequent work. Build a basic ready queue through Svipper, then expand into dependencies, configurable capacity, structured planning, Graph and partial-work forks. The wider foundation includes candidate integration into the project branch. Inbox, Ideas, suggestion cards and deferral have an open delivery order.
 
-See [verification evidence](../architecture.md#verification), [live updates](../feature-plans/live-updates.md) and [M1](../milestone-plans/01-platform.md).
+See [verification evidence](../architecture.md#verification), [live updates](../feature-plans/12-live-updates.md) and [M1](../milestone-plans/01-platform.md).

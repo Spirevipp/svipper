@@ -4,7 +4,7 @@ Timestamp: "2026-11-24T01:03:14+01:00"
 Commit: "806a671"
 ---
 
-# Milestone Plan: M1 — Basic Self-Hosted Platform
+# 01 — Milestone Plan: M1 — Basic Self-Hosted Platform
 
 ## Description
 
@@ -24,6 +24,6 @@ Use Effect v4 for application logic across the backend, supervisor, agent host a
 
 A user can open svipper, interact with an OpenCode agent and perform development work on the svipper project through its interface.
 
-Use the [minimal checkpoint work plan](../work-plans/self-development-checkpoint.md) for the streaming self-update demonstration and follow-on work.
+Use the [minimal checkpoint work plan](../work-plans/18-self-development-checkpoint.md) for the streaming self-update demonstration and follow-on work.
 
-See [platform architecture](../feature-plans/platform-and-projects.md) and [provider connections](../work-plans/completed/provider-connections.md).
+See [platform architecture](../feature-plans/08-platform-and-projects.md) and [provider connections](../work-plans/completed/19-provider-connections.md).

@@ -4,7 +4,7 @@ Timestamp: "2026-11-24T01:03:14+01:00"
 Commit: "806a671"
 ---
 
-# Feature Plan: Dashboard agent activity
+# 10 — Feature Plan: Dashboard agent activity
 
 ## Description
 
@@ -14,4 +14,4 @@ Extend the first Dashboard as intake and scheduling become available. Show outst
 
 The Svipper logo, name and Home icon form a single Dashboard control. Users enter work through New Work Item and return through Work Items. Graph provides the overview and node detail views. Settings groups configuration, including Providers. Inbox and Ideas belong to the feature-complete intake goal.
 
-See the [implemented Dashboard split](../work-plans/completed/dashboard-sections.md), [Graph views](candidates-and-graph.md) and [intake](intake-and-scheduling.md).
+See the [implemented Dashboard split](../work-plans/completed/20-dashboard-sections.md), [Graph views](11-candidates-and-graph.md) and [intake](13-intake-and-scheduling.md).

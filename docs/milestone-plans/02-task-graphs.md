@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T23:32:29+01:00"
 Commit: "ec5fba8"
 ---
 
-# Milestone Plan: M2 — Work Items, Task Splitting and Parallel Candidates
+# 02 — Milestone Plan: M2 — Work Items, Task Splitting and Parallel Candidates
 
 ## Description
 
@@ -20,4 +20,4 @@ Turn a request into a Work Item and support independent approaches to its tasks.
 
 A user can turn a request into a Work Item and review its proposed tasks and dependencies. They can branch from an in-progress implementation and continue both candidates independently, with the new chat receiving the context needed to proceed.
 
-See [Work Items and chats](../feature-plans/work-items-and-agents.md) and [branching](../feature-plans/candidates-and-graph.md).
+See [Work Items and chats](../feature-plans/09-work-items-and-agents.md) and [branching](../feature-plans/11-candidates-and-graph.md).

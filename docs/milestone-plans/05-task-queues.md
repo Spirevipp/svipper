@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T20:29:49+01:00"
 Commit: "f7273cd"
 ---
 
-# Milestone Plan: M5 — Dependencies and Task Queues
+# 05 — Milestone Plan: M5 — Dependencies and Task Queues
 
 ## Description
 
@@ -20,4 +20,4 @@ Introduce basic coordination of related development work.
 
 A development task can be defined in advance and automatically become eligible for execution after its prerequisites are completed.
 
-See [intake and scheduling](../feature-plans/intake-and-scheduling.md).
+See [intake and scheduling](../feature-plans/13-intake-and-scheduling.md).

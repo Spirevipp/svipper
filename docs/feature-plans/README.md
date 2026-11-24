@@ -2,15 +2,15 @@
 
 Product behavior, architecture decisions and longer-term directions. See the [milestones](../milestone-plans/README.md) for release scope.
 
-- [Self-hosted platform and project model](platform-and-projects.md) · in-progress
-- [Work Items, tasks and chats](work-items-and-agents.md) · in-progress
-- [Dashboard agent activity](dashboard.md) · in-progress
-- [Candidates, Graph and integration](candidates-and-graph.md) · planned
-- [App-wide updates and recovery](live-updates.md) · in-progress
-- [Intake, backlog and scheduling](intake-and-scheduling.md) · planned
-- [Composer input, drafts and chat rendering](input-and-chat.md) · planned
-- [Prompt resources and agent configuration](prompt-and-agent-configuration.md) · planned
-- [Runtime selection and remote workers](runtimes-and-workers.md) · planned
-- [Source forks, project interfaces and integrations](project-specialization.md) · planned
-
 [Plan format and lifecycle](../planning.md)
+
+- [08 — Self-hosted platform and project model](08-platform-and-projects.md) · in-progress
+- [09 — Work Items, tasks and chats](09-work-items-and-agents.md) · in-progress
+- [10 — Dashboard agent activity](10-dashboard.md) · in-progress
+- [11 — Candidates, Graph and integration](11-candidates-and-graph.md) · planned
+- [12 — App-wide updates and recovery](12-live-updates.md) · in-progress
+- [13 — Intake, backlog and scheduling](13-intake-and-scheduling.md) · planned
+- [14 — Composer input, drafts and chat rendering](14-input-and-chat.md) · planned
+- [15 — Prompt resources and agent configuration](15-prompt-and-agent-configuration.md) · planned
+- [16 — Runtime selection and remote workers](16-runtimes-and-workers.md) · planned
+- [17 — Source forks, project interfaces and integrations](17-project-specialization.md) · planned

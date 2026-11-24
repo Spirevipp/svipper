@@ -4,11 +4,11 @@ Timestamp: "2026-11-23T20:29:49+01:00"
 Commit: "f7273cd"
 ---
 
-# Feature Plan: Intake, backlog and scheduling
+# 13 — Feature Plan: Intake, backlog and scheduling
 
 ## Description
 
-Capture, shape and prioritize requests before dispatching work. The full intake flow belongs to the [initial feature-complete goal](../milestone-plans/feature-complete.md).
+Capture, shape and prioritize requests before dispatching work. The full intake flow belongs to the [initial feature-complete goal](../milestone-plans/06-feature-complete.md).
 
 ## Thoughts, Ideas and decisions
 

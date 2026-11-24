@@ -4,11 +4,11 @@ Timestamp: "2026-11-24T01:03:14+01:00"
 Commit: "806a671"
 ---
 
-# Milestone Plan: Self-developing v1 foundation
+# 07 — Milestone Plan: Self-developing v1 foundation
 
 ## Description
 
-Build the minimum platform needed to develop Svipper through Svipper. Begin with the [minimal checkpoint](../work-plans/self-development-checkpoint.md), then increasingly use the platform itself to build its features. The broader v1 goal includes developing competing implementations, comparing them and incorporating the selection into Svipper. Milestones describe capabilities without fixed dates. Priorities may evolve as the platform becomes usable.
+Build the minimum platform needed to develop Svipper through Svipper. Begin with the [minimal checkpoint](../work-plans/18-self-development-checkpoint.md), then increasingly use the platform itself to build its features. The broader v1 goal includes developing competing implementations, comparing them and incorporating the selection into Svipper. Milestones describe capabilities without fixed dates. Priorities may evolve as the platform becomes usable.
 
 ## Milestones
 
@@ -36,4 +36,4 @@ Open and manage Svipper's own repository for this demonstration. Verify that dec
 
 Defer multiple agent runtimes, distributed execution, external messaging, a general-purpose plugin framework or marketplace, sophisticated security sandboxing, multi-user collaboration, automatic upstream synchronization between forks and comprehensive autonomous project management. Preserve room for these as projects and their forks evolve.
 
-The [initial feature-complete goal](feature-complete.md) extends the foundation. Longer-term directions are collected in the [feature catalog](../feature-plans/README.md).
+The [initial feature-complete goal](06-feature-complete.md) extends the foundation. Longer-term directions are collected in the [feature catalog](../feature-plans/README.md).

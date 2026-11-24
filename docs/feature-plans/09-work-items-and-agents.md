@@ -4,7 +4,7 @@ Timestamp: "2026-11-24T01:03:14+01:00"
 Commit: "806a671"
 ---
 
-# Feature Plan: Work Items, tasks and chats
+# 09 — Feature Plan: Work Items, tasks and chats
 
 ## Description
 
@@ -22,4 +22,4 @@ A session holds persistent runtime context. A run executes one turn in that sess
 
 The first browser workflow connects a provider and model, creates a dedicated Git worktree, and supports planning and implementation turns, cancellation, output replay, change review and checked builds. An accepted local Git revision can seed later work. Work Items should become searchable and revisitable from the Work Items tab.
 
-See [branching and comparison](candidates-and-graph.md), [agent activity](dashboard.md) and the [self-development checkpoint](../work-plans/self-development-checkpoint.md).
+See [branching and comparison](11-candidates-and-graph.md), [agent activity](10-dashboard.md) and the [self-development checkpoint](../work-plans/18-self-development-checkpoint.md).

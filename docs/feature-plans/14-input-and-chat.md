@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T23:59:00+01:00"
 Commit: "38b301a"
 ---
 
-# Feature Plan: Composer input, drafts and chat rendering
+# 14 — Feature Plan: Composer input, drafts and chat rendering
 
 ## Description
 

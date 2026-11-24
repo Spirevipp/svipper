@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T23:59:00+01:00"
 Commit: "38b301a"
 ---
 
-# Milestone Plan: M3 — Graph, Previews and Comparison
+# 03 — Milestone Plan: M3 — Graph, Previews and Comparison
 
 ## Description
 
@@ -19,4 +19,4 @@ Make work visible across open Work Items and provide tools to inspect and compar
 
 The user can see how open work fits together, drill into a specific node, and inspect competing implementations to decide which to use.
 
-See [Graph, previews and comparison](../feature-plans/candidates-and-graph.md).
+See [Graph, previews and comparison](../feature-plans/11-candidates-and-graph.md).

@@ -4,7 +4,7 @@ Timestamp: "2026-11-24T00:40:06+01:00"
 Commit: "ea991fb"
 ---
 
-# Milestone Plan: M4 — Selection, Integration and Self-Update
+# 04 — Milestone Plan: M4 — Selection, Integration and Self-Update
 
 ## Description
 
@@ -24,4 +24,4 @@ Svipper can use its own development workflow to implement, compare, select and d
 
 Verify scheduled restart separately by requesting one during an active turn. The turn finishes before the affected services restart, and dispatch resumes after recovery.
 
-See [promotion](../feature-plans/candidates-and-graph.md#selection-and-promotion) and [live updates](../feature-plans/live-updates.md).
+See [promotion](../feature-plans/11-candidates-and-graph.md#selection-and-promotion) and [live updates](../feature-plans/12-live-updates.md).

@@ -4,7 +4,7 @@ Timestamp: "2026-11-24T01:03:14+01:00"
 Commit: "806a671"
 ---
 
-# Feature Plan: Self-hosted platform and project model
+# 08 — Feature Plan: Self-hosted platform and project model
 
 ## Description
 
@@ -20,4 +20,4 @@ Svipper is a browser-first environment for developing, experimenting with, manag
 
 Keep both the reusable base and each project's fork independently extensible. The roadmap prioritizes the working self-development loop. Design detailed APIs, schemas, scheduling algorithms and deployment mechanisms as their subsystems are developed.
 
-See [current architecture](../architecture.md), [project specialization](project-specialization.md) and the [foundation milestone](../milestone-plans/01-platform.md).
+See [current architecture](../architecture.md), [project specialization](17-project-specialization.md) and the [foundation milestone](../milestone-plans/01-platform.md).

@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T23:59:00+01:00"
 Commit: "38b301a"
 ---
 
-# Feature Plan: Candidates, Graph and integration
+# 11 — Feature Plan: Candidates, Graph and integration
 
 ## Description
 
@@ -32,4 +32,4 @@ Evaluate embedded Playwright tooling for browser automation and open computer-us
 
 ## Depends on
 
-[Work Items, tasks and chats](work-items-and-agents.md) and [isolated execution resources](platform-and-projects.md).
+[Work Items, tasks and chats](09-work-items-and-agents.md) and [isolated execution resources](08-platform-and-projects.md).

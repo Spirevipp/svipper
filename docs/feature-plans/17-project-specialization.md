@@ -4,7 +4,7 @@ Timestamp: "2026-11-23T18:18:26+01:00"
 Commit: "781f364"
 ---
 
-# Feature Plan: Source forks, project interfaces and integrations
+# 17 — Feature Plan: Source forks, project interfaces and integrations
 
 ## Description
 
@@ -20,4 +20,4 @@ The customizable web interface can include visual editors, architecture diagrams
 
 Discord and other messaging platforms, webhooks, notifications, external APIs and automation systems should use the same project and development model as the web UI. They can submit tasks, expose project information, forward messages and deliver notifications.
 
-See [previews and comparison](candidates-and-graph.md) and the [v1 scope boundaries](../milestone-plans/v1-foundation.md#scope-boundaries).
+See [previews and comparison](11-candidates-and-graph.md) and the [v1 scope boundaries](../milestone-plans/07-v1-foundation.md#scope-boundaries).
