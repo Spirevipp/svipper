@@ -55,7 +55,8 @@ for (const action of ["status", "complete", "cancel"] as const) {
     runRequest(parse(AttemptInput, body).pipe(Effect.flatMap((input) =>
       agent(AttemptState, "/providers/oauth/" + action, json(input))))));
 }
-server.get("/api/work-items", async () => store.list());
+server.get<{ Querystring: { q?: string | string[] } }>("/api/work-items", async ({ query }) =>
+  store.list(Array.isArray(query.q) ? query.q[0] : query.q));
 server.post("/api/work-items", async (request, reply) => {
   const item = await runRequest(parse(WorkItemInput, request.body).pipe(Effect.flatMap(store.create)));
   return reply.code(201).send(item);

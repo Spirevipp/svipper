@@ -21,6 +21,7 @@
     { view: "work", label: "Work Items" },
   ] as const;
   let items = $state<readonly WorkItem[]>([]);
+  let titleQuery = $state("");
   let selected = $state(initial.selected);
   let view = $state(initial.view);
   let draft = $state(initial.draft);
@@ -37,6 +38,10 @@
   let settingsTrigger: HTMLElement;
 
   const item = $derived(items.find((entry) => entry.id === selected));
+  const visibleItems = $derived.by(() => {
+    const query = titleQuery.toLowerCase();
+    return query ? items.filter((entry) => entry.title.toLowerCase().includes(query)) : items;
+  });
   const hasTurn = $derived(!!run && isUnfinished(run.status));
   const pendingReply = $derived(inputs.find((input) => input.state !== "open"));
   const outputGroups = $derived.by(() => {
@@ -226,13 +231,16 @@
   <div class="layout">
     <aside aria-label="Work Items" class="work-rail">
       <h2>Work Items</h2>
-      {#each items as entry (entry.id)}
+      <div class="work-filter">
+        <label for="work-item-title-filter">Filter by title</label>
+        <input id="work-item-title-filter" type="search" bind:value={titleQuery} />
+      </div>
+      {#each visibleItems as entry (entry.id)}
         <button class:current={selected === entry.id && view === "work"} aria-current={selected === entry.id && view === "work" ? "true" : undefined} onclick={() => select(entry.id)}>
           {entry.title}
         </button>
-      {:else}
-        <p>No work items yet.</p>
       {/each}
+      <p role="status">{!items.length ? "No work items yet." : !visibleItems.length ? "No matching work items." : ""}</p>
     </aside>
 
     <main>
@@ -577,6 +585,10 @@
     margin: 0 9px;
     color: var(--subtle);
     font-size: 13px;
+  }
+
+  .work-filter {
+    margin: 0 9px 10px;
   }
 
   .work-rail button {

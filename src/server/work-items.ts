@@ -35,7 +35,11 @@ export function workItemStore(path: string, stateDir: string, ownRepository: str
 
   return {
     close: () => db.close(),
-    list: () => Schema.decodeUnknownSync(WorkItems)(getAll.all()),
+    list: (query?: string) => {
+      const items = Schema.decodeUnknownSync(WorkItems)(getAll.all());
+      const titleQuery = query?.toLowerCase();
+      return titleQuery ? items.filter((item) => item.title.toLowerCase().includes(titleQuery)) : items;
+    },
     title: (id: string) => getTitle.get(id)?.title as string | undefined,
     get: (id: string) => Effect.gen(function* () {
       const row = getById.get(id);
