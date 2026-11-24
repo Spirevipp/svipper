@@ -7,7 +7,7 @@
     "build": "bun --bun vite build",
     "start": "bun src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test src",
+    "test": "bun test",
     "db:generate": "bun --bun drizzle-kit generate",
     "db:check": "bun --bun drizzle-kit check"
   },
