@@ -32,9 +32,9 @@ Expand **Prerequisites** in a Work Item to add other Work Items it depends on. Y
 
 Expand **Tasks and candidates** in a managed Work Item to create a task with a separate worktree at the source baseline. Use **Branch from here** after the source turn ends to create a candidate from that baseline or from the current revision and selected files. Review the source diff before creating it. The new chat starts with your candidate instructions, the original request and recent source discussion.
 
-Open **Graph** to see open Work Items and their task and candidate branches, including completed nodes. Follow the dashed prerequisite arrows to dependent work. Select a node to open its graph and chat together. The detail view lists the selected node's prerequisites, including ones in other Work Items.
+Open **Graph** to see all Work Items and their branches on one scrollable canvas. Follow the dashed arrows from prerequisites to dependent work. Use **Jump to active node** to locate an open Work Item, task or candidate. Hover over or click a node for its summary, then choose **Open Work Item** to open its chat and controls.
 
-With two candidates in a graph, open **Compare candidates** from its detail view. Compare both diffs against the Work Item baseline. For Svipper candidates, run **Check and build** and **Start preview** on each side to open the checked versions together. Record the selected candidate and your reason. Both candidates stay in the Graph.
+Select a node in a graph with two candidates to access **Compare candidates** below the canvas. Compare both diffs against the Work Item baseline. For Svipper candidates, run **Check and build** and **Start preview** on each side to open the checked versions together. Record the selected candidate and your reason. Both candidates stay in the Graph.
 
 Open the selected Svipper candidate and use **Check integrated candidate** in its review. Svipper merges the candidate with the current target in a separate checkout and runs the full checks there. **Accept and apply** advances the checked target and activates the release. A checked-out branch must be clean for its fast-forward. Svipper requires a new check if the target changed after the integration build.
 

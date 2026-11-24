@@ -1,7 +1,7 @@
 ---
 Status: in-progress
-Timestamp: "2026-11-24T20:13:30+01:00"
-Commit: "cf3c5b6"
+Timestamp: "2026-11-24T20:34:34+01:00"
+Commit: "838dbfa"
 ---
 
 # 11 — Feature Plan: Candidates, Graph and integration
@@ -18,9 +18,9 @@ Fork from the original baseline or a specific revision of an in-progress task or
 
 ## Graph and comparison
 
-Show every open Work Item with its full graph in a top-down overview, including finished tasks and candidates passed over. Clicking a node opens the Work Item's detail graph with that node selected. Its information block shows status, chat, outputs and actions. Selecting another node updates the block in place.
+Show Work Items, tasks and candidates on one scrollable canvas, including completed nodes and candidates passed over. Draw dependencies between Work Items on the same canvas. A searchable dropdown jumps to open nodes and prioritizes turns that are queued, running or waiting for input. Hovering over or selecting a node shows a summary with its status, task description and prerequisite progress. **Open Work Item** opens its chat, outputs and actions in the standard Work Item view.
 
-Compare live web previews side by side. For backend work, inspect diffs, architecture descriptions, test outcomes, benchmarks and runtime behavior. Other projects can preview generated files, logs or interactive tools. Keep candidates available for further independent refinement during comparison.
+Select a node to access candidate comparison for its Work Item below the canvas. Compare live web previews side by side. For backend work, inspect diffs, architecture descriptions, test outcomes, benchmarks and runtime behavior. Other projects can preview generated files, logs or interactive tools. Keep candidates available for further independent refinement during comparison.
 
 ## Selection and promotion
 
