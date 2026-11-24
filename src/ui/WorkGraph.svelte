@@ -16,8 +16,8 @@
   let failure = $state("");
   const cellWidth = 210;
   const cardWidth = 174;
-  const cardHeight = 74;
-  const rowHeight = 113;
+  const cardHeight = 88;
+  const rowHeight = 130;
   const padding = 12;
 
   type Position = { item: GraphItem; x: number; y: number };
@@ -180,9 +180,9 @@
   path { fill: none; stroke: var(--outline); stroke-width: 2; }
   path.dependency { stroke: var(--lavender); stroke-dasharray: 4 4; opacity: 0.7; }
   polygon { fill: var(--lavender); }
-  .node { position: absolute; display: flex; flex-direction: column; justify-content: center; text-align: start; gap: 5px; }
+  .node { position: absolute; display: flex; flex-direction: column; justify-content: center; text-align: start; gap: 5px; padding: 8px 10px; }
   .node[aria-pressed="true"] { border-color: var(--outline); background: var(--blue-surface); }
-  .title { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .title { flex: none; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .meta { color: var(--muted); font-size: 12px; }
   .dependencies { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 8px 0 0; }
 </style>
