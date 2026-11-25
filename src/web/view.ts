@@ -233,6 +233,28 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const pages = { graph: "Task graph", improve: "Improve", settings: "Settings" } as const
 
+const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
+  const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+  return h.button([
+    h.Class("button app__theme-toggle"),
+    h.Type("button"),
+    h.AriaLabel(label),
+    h.Title(label),
+    h.OnClick(Message.ClickedTheme()),
+  ], [
+    h.svg([
+      h.Class("app__theme-icon"),
+      h.AriaHidden(true),
+      h.Xmlns("http://www.w3.org/2000/svg"),
+      h.ViewBox("0 0 24 24"),
+    ], [
+      h.path([h.D(theme === "dark"
+        ? "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42"
+        : "M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z")]),
+    ]),
+  ])
+}
+
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: `${pages[model.page]} · Svipper`,
   body: h.div([h.Class(model.theme === "light" ? "app app--light" : "app")], [
@@ -247,11 +269,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
             h.AriaPressed(String(model.page === page)),
             h.OnClick(Message.SelectedPage({ page })),
           ], [pages[page]]))),
-        h.button([
-          h.Class("button button--compact"),
-          h.Type("button"),
-          h.OnClick(Message.ClickedTheme()),
-        ], [model.theme === "dark" ? "Light mode" : "Dark mode"]),
+        themeToggle(model.theme, h),
       ]),
     ]),
     model.page === "settings" ? settingsView(model.settings, h)

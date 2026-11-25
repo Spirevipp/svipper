@@ -164,6 +164,25 @@
 .button--primary { background: var(--action); color: var(--action-text); border-color: transparent; }
 .button--primary:enabled:hover { background: var(--action-hover); border-color: transparent; }
 
+.app__theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  padding: 0;
+  margin-inline-start: auto;
+  flex: none;
+}
+
+.app__theme-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .workspace__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
