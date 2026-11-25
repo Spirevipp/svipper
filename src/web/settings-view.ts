@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { Message } from "./model"
+import { apiKeyInputId } from "./services"
 import { modelKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
@@ -61,7 +62,7 @@ const connections = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
               h.span([], ["API key"]),
               h.input([
                 h.Key(model.integrationID),
-                h.Id("opencode-api-key"), h.Class("task-field__control"), h.Type("password"),
+                h.Id(apiKeyInputId), h.Class("task-field__control"), h.Type("password"),
                 h.Autocomplete("off"), h.Required(true), h.Maxlength(4096),
                 h.Disabled(model.busy || model.integrationID === ""),
               ]),

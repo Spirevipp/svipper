@@ -30,6 +30,12 @@ Set `PORT` to override the public port in either mode. SQLite defaults to `.data
 - The Improve worker runs the embedded OpenCode SDK in an Effect scope. The worker uses the SDK's Promise API so the SDK can keep its pinned Effect runtime. [OpenCode SDK](https://opencode.ai/docs/build/sdk/)
 - `vendor/effect` and `vendor/foldkit` are Git submodules pinned to the installed Effect and Foldkit releases. Start with `vendor/effect/packages/platform/bun` and `vendor/foldkit/examples` for source and examples.
 
+### Testing with Effect layers
+
+Server handlers and the worker depend on the service contracts in `src/services.ts`. The Bun entry points provide SQLite, OpenCode, and platform services. Tests can provide a `Layer.mock` for each service they exercise. The handler tests use `HttpApiTest` without a listening server, and worker timing uses `TestClock`. The SQLite tests exercise the real store layers against temporary databases to cover migrations and transaction behavior.
+
+Foldkit commands consume resources from `src/web/services.ts`. Tests can inject an Effect HTTP client, an API key input, in-memory storage, and deterministic randomness. The browser entry point provides the live layers. The pinned Effect examples are in `vendor/effect/ai-docs/src/01_effect/03_services`.
+
 ## Agent run queue
 
 Workers use the queue to track runs as `queued`, `running`, or `done`.

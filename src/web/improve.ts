@@ -1,19 +1,19 @@
 import { Effect, Schema, Stream } from "effect"
-import { HttpApiClient } from "effect/http-api"
-import { Command, Http, Subscription } from "foldkit"
+import { SecureRandom } from "effect/crypto"
+import { Command, Subscription } from "foldkit"
 
-import { Api, Improvement, ImprovementAlreadySubmitted, ImprovementInput, ImprovementNotFailed, ImprovementNotFound, TaskId } from "../api"
+import { Improvement, ImprovementAlreadySubmitted, ImprovementInput, ImprovementNotFailed, ImprovementNotFound, TaskId } from "../api"
 import { Message, type Model } from "./model"
+import { BrowserApi } from "./services"
 
 export const FetchImprovements = Command.define("FetchImprovements", {
   messages: [Message.ReceivedImprovements, Message.FailedToLoadImprovements],
   execute: Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     return Message.ReceivedImprovements({ requests: yield* client.improve.list() })
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.catch(() => Effect.succeed(Message.FailedToLoadImprovements())),
-    Effect.provide(Http.layer),
   ),
 })
 
@@ -21,10 +21,10 @@ export const QueueImprovement = Command.define("QueueImprovement", {
   args: { prompt: Schema.String, requestId: Schema.NullOr(TaskId) },
   messages: [Message.QueuedImprovement, Message.FailedToQueueImprovement],
   execute: ({ prompt, requestId }) => Effect.gen(function*() {
-    const id = requestId ?? (yield* Effect.sync(() => crypto.randomUUID()))
+    const id = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
       const payload = yield* Schema.decodeUnknownEffect(ImprovementInput)({ prompt, requestId: id })
-      const client = yield* HttpApiClient.make(Api)
+      const client = yield* BrowserApi
       const request = yield* client.improve.enqueue({ headers: { "x-svipper-intent": "improve" }, payload })
       return Message.QueuedImprovement({ request })
     }).pipe(
@@ -36,7 +36,7 @@ export const QueueImprovement = Command.define("QueueImprovement", {
           : "Could not confirm submission. You can retry with the same prompt.",
       }))),
     )
-  }).pipe(Effect.provide(Http.layer)),
+  }),
 })
 
 export const improveSubscriptions = Subscription.make<Model, Message>()((entry) => ({
@@ -52,7 +52,7 @@ export const RetryImprovement = Command.define("RetryImprovement", {
   args: { id: Improvement.fields.id },
   messages: [Message.RetriedImprovement, Message.FailedToRetryImprovement],
   execute: ({ id }) => Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     const request = yield* client.improve.retry({ params: { id }, headers: { "x-svipper-intent": "improve" } })
     return Message.RetriedImprovement({ request })
   }).pipe(
@@ -62,6 +62,5 @@ export const RetryImprovement = Command.define("RetryImprovement", {
         ? "This run is no longer eligible for retry. Refresh the run history."
         : "Could not confirm the retry. You can retry again without creating a duplicate.",
     }))),
-    Effect.provide(Http.layer),
   ),
 })

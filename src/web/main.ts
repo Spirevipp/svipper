@@ -1,14 +1,13 @@
-import { BrowserKeyValueStore } from "@effect/platform-browser"
 import { Effect, Schema } from "effect"
-import { HttpApiClient } from "effect/http-api"
 import { KeyValueStore } from "effect/persistence"
-import { Command, Http, type Runtime, type Update } from "foldkit"
+import { Command, type Runtime, type Update } from "foldkit"
 
-import { Api, InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
+import { InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
 import { FetchImprovements, QueueImprovement, RetryImprovement } from "./improve"
 import { Draft, Message, Model, taskDraft, Theme } from "./model"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
+import { BrowserApi, type BrowserResources } from "./services"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -16,13 +15,12 @@ const themeKey = "svipper-theme"
 export const Flags = Schema.Struct({ theme: Theme })
 type Flags = typeof Flags.Type
 
-export const flags: Effect.Effect<Flags> = Effect.gen(function*() {
+export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = Effect.gen(function*() {
   const store = yield* KeyValueStore.KeyValueStore
   const theme = yield* store.get(themeKey)
   return { theme: theme === "light" ? "light" as const : "dark" as const }
 }).pipe(
   Effect.catch(() => Effect.succeed({ theme: "dark" as const })),
-  Effect.provide(BrowserKeyValueStore.layerLocalStorage),
 )
 
 const StoreTheme = Command.define("StoreTheme", {
@@ -34,19 +32,17 @@ const StoreTheme = Command.define("StoreTheme", {
   }).pipe(
     Effect.ignore,
     Effect.as(Message.StoredTheme()),
-    Effect.provide(BrowserKeyValueStore.layerLocalStorage),
   ),
 })
 
 const FetchTasks = Command.define("FetchTasks", {
   messages: [Message.ReceivedTasks, Message.FailedToLoadTasks],
   execute: Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     return Message.ReceivedTasks({ tasks: yield* client.tasks.list() })
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.catch(() => Effect.succeed(Message.FailedToLoadTasks())),
-    Effect.provide(Http.layer),
   ),
 })
 
@@ -62,7 +58,7 @@ const SaveTask = Command.define("SaveTask", {
       tags: draft.tags.split(",").map((tag) => tag.trim()).filter(Boolean),
       prerequisiteIds: draft.prerequisiteIds,
     })
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     const task = draft.id === null
       ? yield* client.tasks.create({ payload })
       : yield* client.tasks.update({
@@ -87,11 +83,10 @@ const SaveTask = Command.define("SaveTask", {
       }
       return Effect.succeed(Message.FailedToSaveTask({ message }))
     }),
-    Effect.provide(Http.layer),
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags> = ({ theme }) => ({
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
     theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, saving: false, error: null,
     settings: initialSettings,
@@ -122,7 +117,7 @@ const refreshImprovements = (model: Model) =>
     : { model: { ...model, improve: { ...model.improve, loading: true } }, commands: [FetchImprovements()] }
 
 export const update = (model: Model, message: Message) =>
-  Message.match<Update.Return<Model, Message>>(message, {
+  Message.match<Update.Return<Model, Message, BrowserResources>>(message, {
     SettingsEvent: ({ event }) => {
       const next = updateSettings(model.settings, event)
       return { ...next, model: { ...model, settings: next.model } }

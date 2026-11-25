@@ -1,8 +1,11 @@
+import { BrowserKeyValueStore } from "@effect/platform-browser"
+import { Effect } from "effect"
 import { Runtime, Subscription } from "foldkit"
 
 import { improveSubscriptions } from "./improve"
 import { Flags, flags, init, Message, Model, update, view } from "./main"
 import { settingsSubscriptions } from "./settings"
+import { browserResources } from "./services"
 import "./style.css"
 
 const application = Runtime.makeApplication({
@@ -12,8 +15,9 @@ const application = Runtime.makeApplication({
   update,
   view,
   subscriptions: Subscription.aggregate(improveSubscriptions, settingsSubscriptions),
+  resources: browserResources,
   container: document.getElementById("root"),
   devTools: { Message },
 })
 
-Runtime.run(application, { flags })
+Runtime.run(application, { flags: flags.pipe(Effect.provide(BrowserKeyValueStore.layerLocalStorage)) })

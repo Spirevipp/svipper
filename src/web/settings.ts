@@ -1,9 +1,9 @@
-import { Effect, Redacted, Schema, Stream } from "effect"
-import { HttpApiClient } from "effect/http-api"
-import { Command, Http, Subscription, type Update } from "foldkit"
+import { Effect, Schema, Stream } from "effect"
+import { Command, Subscription, type Update } from "foldkit"
 
-import { Api, InvalidOpenCodeSelection, OpenCodeDefaults } from "../api"
+import { InvalidOpenCodeSelection, OpenCodeDefaults } from "../api"
 import { Message, type Model } from "./model"
+import { ApiKeyInput, BrowserApi } from "./services"
 import { modelKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
@@ -13,13 +13,12 @@ const failed = (error: string) => emit(SettingsMessage.Failed({ error }))
 const request = <A, E, R>(operation: Effect.Effect<A, E, R>, error: string) => operation.pipe(
   Effect.timeout("10 seconds"),
   Effect.catch(() => Effect.succeed(failed(error))),
-  Effect.provide(Http.layer),
 )
 
 const ReadSettings = Command.define("ReadOpenCodeSettings", {
   messages: [Message.SettingsEvent],
   execute: request(Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     return emit(SettingsMessage.Received({ data: yield* client.settings.read() }))
   }), "Could not load OpenCode settings. Use Refresh to try again."),
 })
@@ -28,7 +27,7 @@ const SaveDefaults = Command.define("SaveOpenCodeDefaults", {
   args: { defaults: OpenCodeDefaults },
   messages: [Message.SettingsEvent],
   execute: ({ defaults }) => request(Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     const saved = yield* client.settings.save({ payload: defaults, headers: intent })
     return emit(SettingsMessage.Saved({ defaults: saved }))
   }).pipe(Effect.catch((error) => error instanceof InvalidOpenCodeSelection
@@ -36,20 +35,14 @@ const SaveDefaults = Command.define("SaveOpenCodeDefaults", {
     : Effect.fail(error))), "Could not save the default model."),
 })
 
-const ConnectKey = Command.define("ConnectOpenCodeKey", {
+export const ConnectKey = Command.define("ConnectOpenCodeKey", {
   args: { integrationID: Schema.String },
   messages: [Message.SettingsEvent],
   execute: ({ integrationID }) => request(Effect.gen(function*() {
-    // Keep the key out of the Foldkit model, command arguments, and DevTools.
-    const key = yield* Effect.sync(() => {
-      const input = document.querySelector<HTMLInputElement>("#opencode-api-key")
-      const value = input?.value.trim() ?? ""
-      if (input !== null) input.value = ""
-      return value
-    })
-    if (key.length === 0) return failed("Enter an API key.")
-    const client = yield* HttpApiClient.make(Api)
-    yield* client.settings.connectKey({ payload: { integrationID, key: Redacted.make(key) }, headers: intent })
+    const key = yield* ApiKeyInput.use((input) => input.take)
+    if (key === null) return failed("Enter an API key.")
+    const client = yield* BrowserApi
+    yield* client.settings.connectKey({ payload: { integrationID, key }, headers: intent })
     return emit(SettingsMessage.ConnectedKey())
   }), "OpenCode could not save the API key."),
 })
@@ -57,7 +50,7 @@ const ConnectKey = Command.define("ConnectOpenCodeKey", {
 const BeginChatGpt = Command.define("BeginChatGpt", {
   messages: [Message.SettingsEvent],
   execute: request(Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     const authorization = yield* client.settings.startChatGpt({ headers: intent })
     return emit(SettingsMessage.Authorized({ authorization }))
   }), "Could not start ChatGPT sign-in. Try again."),
@@ -67,13 +60,12 @@ const PollChatGpt = Command.define("PollChatGpt", {
   args: { id: Schema.String },
   messages: [Message.SettingsEvent],
   execute: ({ id }) => Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     const { status } = yield* client.settings.chatGptStatus({ params: { id } })
     return emit(SettingsMessage.AuthorizationStatus({ id, status }))
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.catch(() => Effect.succeed(emit(SettingsMessage.PollFailed({ id })))),
-    Effect.provide(Http.layer),
   ),
 })
 
@@ -81,7 +73,7 @@ const CancelChatGpt = Command.define("CancelChatGpt", {
   args: { id: Schema.String },
   messages: [Message.SettingsEvent],
   execute: ({ id }) => request(Effect.gen(function*() {
-    const client = yield* HttpApiClient.make(Api)
+    const client = yield* BrowserApi
     yield* client.settings.cancelChatGpt({ params: { id }, headers: intent })
     return emit(SettingsMessage.Cancelled())
   }), "Could not cancel ChatGPT sign-in. Try again."),
@@ -92,7 +84,7 @@ export const refreshSettings = (model: SettingsModel) => model.busy
   : { model: { ...model, busy: true, error: null }, commands: [ReadSettings()] }
 
 export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
-  SettingsMessage.match<Update.Return<SettingsModel, Message>>(event, {
+  SettingsMessage.match<Update.Return<SettingsModel, Message, BrowserApi | ApiKeyInput>>(event, {
     Refresh: () => refreshSettings(model),
     Received: ({ data }) => ({
       model: {
