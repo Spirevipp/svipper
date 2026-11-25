@@ -1,44 +1,55 @@
 import { BunServices } from "@effect/platform-bun"
 import { expect, test } from "bun:test"
 import { Context, Deferred, Effect, Fiber, Layer } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { claimAgentRun, completeAgentRun, enqueueAgentRun, listAgentRuns } from "./agent-queue"
+import { agentQueueLayer } from "./agent-queue"
 import { AgentRunManagedByImprove, ImprovementAlreadySubmitted, ImprovementNotFailed, ImprovementNotFound } from "./api"
-import { Database, databaseLayer } from "./db"
-import { claimImprovement, enqueueImprovement, listImprovements, retryImprovement } from "./improvements"
+import { databaseLayer } from "./db"
+import { improvementStoreLayer } from "./improvements"
 import { processNextImprovement } from "./run-improvement"
+import { AgentQueue, ImprovementRunner, ImprovementStore } from "./services"
 
 const migrations = join(import.meta.dir, "..", "drizzle")
 
-const withDatabase = <A, E>(program: Effect.Effect<A, E, Database>) =>
+const storesLayer = (filename: string) => Layer.merge(agentQueueLayer, improvementStoreLayer).pipe(
+  Layer.provide(databaseLayer(filename, migrations)),
+  Layer.provide(SecureRandom.layerWebCrypto),
+)
+
+const processWith = (run: ImprovementRunner["Service"]["run"]) =>
+  processNextImprovement.pipe(Effect.provide(Layer.mock(ImprovementRunner, { run })))
+
+const withDatabase = <A, E>(program: Effect.Effect<A, E, AgentQueue | ImprovementStore>) =>
   Effect.runPromise(program.pipe(
-    Effect.provide(databaseLayer(":memory:", migrations)),
+    Effect.provide(storesLayer(":memory:")),
     Effect.provide(BunServices.layer),
   ))
 
 test("Improve submissions are idempotent and share the FIFO BUILD slot", async () => {
   await withDatabase(Effect.gen(function*() {
-    const db = yield* Database
-    const earlier = yield* enqueueAgentRun(db, "BUILD")
+    const queue = yield* AgentQueue
+    const store = yield* ImprovementStore
+    const earlier = yield* queue.enqueue("BUILD")
     const input = { requestId: crypto.randomUUID(), prompt: "Show dependency labels." }
-    const request = yield* enqueueImprovement(db, input)
-    expect(yield* enqueueImprovement(db, input)).toEqual(request)
-    expect(yield* Effect.flip(enqueueImprovement(db, { ...input, prompt: "Another change" })))
+    const request = yield* store.enqueue(input)
+    expect(yield* store.enqueue(input)).toEqual(request)
+    expect(yield* Effect.flip(store.enqueue({ ...input, prompt: "Another change" })))
       .toBeInstanceOf(ImprovementAlreadySubmitted)
-    const later = yield* enqueueAgentRun(db, "BUILD")
+    const later = yield* queue.enqueue("BUILD")
 
-    expect(yield* claimImprovement(db)).toBeNull()
-    expect((yield* claimAgentRun(db, "BUILD"))?.id).toBe(earlier.id)
-    expect(yield* claimImprovement(db)).toBeNull()
-    yield* completeAgentRun(db, earlier.id)
+    expect(yield* store.claim).toBeNull()
+    expect((yield* queue.claim("BUILD"))?.id).toBe(earlier.id)
+    expect(yield* store.claim).toBeNull()
+    yield* queue.complete(earlier.id)
 
-    expect(yield* claimAgentRun(db, "BUILD")).toBeNull()
+    expect(yield* queue.claim("BUILD")).toBeNull()
     const started = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
-    const worker = yield* Effect.forkScoped(processNextImprovement(db, (run, recordSession) => Effect.gen(function*() {
+    const worker = yield* Effect.forkScoped(processWith((run, recordSession) => Effect.gen(function*() {
       expect(run.prompt).toBe(input.prompt)
       yield* recordSession("ses_test")
       yield* Deferred.succeed(started, undefined)
@@ -46,34 +57,34 @@ test("Improve submissions are idempotent and share the FIFO BUILD slot", async (
       return { outcome: "succeeded", detail: "Added labels." }
     })))
     yield* Deferred.await(started)
-    expect((yield* listImprovements(db))[0]).toMatchObject({ status: "running", sessionId: "ses_test" })
-    expect(yield* Effect.flip(completeAgentRun(db, request.id))).toBeInstanceOf(AgentRunManagedByImprove)
-    expect(yield* claimAgentRun(db, "BUILD")).toBeNull()
+    expect((yield* store.list)[0]).toMatchObject({ status: "running", sessionId: "ses_test" })
+    expect(yield* Effect.flip(queue.complete(request.id))).toBeInstanceOf(AgentRunManagedByImprove)
+    expect(yield* queue.claim("BUILD")).toBeNull()
     yield* Deferred.succeed(release, undefined)
     expect(yield* Fiber.join(worker)).toBe(true)
 
-    expect((yield* listImprovements(db))[0]).toMatchObject({
+    expect((yield* store.list)[0]).toMatchObject({
       status: "done", outcome: "succeeded", detail: "Added labels.",
     })
-    expect((yield* claimAgentRun(db, "BUILD"))?.id).toBe(later.id)
+    expect((yield* queue.claim("BUILD"))?.id).toBe(later.id)
   }).pipe(Effect.scoped))
 })
 
 test("a stopped Improve worker records interruption without rerunning the prompt", async () => {
   await withDatabase(Effect.gen(function*() {
-    const db = yield* Database
-    yield* enqueueImprovement(db, { requestId: crypto.randomUUID(), prompt: "Improve graph layout." })
+    const queue = yield* AgentQueue
+    const store = yield* ImprovementStore
+    yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Improve graph layout." })
     const started = yield* Deferred.make<void>()
-    const worker = yield* Effect.forkScoped(processNextImprovement(
-      db,
+    const worker = yield* Effect.forkScoped(processWith(
       () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
     ))
     yield* Deferred.await(started)
     yield* Fiber.interrupt(worker)
 
-    expect((yield* listImprovements(db))[0]).toMatchObject({ status: "done", outcome: "interrupted" })
-    expect((yield* listAgentRuns(db))[0]?.status).toBe("done")
-    expect(yield* claimImprovement(db)).toBeNull()
+    expect((yield* store.list)[0]).toMatchObject({ status: "done", outcome: "interrupted" })
+    expect((yield* queue.list)[0]?.status).toBe("done")
+    expect(yield* store.claim).toBeNull()
   }).pipe(Effect.scoped))
 })
 
@@ -82,20 +93,22 @@ test("retrying a failed run creates one new queue entry across connections", asy
   try {
     const filename = join(folder, "queue.sqlite")
     await Effect.runPromise(Effect.gen(function*() {
-      const first = Context.get(yield* Layer.build(databaseLayer(filename, migrations)), Database)
-      const second = Context.get(yield* Layer.build(databaseLayer(filename, migrations)), Database)
-      const original = yield* enqueueImprovement(first, {
+      const firstContext = yield* Layer.build(storesLayer(filename))
+      const first = Context.get(firstContext, ImprovementStore)
+      const queue = Context.get(firstContext, AgentQueue)
+      const second = Context.get(yield* Layer.build(storesLayer(filename)), ImprovementStore)
+      const original = yield* first.enqueue({
         requestId: crypto.randomUUID(), prompt: "Improve dependency labels.",
       })
-      expect(yield* Effect.flip(retryImprovement(first, original.id))).toBeInstanceOf(ImprovementNotFailed)
-      expect(yield* Effect.flip(retryImprovement(first, original.id + 1))).toBeInstanceOf(ImprovementNotFound)
-      yield* processNextImprovement(first, (_request, recordSession) => recordSession("ses_failed").pipe(
+      expect(yield* Effect.flip(first.retry(original.id))).toBeInstanceOf(ImprovementNotFailed)
+      expect(yield* Effect.flip(first.retry(original.id + 1))).toBeInstanceOf(ImprovementNotFound)
+      yield* processWith((_request, recordSession) => recordSession("ses_failed").pipe(
         Effect.as({ outcome: "failed", detail: "Model unavailable." }),
-      ))
-      const history = yield* listImprovements(first)
+      )).pipe(Effect.provideService(ImprovementStore, first))
+      const history = yield* first.list
       const [retry, replay] = yield* Effect.all([
-        retryImprovement(first, original.id),
-        retryImprovement(second, original.id),
+        first.retry(original.id),
+        second.retry(original.id),
       ], { concurrency: 2 })
 
       expect(replay).toEqual(retry)
@@ -105,11 +118,13 @@ test("retrying a failed run creates one new queue entry across connections", asy
       })
       expect(retry.id).not.toBe(original.id)
       expect(retry.requestId).not.toBe(original.requestId)
-      expect(yield* listImprovements(first)).toEqual([retry, ...history])
-      expect(yield* listAgentRuns(first)).toHaveLength(2)
+      expect(yield* first.list).toEqual([retry, ...history])
+      expect(yield* queue.list).toHaveLength(2)
 
-      yield* processNextImprovement(second, () => Effect.succeed({ outcome: "failed", detail: "Still unavailable." }))
-      const next = yield* retryImprovement(first, retry.id)
+      yield* processWith(() => Effect.succeed({ outcome: "failed", detail: "Still unavailable." })).pipe(
+        Effect.provideService(ImprovementStore, second),
+      )
+      const next = yield* first.retry(retry.id)
       expect(next.retryOf).toBe(retry.id)
       expect(next.prompt).toBe(original.prompt)
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))

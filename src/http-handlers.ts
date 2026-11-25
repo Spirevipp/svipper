@@ -1,0 +1,113 @@
+import { Effect, Layer } from "effect"
+import { HttpServerRequest } from "effect/http"
+import { HttpApiBuilder, HttpApiError } from "effect/http-api"
+
+import { Api, InvalidOpenCodeSelection } from "./api"
+import {
+  AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, StorageStatus, TaskStore, type StorageError,
+} from "./services"
+
+const storageUnavailable = (message: string, error: unknown) => Effect.logError(message, error).pipe(
+  Effect.andThen(Effect.fail(new HttpApiError.ServiceUnavailable({}))),
+)
+
+const handleStorage = (message: string) => <A, E>(operation: Effect.Effect<A, E | StorageError>) =>
+  operation.pipe(Effect.catchTag("StorageError", (error) => storageUnavailable(message, error)))
+
+const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
+  Effect.gen(function*() {
+    const storage = yield* StorageStatus
+    return handlers.handle("status", () => storage.read.pipe(
+      Effect.tapError((error) => Effect.logError("SQLite status query failed", error.cause)),
+      Effect.mapError(() => new HttpApiError.ServiceUnavailable({})),
+    ))
+  }),
+)
+
+export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
+  Effect.gen(function*() {
+    const tasks = yield* TaskStore
+    const handleTaskStorage = handleStorage("Task storage failed")
+
+    return handlers
+      .handle("list", () => tasks.list.pipe(handleTaskStorage))
+      .handle("get", ({ params }) => tasks.get(params.id).pipe(handleTaskStorage))
+      .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
+      .handle("update", ({ params, payload }) =>
+        tasks.update(payload, { id: params.id, revision: payload.revision }).pipe(handleTaskStorage))
+  }),
+)
+
+const AgentRunHandlers = HttpApiBuilder.group(Api, "agentRuns", (handlers) =>
+  Effect.gen(function*() {
+    const queue = yield* AgentQueue
+    const handleQueueStorage = handleStorage("Agent queue storage failed")
+
+    return handlers
+      .handle("list", () => queue.list.pipe(handleQueueStorage))
+      .handle("enqueue", ({ payload }) => queue.enqueue(payload.kind).pipe(handleQueueStorage))
+      .handle("claim", ({ payload }) => queue.claim(payload.kind).pipe(handleQueueStorage))
+      .handle("complete", ({ params }) => queue.complete(params.id).pipe(handleQueueStorage))
+  }),
+)
+
+const requireLocalRequest = Effect.gen(function*() {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest
+  const { host, origin } = headers
+  if (host === undefined || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)
+      || (origin !== undefined && origin !== `http://${host}`)) {
+    return yield* new HttpApiError.Forbidden({})
+  }
+})
+
+const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
+  Effect.gen(function*() {
+    const improvements = yield* ImprovementStore
+    const handleQueueStorage = handleStorage("Improve queue storage failed")
+    return handlers
+      .handle("list", () => requireLocalRequest.pipe(
+        Effect.andThen(improvements.list.pipe(handleQueueStorage)),
+      ))
+      .handle("enqueue", ({ payload }) => requireLocalRequest.pipe(
+        Effect.andThen(improvements.enqueue(payload).pipe(handleQueueStorage)),
+      ))
+      .handle("retry", ({ params }) => requireLocalRequest.pipe(
+        Effect.andThen(improvements.retry(params.id).pipe(handleQueueStorage)),
+      ))
+  }),
+)
+
+const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
+  Effect.gen(function*() {
+    const defaults = yield* OpenCodeDefaultsStore
+    const settings = yield* OpenCodeSettingsService
+    const handleSettings = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
+      Effect.andThen(operation.pipe(
+        Effect.timeout("8 seconds"),
+        Effect.mapError((error) => error instanceof InvalidOpenCodeSelection
+          ? error
+          : new HttpApiError.ServiceUnavailable({})),
+      )),
+    )
+    const readOnly = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
+      Effect.andThen(operation.pipe(
+        Effect.timeout("8 seconds"),
+        Effect.mapError(() => new HttpApiError.ServiceUnavailable({})),
+      )),
+    )
+
+    return handlers
+      .handle("read", () => readOnly(Effect.all({ defaults: defaults.read, catalog: settings.catalog })))
+      .handle("save", ({ payload }) => handleSettings(settings.validate(payload).pipe(
+        Effect.andThen(defaults.write(payload)),
+      )))
+      .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
+      .handle("startChatGpt", () => handleSettings(settings.begin))
+      .handle("chatGptStatus", ({ params }) => readOnly(settings.status(params.id).pipe(
+        Effect.map((status) => ({ status })),
+      )))
+      .handle("cancelChatGpt", ({ params }) => readOnly(settings.cancel(params.id)))
+  }),
+)
+
+export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers)

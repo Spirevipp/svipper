@@ -1,0 +1,184 @@
+import type { OpenCode } from "@opencode/sdk"
+import { Context, Effect, Layer, Redacted, Stream, type Scope } from "effect"
+
+import type { ChatGptAuthorization, ChatGptStatus, OpenCodeModel } from "./api"
+import { OpenCodeError } from "./services"
+
+export type OpenCodeModelInfo = {
+  readonly providerID: string
+  readonly id: string
+  readonly name: string
+  readonly enabled: boolean
+  readonly variants: readonly string[]
+}
+
+export type OpenCodeIntegrationInfo = {
+  readonly id: string
+  readonly name: string
+  readonly acceptsKey: boolean
+  readonly connected: boolean
+  readonly chatGptAvailable: boolean
+  readonly chatGptConnected: boolean
+}
+
+export type RunEvent = "connected" | "succeeded" | "failed" | "interrupted" | "permissionAsked"
+
+export interface OpenCodeSession {
+  readonly id: string
+  readonly subscribe: Effect.Effect<{
+    readonly events: Stream.Stream<RunEvent, OpenCodeError>
+    readonly close: Effect.Effect<void>
+  }, never, Scope.Scope>
+  readonly prompt: (text: string) => Effect.Effect<void, OpenCodeError>
+  readonly wait: Effect.Effect<void, OpenCodeError>
+  readonly interrupt: Effect.Effect<void, OpenCodeError>
+  readonly summary: Effect.Effect<string, OpenCodeError>
+}
+
+export interface OpenCodeLocation {
+  readonly ready: Effect.Effect<void, OpenCodeError>
+  readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
+  readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
+  readonly integrations: Effect.Effect<readonly OpenCodeIntegrationInfo[], OpenCodeError>
+  readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
+  readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
+  readonly chatGptStatus: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
+  readonly cancelChatGpt: (id: string) => Effect.Effect<void, OpenCodeError>
+  readonly createSession: (request: {
+    readonly title: string
+    readonly model?: OpenCodeModel | undefined
+  }) => Effect.Effect<OpenCodeSession, OpenCodeError>
+}
+
+export class OpenCodeHost extends Context.Service<OpenCodeHost, {
+  readonly open: (root: string) => Effect.Effect<OpenCodeLocation, OpenCodeError, Scope.Scope>
+}>()("svipper/OpenCodeHost") {}
+
+const integrationID = "openai"
+const methodID = "chatgpt-token-sharing"
+const eventNames = {
+  "server.connected": "connected",
+  "session.execution.succeeded": "succeeded",
+  "session.execution.failed": "failed",
+  "session.execution.interrupted": "interrupted",
+  "permission.asked": "permissionAsked",
+} as const
+
+const subscribedEvents = [
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "permission.asked",
+] as const
+
+const sdk = <A>(request: (signal: AbortSignal) => Promise<A>) => Effect.tryPromise({
+  try: request,
+  catch: (cause) => new OpenCodeError({ cause }),
+})
+
+export const hasOpenCodeModel = (
+  models: readonly Pick<OpenCodeModelInfo, "id" | "providerID" | "enabled" | "variants">[],
+  selection: OpenCodeModel,
+) =>
+  models.some((model) => model.enabled && model.id === selection.id && model.providerID === selection.providerID
+    && (selection.variant === null || model.variants.includes(selection.variant)))
+
+const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession => ({
+  id: sessionID,
+  subscribe: Effect.acquireRelease(
+    Effect.sync(() => {
+      const controller = new AbortController()
+      const close = Effect.sync(() => controller.abort())
+      const events = Stream.fromAsyncIterable(
+        client.events.subscribe({ types: subscribedEvents, signal: controller.signal }),
+        (cause) => new OpenCodeError({ cause }),
+      ).pipe(
+        Stream.filter((event) => event.type === "server.connected" || event.data.sessionID === sessionID),
+        Stream.map((event) => eventNames[event.type]),
+      )
+      return { events, close }
+    }),
+    (subscription) => subscription.close,
+  ),
+  prompt: (text) => sdk((signal) => client.sessions.prompt({ sessionID, text }, { signal })).pipe(Effect.asVoid),
+  wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
+  interrupt: sdk((signal) => client.sessions.interrupt({ sessionID }, { signal })).pipe(Effect.asVoid),
+  summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
+    Effect.map((messages) => {
+      const lastText = messages.findLast((message) => message.type === "assistant"
+        && message.content.some((content) => content.type === "text"))
+      return lastText?.type === "assistant"
+        ? lastText.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n\n").trim()
+        : ""
+    }),
+  ),
+})
+
+const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
+  const location = { directory }
+  return {
+    ready: Effect.gen(function*() {
+      // The SDK starts location plugins asynchronously on the first request.
+      for (;;) {
+        const { data } = yield* sdk((signal) => client.plugin.list({ location }, { signal }))
+        if (data.length > 0) return
+        yield* Effect.sleep("100 millis")
+      }
+    }).pipe(Effect.timeout("5 seconds"), Effect.mapError((cause) =>
+      cause instanceof OpenCodeError ? cause : new OpenCodeError({ cause }))),
+    models: sdk((signal) => client.model.list({ location, types: ["chat"] }, { signal })).pipe(
+      Effect.map(({ data }) => data.map(({ id, providerID, name, enabled, variants }) => ({
+        id, providerID, name, enabled, variants: variants.map((variant) => variant.id),
+      }))),
+    ),
+    providers: sdk((signal) => client.provider.list({ location }, { signal })).pipe(
+      Effect.map(({ data }) => data.map(({ id, name }) => ({ id, name }))),
+    ),
+    integrations: sdk((signal) => client.integration.list({ location }, { signal })).pipe(
+      Effect.map(({ data }) => data.map(({ id, name, methods, connections }) => ({
+        id, name,
+        acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
+        connected: connections.some((connection) => connection.status === undefined),
+        chatGptAvailable: id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID),
+        chatGptConnected: id === integrationID && connections.some((connection) =>
+          connection.type === "credential" && connection.method === "oauth" && connection.status === undefined),
+      }))),
+    ),
+    connectKey: (id, secret) => sdk((signal) => client.integration.connect.key({
+      location, integrationID: id, key: Redacted.value(secret).trim(),
+    }, { signal })),
+    beginChatGpt: sdk((signal) => client.integration.oauth.connect({
+      location, integrationID, methodID,
+    }, { signal })).pipe(Effect.map(({ data }) => ({
+      id: data.attemptID, url: data.url, expiresAt: data.time.expires, mode: data.mode,
+    }))),
+    chatGptStatus: (id) => sdk((signal) => client.integration.oauth.status({
+      location, integrationID, attemptID: id,
+    }, { signal })).pipe(Effect.map(({ data }) => data.status)),
+    cancelChatGpt: (id) => sdk((signal) => client.integration.oauth.cancel({
+      location, integrationID, attemptID: id,
+    }, { signal })),
+    createSession: ({ title, model }) => sdk((signal) => client.sessions.create({
+      title,
+      location,
+      agent: "build",
+      model: model === undefined ? undefined : { ...model, variant: model.variant ?? undefined },
+      permissions: [
+        { action: "external_directory", resource: "*", effect: "deny" },
+        { action: "shell", resource: "git push *", effect: "deny" },
+        { action: "question", resource: "*", effect: "deny" },
+      ],
+    }, { signal })).pipe(Effect.map(({ id }) => session(client, id))),
+  }
+}
+
+export const openCodeHostLayer = (options?: OpenCode.CreateOptions | undefined) => Layer.succeed(
+  OpenCodeHost,
+  OpenCodeHost.of({
+    open: (root) => Effect.acquireRelease(
+      // Use promises at the boundary so the SDK keeps its own pinned Effect runtime.
+      sdk(async () => (await import("@opencode/sdk")).OpenCode.create(options)),
+      (client) => sdk(() => client.close()).pipe(Effect.orDie),
+    ).pipe(Effect.map((client) => locationClient(client, root))),
+  }),
+)

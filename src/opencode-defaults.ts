@@ -1,23 +1,14 @@
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
-import type { OpenCodeDefaults, OpenCodeModel } from "./api"
+import type { OpenCodeDefaults } from "./api"
 import { opencodeSettings } from "./schema"
+import { Database, mapStorageError } from "./db"
+import { OpenCodeDefaultsStore } from "./services"
 
 const singleton = 1
 
-type CatalogModel = {
-  readonly providerID: string
-  readonly id: string
-  readonly enabled: boolean
-  readonly variants: readonly { readonly id: string }[]
-}
-
-export const hasOpenCodeModel = (models: readonly CatalogModel[], selection: OpenCodeModel) =>
-  models.some((model) => model.enabled && model.id === selection.id && model.providerID === selection.providerID
-    && (selection.variant === null || model.variants.some((variant) => variant.id === selection.variant)))
-
-export const readOpenCodeDefaults = (db: EffectSQLiteBunDatabase) =>
+const readOpenCodeDefaults = (db: EffectSQLiteBunDatabase) =>
   db.select().from(opencodeSettings).get().pipe(
     Effect.map((settings): OpenCodeDefaults => ({
       model: settings === undefined ? null : {
@@ -26,7 +17,7 @@ export const readOpenCodeDefaults = (db: EffectSQLiteBunDatabase) =>
     })),
   )
 
-export const writeOpenCodeDefaults = (db: EffectSQLiteBunDatabase, defaults: OpenCodeDefaults) => {
+const writeOpenCodeDefaults = (db: EffectSQLiteBunDatabase, defaults: OpenCodeDefaults) => {
   if (defaults.model === null) return db.delete(opencodeSettings).pipe(Effect.as(defaults))
   const { id, providerID, variant } = defaults.model
   const values = { modelID: id, providerID, variant }
@@ -35,3 +26,11 @@ export const writeOpenCodeDefaults = (db: EffectSQLiteBunDatabase, defaults: Ope
     set: values,
   }).pipe(Effect.as(defaults))
 }
+
+export const openCodeDefaultsStoreLayer = Layer.effect(OpenCodeDefaultsStore, Effect.gen(function*() {
+  const db = yield* Database
+  return OpenCodeDefaultsStore.of({
+    read: mapStorageError(readOpenCodeDefaults(db)),
+    write: (defaults) => mapStorageError(writeOpenCodeDefaults(db, defaults)),
+  })
+}))

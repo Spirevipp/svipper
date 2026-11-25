@@ -1,8 +1,12 @@
 import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { sql } from "drizzle-orm"
+import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import * as Drizzle from "drizzle-orm/effect-sqlite-bun"
 import { migrate } from "drizzle-orm/effect-sqlite-bun/migrator"
 import { Config, Context, Effect, FileSystem, Layer, Path } from "effect"
+import type { SqlError } from "effect/sql/SqlError"
+
+import { StorageError, StorageStatus } from "./services"
 
 export class Database extends Context.Service<Database, Drizzle.EffectSQLiteBunDatabase>()(
   "svipper/Database",
@@ -45,10 +49,19 @@ export const configuredDatabaseLayer = (root: string) => Layer.unwrap(Effect.gen
   return databaseLayer(filename, path.join(root, "drizzle"))
 }))
 
-export const readDatabaseStatus = Effect.fn("readDatabaseStatus")(function*(db: Drizzle.EffectSQLiteBunDatabase) {
-  const status = yield* db.get<{ version: string }>(sql`select sqlite_version() as version`)
-  if (status === undefined) {
-    return yield* Effect.fail(new Error("SQLite did not return its version"))
-  }
-  return status
-})
+export const mapStorageError = <A, E, R>(
+  operation: Effect.Effect<A, E | SqlError | EffectDrizzleQueryError, R>,
+) => operation.pipe(Effect.catchTag(["SqlError", "EffectDrizzleQueryError"], (cause) =>
+  Effect.fail(new StorageError({ cause }))))
+
+export const storageStatusLayer = Layer.effect(StorageStatus, Effect.gen(function*() {
+  const db = yield* Database
+  const read = Effect.gen(function*() {
+    const status = yield* mapStorageError(db.get<{ version: string }>(sql`select sqlite_version() as version`))
+    if (status === undefined) {
+      return yield* new StorageError({ cause: new Error("SQLite did not return its version") })
+    }
+    return status
+  })
+  return StorageStatus.of({ read })
+}))

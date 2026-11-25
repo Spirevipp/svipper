@@ -1,6 +1,7 @@
 import { and, desc, eq, getColumns } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
-import { Clock, Effect } from "effect"
+import { Clock, Effect, Layer } from "effect"
+import { SecureRandom } from "effect/crypto"
 
 import { claimAgentRun } from "./agent-queue"
 import {
@@ -8,12 +9,14 @@ import {
   type Improvement, type ImprovementInput, type ImprovementOutcome,
 } from "./api"
 import { agentRuns, improvements } from "./schema"
+import { Database, mapStorageError } from "./db"
+import { ImprovementStore } from "./services"
 
 const readImprovements = (db: Pick<EffectSQLiteBunDatabase, "select">) =>
   db.select({ ...getColumns(improvements), status: agentRuns.status }).from(improvements)
     .innerJoin(agentRuns, eq(agentRuns.id, improvements.id))
 
-export const listImprovements = (db: EffectSQLiteBunDatabase) =>
+const listImprovements = (db: EffectSQLiteBunDatabase) =>
   readImprovements(db).orderBy(desc(improvements.id))
 
 const insertImprovement = Effect.fn("insertImprovement")(function*(
@@ -29,7 +32,7 @@ const insertImprovement = Effect.fn("insertImprovement")(function*(
   return { ...request, status: run.status } satisfies Improvement
 })
 
-export const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput) =>
+const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput) =>
   db.transaction((tx) => Effect.gen(function*() {
     const existing = yield* readImprovements(tx).where(eq(improvements.requestId, input.requestId)).get()
     if (existing !== undefined) {
@@ -39,7 +42,7 @@ export const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: Improveme
     return yield* insertImprovement(tx, input)
   }))
 
-export const retryImprovement = (db: EffectSQLiteBunDatabase, id: number) =>
+const retryImprovement = (db: EffectSQLiteBunDatabase, id: number, newId: Effect.Effect<string>) =>
   db.transaction((tx) => Effect.gen(function*() {
     const original = yield* readImprovements(tx).where(eq(improvements.id, id)).get()
     if (original === undefined) return yield* new ImprovementNotFound({ id })
@@ -49,11 +52,11 @@ export const retryImprovement = (db: EffectSQLiteBunDatabase, id: number) =>
     const existing = yield* readImprovements(tx).where(eq(improvements.retryOf, id)).get()
     if (existing !== undefined) return existing
 
-    const requestId = yield* Effect.sync(() => crypto.randomUUID())
+    const requestId = yield* newId
     return yield* insertImprovement(tx, { requestId, prompt: original.prompt }, id)
   }))
 
-export const claimImprovement = (db: EffectSQLiteBunDatabase) =>
+const claimImprovement = (db: EffectSQLiteBunDatabase) =>
   db.transaction((tx) => Effect.gen(function*() {
     const run = yield* claimAgentRun(tx, "BUILD", "improve")
     if (run === null) return null
@@ -62,10 +65,10 @@ export const claimImprovement = (db: EffectSQLiteBunDatabase) =>
     return request
   }))
 
-export const recordImprovementSession = (db: EffectSQLiteBunDatabase, id: number, sessionId: string) =>
+const recordImprovementSession = (db: EffectSQLiteBunDatabase, id: number, sessionId: string) =>
   db.update(improvements).set({ sessionId }).where(eq(improvements.id, id)).pipe(Effect.asVoid)
 
-export const finishImprovement = (
+const finishImprovement = (
   db: EffectSQLiteBunDatabase,
   id: number,
   outcome: ImprovementOutcome,
@@ -78,4 +81,18 @@ export const finishImprovement = (
   yield* tx.update(agentRuns).set({ status: "done" })
     .where(and(eq(agentRuns.id, id), eq(agentRuns.status, "running")))
   return true
+}))
+
+export const improvementStoreLayer = Layer.effect(ImprovementStore, Effect.gen(function*() {
+  const db = yield* Database
+  const random = yield* SecureRandom.SecureRandom
+  const newId = random.uuidV4()
+  return ImprovementStore.of({
+    list: mapStorageError(listImprovements(db)),
+    enqueue: (input) => mapStorageError(enqueueImprovement(db, input)),
+    retry: (id) => mapStorageError(retryImprovement(db, id, newId)),
+    claim: mapStorageError(claimImprovement(db)),
+    recordSession: (id, sessionId) => mapStorageError(recordImprovementSession(db, id, sessionId)),
+    finish: (id, outcome, detail) => mapStorageError(finishImprovement(db, id, outcome, detail)),
+  })
 }))

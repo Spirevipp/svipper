@@ -1,0 +1,67 @@
+import { Context, Data, type Effect, type Redacted } from "effect"
+
+import type {
+  AgentRun, AgentRunKind, AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning,
+  ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadySubmitted,
+  ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
+  InvalidPrerequisites, OpenCodeCatalog, OpenCodeDefaults, Task, TaskConflict, TaskInput, TaskNotFound,
+} from "./api"
+
+export class StorageError extends Data.TaggedError("StorageError")<{ readonly cause: unknown }> {}
+export class OpenCodeError extends Data.TaggedError("OpenCodeError")<{ readonly cause: unknown }> {}
+
+export class StorageStatus extends Context.Service<StorageStatus, {
+  readonly read: Effect.Effect<typeof DatabaseStatus.Type, StorageError>
+}>()("svipper/StorageStatus") {}
+
+export class TaskStore extends Context.Service<TaskStore, {
+  readonly list: Effect.Effect<readonly Task[], StorageError>
+  readonly get: (id: string) => Effect.Effect<Task, StorageError | TaskNotFound>
+  readonly create: (input: TaskInput) => Effect.Effect<Task, StorageError | InvalidPrerequisites | TaskConflict>
+  readonly update: (input: TaskInput, edit: { readonly id: string; readonly revision: number }) =>
+    Effect.Effect<Task, StorageError | InvalidPrerequisites | TaskConflict | TaskNotFound>
+}>()("svipper/TaskStore") {}
+
+type AgentRunInfo = typeof AgentRun.Type
+
+export class AgentQueue extends Context.Service<AgentQueue, {
+  readonly list: Effect.Effect<readonly AgentRunInfo[], StorageError>
+  readonly enqueue: (kind: AgentRunKind) => Effect.Effect<AgentRunInfo, StorageError>
+  readonly claim: (kind: AgentRunKind) => Effect.Effect<AgentRunInfo | null, StorageError>
+  readonly complete: (id: number) => Effect.Effect<
+    AgentRunInfo, StorageError | AgentRunNotFound | AgentRunNotRunning | AgentRunManagedByImprove
+  >
+}>()("svipper/AgentQueue") {}
+
+export class ImprovementStore extends Context.Service<ImprovementStore, {
+  readonly list: Effect.Effect<readonly Improvement[], StorageError>
+  readonly enqueue: (input: ImprovementInput) => Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted>
+  readonly retry: (id: number) => Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed>
+  readonly claim: Effect.Effect<Improvement | null, StorageError>
+  readonly recordSession: (id: number, sessionId: string) => Effect.Effect<void, StorageError>
+  readonly finish: (id: number, outcome: ImprovementOutcome, detail: string) => Effect.Effect<boolean, StorageError>
+}>()("svipper/ImprovementStore") {}
+
+export class OpenCodeDefaultsStore extends Context.Service<OpenCodeDefaultsStore, {
+  readonly read: Effect.Effect<OpenCodeDefaults, StorageError>
+  readonly write: (defaults: OpenCodeDefaults) => Effect.Effect<OpenCodeDefaults, StorageError>
+}>()("svipper/OpenCodeDefaultsStore") {}
+
+export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsService, {
+  readonly catalog: Effect.Effect<OpenCodeCatalog, OpenCodeError>
+  readonly validate: (defaults: OpenCodeDefaults) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
+  readonly connectKey: (id: string, secret: Redacted.Redacted<string>) =>
+    Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
+  readonly begin: Effect.Effect<ChatGptAuthorization, OpenCodeError | InvalidOpenCodeSelection>
+  readonly status: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
+  readonly cancel: (id: string) => Effect.Effect<void, OpenCodeError>
+}>()("svipper/OpenCodeSettings") {}
+
+export type RunResult = { readonly outcome: ImprovementOutcome; readonly detail: string }
+
+export class ImprovementRunner extends Context.Service<ImprovementRunner, {
+  readonly run: (
+    request: Improvement,
+    recordSession: (sessionId: string) => Effect.Effect<void, StorageError>,
+  ) => Effect.Effect<RunResult, OpenCodeError | StorageError>
+}>()("svipper/ImprovementRunner") {}

@@ -1,9 +1,12 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
-import { Clock, Effect } from "effect"
+import { Clock, Effect, Layer } from "effect"
+import { SecureRandom } from "effect/crypto"
 
 import { InvalidPrerequisites, TaskConflict, TaskNotFound, type Task, type TaskInput } from "./api"
 import { taskDependencies, taskTags, tasks } from "./schema"
+import { Database, mapStorageError } from "./db"
+import { TaskStore } from "./services"
 
 type TaskReader = Pick<EffectSQLiteBunDatabase, "select">
 type TaskRow = typeof tasks.$inferSelect
@@ -34,21 +37,22 @@ const readTasks = Effect.fn("readTasks")(function*(db: TaskReader, id?: string) 
   ))
 })
 
-export const listTasks = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => readTasks(tx))
+const listTasks = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => readTasks(tx))
 
-export const getTask = (db: EffectSQLiteBunDatabase, id: string) =>
+const getTask = (db: EffectSQLiteBunDatabase, id: string) =>
   db.transaction((tx) => Effect.gen(function*() {
     const [task] = yield* readTasks(tx, id)
     if (task === undefined) return yield* new TaskNotFound({ id })
     return task
   }))
 
-export const saveTask = (
+const saveTask = (
   db: EffectSQLiteBunDatabase,
   input: TaskInput,
+  newId: Effect.Effect<string>,
   edit?: { readonly id: string; readonly revision: number },
 ) => db.transaction((tx) => Effect.gen(function*() {
-  const id = edit?.id ?? (yield* Effect.sync(() => crypto.randomUUID()))
+  const id = edit?.id ?? (yield* newId)
   const now = yield* Clock.currentTimeMillis
   const values = {
     title: input.title,
@@ -98,4 +102,16 @@ export const saveTask = (
     yield* tx.insert(taskDependencies).values(prerequisites.map((prerequisiteId) => ({ taskId: id, prerequisiteId })))
   }
   return toTask(row, tags, prerequisites)
+}))
+
+export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
+  const db = yield* Database
+  const random = yield* SecureRandom.SecureRandom
+  const newId = random.uuidV4()
+  return TaskStore.of({
+    list: mapStorageError(listTasks(db)),
+    get: (id) => mapStorageError(getTask(db, id)),
+    create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(Effect.catchTag("TaskNotFound", Effect.die)),
+    update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)),
+  })
 }))

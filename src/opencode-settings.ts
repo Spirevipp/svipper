@@ -1,151 +1,103 @@
-import { OpenCode } from "@opencode/sdk"
-import { Clock, Effect, Redacted, Ref, Scope, Semaphore } from "effect"
+import { Clock, Effect, Layer, Redacted, Ref, Scope, Semaphore } from "effect"
 
-import { InvalidOpenCodeSelection, type ChatGptAuthorization, type OpenCodeCatalog, type OpenCodeDefaults } from "./api"
-import { hasOpenCodeModel } from "./opencode-defaults"
+import { InvalidOpenCodeSelection, type ChatGptAuthorization, type OpenCodeCatalog } from "./api"
+import { hasOpenCodeModel, OpenCodeHost, type OpenCodeLocation } from "./opencode-host"
+import { OpenCodeSettingsService } from "./services"
 
-const integrationID = "openai"
-const methodID = "chatgpt-token-sharing"
-type Integration = Awaited<ReturnType<OpenCode.Interface["integration"]["get"]>>["data"]
-
-const acceptsKey = (integration: Integration) =>
-  integration.methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0)
-
-const supportsChatGpt = (integration: Integration | undefined) =>
-  integration?.methods.some((method) => method.type === "oauth" && method.id === methodID) === true
-
-export const waitForOpenCodeLocation = (client: OpenCode.Interface, location: { readonly directory: string }) =>
+export const openCodeSettingsLayer = (root: string) => Layer.effect(
+  OpenCodeSettingsService,
   Effect.gen(function*() {
-    // OpenCode starts the location's plugins asynchronously on the first request.
-    for (;;) {
-      const { data } = yield* Effect.tryPromise((signal) => client.plugin.list({ location }, { signal }))
-      if (data.length > 0) return
-      yield* Effect.sleep("100 millis")
-    }
-  }).pipe(Effect.timeout("5 seconds"))
+    const openCode = yield* OpenCodeHost
+    const scope = yield* Scope.Scope
+    const connected = yield* Ref.make<OpenCodeLocation | undefined>(undefined)
+    const authorization = yield* Ref.make<ChatGptAuthorization | null>(null)
+    const hostLock = yield* Semaphore.make(1)
+    const authLock = yield* Semaphore.make(1)
 
-export const makeOpenCodeSettings = Effect.fn("makeOpenCodeSettings")(function*(
-  root: string, options?: OpenCode.CreateOptions,
-) {
-  const scope = yield* Scope.Scope
-  const connected = yield* Ref.make<OpenCode.Interface | undefined>(undefined)
-  const authorization = yield* Ref.make<ChatGptAuthorization | null>(null)
-  const hostLock = yield* Semaphore.make(1)
-  const authLock = yield* Semaphore.make(1)
-  const location = { directory: root }
+    const host = hostLock.withPermit(Effect.gen(function*() {
+      const existing = yield* Ref.get(connected)
+      if (existing !== undefined) return existing
+      const client = yield* openCode.open(root).pipe(Effect.provideService(Scope.Scope, scope))
+      yield* Ref.set(connected, client)
+      return client
+    })).pipe(Effect.tap((client) => client.ready))
 
-  const host = hostLock.withPermit(Effect.gen(function*() {
-    const existing = yield* Ref.get(connected)
-    if (existing !== undefined) return existing
-    const client = yield* Effect.acquireRelease(
-      Effect.tryPromise(() => OpenCode.create(options)),
-      (client) => Effect.tryPromise(() => client.close()).pipe(Effect.ignore),
-    ).pipe(Effect.provideService(Scope.Scope, scope))
-    yield* Ref.set(connected, client)
-    return client
-  })).pipe(Effect.tap((client) => waitForOpenCodeLocation(client, location)))
-
-  const status = (id: string) => Effect.gen(function*() {
-    const active = yield* Ref.get(authorization)
-    if (active?.id !== id || active.expiresAt <= (yield* Clock.currentTimeMillis)) return "expired" as const
-    const client = yield* host
-    const { data } = yield* Effect.tryPromise((signal) =>
-      client.integration.oauth.status({ location, integrationID, attemptID: id }, { signal }))
-    return data.status
-  })
-
-  const catalog = Effect.gen(function*() {
-    const client = yield* host
-    const [integrations, providerList, modelList] = yield* Effect.tryPromise((signal) => Promise.all([
-      client.integration.list({ location }, { signal }),
-      client.provider.list({ location }, { signal }),
-      client.model.list({ location, types: ["chat"] }, { signal }),
-    ]))
-    const providerNames = new Map(providerList.data.map((provider) => [provider.id, provider.name]))
-    const models = modelList.data.filter((model) => model.enabled).map((model) => ({
-      providerID: model.providerID,
-      providerName: providerNames.get(model.providerID) ?? model.providerID,
-      id: model.id,
-      name: model.name,
-      variants: model.variants.map((variant) => variant.id),
-    })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
-    const openAi = integrations.data.find((integration) => integration.id === integrationID)
-    const providers = integrations.data.map((integration) => ({
-      id: integration.id,
-      name: integration.name,
-      acceptsKey: acceptsKey(integration),
-      connected: integration.connections.some((connection) => connection.status === undefined),
-    })).filter((provider) => provider.acceptsKey || provider.connected).sort((a, b) => a.name.localeCompare(b.name))
-    const active = yield* Ref.get(authorization)
-    const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
-    return {
-      models,
-      providers,
-      chatGptAvailable: supportsChatGpt(openAi),
-      chatGptConnected: openAi?.connections.some((connection) =>
-        connection.type === "credential" && connection.method === "oauth" && connection.status === undefined) === true,
-      authorization: pending,
-    } satisfies OpenCodeCatalog
-  })
-
-  const validate = (defaults: OpenCodeDefaults) => Effect.gen(function*() {
-    if (defaults.model === null) return
-    const client = yield* host
-    const { data } = yield* Effect.tryPromise((signal) => client.model.list({ location, types: ["chat"] }, { signal }))
-    if (!hasOpenCodeModel(data, defaults.model)) {
-      return yield* new InvalidOpenCodeSelection({})
-    }
-  })
-
-  const connectKey = (id: string, secret: Redacted.Redacted<string>) => Effect.gen(function*() {
-    const client = yield* host
-    const { data } = yield* Effect.tryPromise((signal) => client.integration.list({ location }, { signal }))
-    const integration = data.find((entry) => entry.id === id)
-    const key = Redacted.value(secret).trim()
-    if (integration === undefined || !acceptsKey(integration) || key.length === 0) {
-      return yield* new InvalidOpenCodeSelection({})
-    }
-    yield* Effect.tryPromise((signal) => client.integration.connect.key({
-      location, integrationID: id, key,
-    }, { signal }))
-  })
-
-  const begin = authLock.withPermit(Effect.gen(function*() {
-    const previous = yield* Ref.get(authorization)
-    if (previous !== null && (yield* status(previous.id)) === "pending") return previous
-    const client = yield* host
-    const { data } = yield* Effect.tryPromise((signal) => client.integration.list({ location }, { signal }))
-    if (!supportsChatGpt(data.find((entry) => entry.id === integrationID))) {
-      return yield* new InvalidOpenCodeSelection({})
-    }
-    const attempt = yield* Effect.tryPromise((signal) =>
-      client.integration.oauth.connect({ location, integrationID, methodID }, { signal }))
-    const next = {
-      id: attempt.data.attemptID,
-      url: attempt.data.url,
-      expiresAt: attempt.data.time.expires,
-    }
-    if (attempt.data.mode !== "auto" || !next.url.startsWith("https://auth.openai.com/")) {
-      yield* Effect.tryPromise((signal) => client.integration.oauth.cancel({
-        location, integrationID, attemptID: next.id,
-      }, { signal }))
-      return yield* new InvalidOpenCodeSelection({})
-    }
-    yield* Ref.set(authorization, next)
-    return next
-  }))
-
-  const cancel = (id: string) => authLock.withPermit(Effect.gen(function*() {
-    const active = yield* Ref.get(authorization)
-    if (active?.id !== id) return
-    if ((yield* status(id)) === "pending") {
+    const status = Effect.fn("OpenCodeSettings.status")(function*(id: string) {
+      const active = yield* Ref.get(authorization)
+      if (active?.id !== id || active.expiresAt <= (yield* Clock.currentTimeMillis)) return "expired" as const
       const client = yield* host
-      yield* Effect.tryPromise((signal) => client.integration.oauth.cancel({
-        location, integrationID, attemptID: id,
-      }, { signal }))
-    }
-    yield* Ref.set(authorization, null)
-  }))
+      return yield* client.chatGptStatus(id)
+    })
 
-  return { catalog, validate, connectKey, begin, status, cancel }
-})
+    const catalog = Effect.gen(function*() {
+      const client = yield* host
+      const [integrations, providerList, modelList] = yield* Effect.all(
+        [client.integrations, client.providers, client.models],
+        { concurrency: "unbounded" },
+      )
+      const providerNames = new Map(providerList.map((provider) => [provider.id, provider.name]))
+      const models = modelList.filter((model) => model.enabled).map(({ providerID, id, name, variants }) => ({
+        providerID, id, name, variants,
+        providerName: providerNames.get(providerID) ?? providerID,
+      })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
+      const providers = integrations.filter((provider) => provider.acceptsKey || provider.connected)
+        .map(({ id, name, acceptsKey, connected }) => ({ id, name, acceptsKey, connected }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+      const active = yield* Ref.get(authorization)
+      const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
+      return {
+        models,
+        providers,
+        chatGptAvailable: integrations.some((entry) => entry.chatGptAvailable),
+        chatGptConnected: integrations.some((entry) => entry.chatGptConnected),
+        authorization: pending,
+      } satisfies OpenCodeCatalog
+    })
+
+    return OpenCodeSettingsService.of({
+      status,
+      catalog,
+      validate: Effect.fn("OpenCodeSettings.validate")(function*(defaults) {
+        if (defaults.model === null) return
+        const client = yield* host
+        if (!hasOpenCodeModel(yield* client.models, defaults.model)) {
+          return yield* new InvalidOpenCodeSelection({})
+        }
+      }),
+      connectKey: Effect.fn("OpenCodeSettings.connectKey")(function*(id, secret) {
+        const client = yield* host
+        const integrations = yield* client.integrations
+        if (!integrations.some((entry) => entry.id === id && entry.acceptsKey)
+            || Redacted.value(secret).trim().length === 0) {
+          return yield* new InvalidOpenCodeSelection({})
+        }
+        yield* client.connectKey(id, secret)
+      }),
+      begin: authLock.withPermit(Effect.gen(function*() {
+        const previous = yield* Ref.get(authorization)
+        if (previous !== null && (yield* status(previous.id)) === "pending") return previous
+        const client = yield* host
+        if (!(yield* client.integrations).some((entry) => entry.chatGptAvailable)) {
+          return yield* new InvalidOpenCodeSelection({})
+        }
+        const { id, url, expiresAt, mode } = yield* client.beginChatGpt
+        if (mode !== "auto" || !url.startsWith("https://auth.openai.com/")) {
+          yield* client.cancelChatGpt(id)
+          return yield* new InvalidOpenCodeSelection({})
+        }
+        const next = { id, url, expiresAt }
+        yield* Ref.set(authorization, next)
+        return next
+      })),
+      cancel: (id) => authLock.withPermit(Effect.gen(function*() {
+        const active = yield* Ref.get(authorization)
+        if (active?.id !== id) return
+        if ((yield* status(id)) === "pending") {
+          const client = yield* host
+          yield* client.cancelChatGpt(id)
+        }
+        yield* Ref.set(authorization, null)
+      })),
+    })
+  }),
+)
