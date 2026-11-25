@@ -261,15 +261,17 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),
-        h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views")], Page.literals.map((page) =>
-          h.button([
-            h.Key(page),
-            h.Class("app__tab"),
-            h.Type("button"),
-            h.AriaPressed(String(model.page === page)),
-            h.OnClick(Message.SelectedPage({ page })),
-          ], [pages[page]]))),
-        themeToggle(model.theme, h),
+        h.div([h.Class("app__header-controls")], [
+          h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views")], Page.literals.map((page) =>
+            h.button([
+              h.Key(page),
+              h.Class("app__tab"),
+              h.Type("button"),
+              h.AriaPressed(String(model.page === page)),
+              h.OnClick(Message.SelectedPage({ page })),
+            ], [pages[page]]))),
+          themeToggle(model.theme, h),
+        ]),
       ]),
     ]),
     model.page === "settings" ? settingsView(model.settings, h)
