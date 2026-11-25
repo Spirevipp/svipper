@@ -1,0 +1,552 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "id": "3279b37a-9b87-4391-807e-d05ac3302392",
+  "prevIds": [
+    "7433ed0b-e0c9-47da-bfb1-0dcffa60c41c"
+  ],
+  "ddl": [
+    {
+      "name": "agent_runs",
+      "entityType": "tables"
+    },
+    {
+      "name": "improvements",
+      "entityType": "tables"
+    },
+    {
+      "name": "opencode_settings",
+      "entityType": "tables"
+    },
+    {
+      "name": "task_dependencies",
+      "entityType": "tables"
+    },
+    {
+      "name": "task_tags",
+      "entityType": "tables"
+    },
+    {
+      "name": "tasks",
+      "entityType": "tables"
+    },
+    {
+      "table": "agent_runs",
+      "name": "id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": true,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "agent_runs",
+      "name": "kind",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "agent_runs",
+      "name": "status",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'queued'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "request_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "prompt",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "queued_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "session_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "outcome",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "detail",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "improvements",
+      "name": "finished_at",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "opencode_settings",
+      "name": "singleton",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "opencode_settings",
+      "name": "provider_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "opencode_settings",
+      "name": "model_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "opencode_settings",
+      "name": "variant",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "task_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "prerequisite_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task_tags",
+      "name": "task_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task_tags",
+      "name": "tag",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "title",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "description",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "''",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "status",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'todo'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "priority",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "'normal'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "revision",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "1",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "created_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tasks",
+      "name": "updated_at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "agent_runs",
+      "name": "agent_runs_by_queue",
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        },
+        {
+          "value": "status",
+          "isExpression": false
+        },
+        {
+          "value": "id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "agent_runs",
+      "name": "agent_runs_one_running_build",
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": "\"agent_runs\".\"kind\" = 'BUILD' and \"agent_runs\".\"status\" = 'running'",
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "task_dependencies_by_prerequisite",
+      "columns": [
+        {
+          "value": "prerequisite_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "improvements",
+      "name": "fk_improvements_id_agent_runs_id_fk",
+      "columns": [
+        "id"
+      ],
+      "tableTo": "agent_runs",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "fk_task_dependencies_task_id_tasks_id_fk",
+      "columns": [
+        "task_id"
+      ],
+      "tableTo": "tasks",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "fk_task_dependencies_prerequisite_id_tasks_id_fk",
+      "columns": [
+        "prerequisite_id"
+      ],
+      "tableTo": "tasks",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "RESTRICT",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "task_tags",
+      "name": "fk_task_tags_task_id_tasks_id_fk",
+      "columns": [
+        "task_id"
+      ],
+      "tableTo": "tasks",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "task_dependencies_pk",
+      "columns": [
+        "task_id",
+        "prerequisite_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "task_tags",
+      "name": "task_tags_pk",
+      "columns": [
+        "task_id",
+        "tag"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "agent_runs",
+      "name": "agent_runs_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "improvements",
+      "name": "improvements_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "opencode_settings",
+      "name": "opencode_settings_pk",
+      "columns": [
+        "singleton"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "tasks",
+      "name": "tasks_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "improvements",
+      "name": "improvements_request_id_unique",
+      "columns": [
+        "request_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "agent_runs",
+      "name": "agent_runs_valid_kind",
+      "value": "\"kind\" in ('BUILD', 'DISCUSS')",
+      "entityType": "checks"
+    },
+    {
+      "table": "agent_runs",
+      "name": "agent_runs_valid_status",
+      "value": "\"status\" in ('queued', 'running', 'done')",
+      "entityType": "checks"
+    },
+    {
+      "table": "improvements",
+      "name": "improvements_prompt_length",
+      "value": "length(trim(\"prompt\")) between 1 and 12000",
+      "entityType": "checks"
+    },
+    {
+      "table": "improvements",
+      "name": "improvements_valid_outcome",
+      "value": "\"outcome\" in ('succeeded', 'failed', 'interrupted')",
+      "entityType": "checks"
+    },
+    {
+      "table": "opencode_settings",
+      "name": "opencode_settings_singleton",
+      "value": "\"singleton\" = 1",
+      "entityType": "checks"
+    },
+    {
+      "table": "task_dependencies",
+      "name": "task_dependencies_distinct_tasks",
+      "value": "\"task_id\" <> \"prerequisite_id\"",
+      "entityType": "checks"
+    },
+    {
+      "table": "task_tags",
+      "name": "task_tags_length",
+      "value": "length(trim(\"tag\")) between 1 and 32",
+      "entityType": "checks"
+    },
+    {
+      "table": "tasks",
+      "name": "tasks_title_length",
+      "value": "length(trim(\"title\")) between 1 and 160",
+      "entityType": "checks"
+    },
+    {
+      "table": "tasks",
+      "name": "tasks_description_length",
+      "value": "length(\"description\") <= 10000",
+      "entityType": "checks"
+    },
+    {
+      "table": "tasks",
+      "name": "tasks_valid_status",
+      "value": "\"status\" in ('todo', 'in_progress', 'done')",
+      "entityType": "checks"
+    },
+    {
+      "table": "tasks",
+      "name": "tasks_valid_priority",
+      "value": "\"priority\" in ('low', 'normal', 'high')",
+      "entityType": "checks"
+    },
+    {
+      "table": "tasks",
+      "name": "tasks_positive_revision",
+      "value": "\"revision\" > 0",
+      "entityType": "checks"
+    }
+  ],
+  "renames": []
+}

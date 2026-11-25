@@ -2,8 +2,10 @@ import { OpenCode } from "@opencode/sdk"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
 
-import type { Improvement, ImprovementOutcome } from "./api"
+import type { Improvement, ImprovementOutcome, OpenCodeModel } from "./api"
 import { claimImprovement, finishImprovement, recordImprovementSession } from "./improvements"
+import { hasOpenCodeModel } from "./opencode-defaults"
+import { waitForOpenCodeLocation } from "./opencode-settings"
 
 type RunResult = { readonly outcome: ImprovementOutcome; readonly detail: string }
 export type RunImprovement = (
@@ -23,17 +25,30 @@ const interrupted: RunResult = {
   detail: "The worker stopped. Check the working tree before sending the request again.",
 }
 
-export const openCodeRunner = (root: string, options?: OpenCode.CreateOptions): RunImprovement => (request, recordSession) =>
+export const openCodeRunner = (root: string, options?: OpenCode.CreateOptions, model?: OpenCodeModel): RunImprovement =>
+  (request, recordSession) =>
   Effect.gen(function*() {
     // Keep the SDK's pinned Effect runtime on its side of the Promise API.
     const opencode = yield* Effect.acquireRelease(
       Effect.tryPromise(() => OpenCode.create(options)),
       (host) => Effect.tryPromise(() => host.close()).pipe(Effect.orDie),
     )
+    const location = { directory: root }
+    if (model !== undefined) {
+      yield* waitForOpenCodeLocation(opencode, location)
+      const { data } = yield* Effect.tryPromise((signal) => opencode.model.list({ location, types: ["chat"] }, { signal }))
+      if (!hasOpenCodeModel(data, model)) {
+        return {
+          outcome: "failed",
+          detail: "The saved OpenCode model or reasoning level is unavailable. Update the Improve defaults in Settings.",
+        } satisfies RunResult
+      }
+    }
     const session = yield* Effect.tryPromise((signal) => opencode.sessions.create({
       title: `Svipper Improve #${request.id}`,
-      location: { directory: root },
+      location,
       agent: "build",
+      model: model === undefined ? undefined : { ...model, variant: model.variant ?? undefined },
       permissions: [
         { action: "external_directory", resource: "*", effect: "deny" },
         { action: "shell", resource: "git push *", effect: "deny" },

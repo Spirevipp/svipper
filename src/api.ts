@@ -79,6 +79,51 @@ export class ImprovementAlreadySubmitted extends Schema.TaggedError<ImprovementA
   "ImprovementAlreadySubmitted", {}, { httpApiStatus: 409 },
 ) {}
 
+const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+export const OpenCodeModel = Schema.Struct({
+  providerID: OpenCodeId,
+  id: OpenCodeId,
+  variant: Schema.NullOr(OpenCodeId),
+})
+export type OpenCodeModel = typeof OpenCodeModel.Type
+export const OpenCodeDefaults = Schema.Struct({ model: Schema.NullOr(OpenCodeModel) })
+export type OpenCodeDefaults = typeof OpenCodeDefaults.Type
+
+export const ChatGptAuthorization = Schema.Struct({
+  id: OpenCodeId,
+  url: Schema.String,
+  expiresAt: Schema.Int,
+})
+export type ChatGptAuthorization = typeof ChatGptAuthorization.Type
+
+export const ChatGptStatus = Schema.Literals(["pending", "complete", "failed", "expired"])
+export const OpenCodeCatalog = Schema.Struct({
+  models: Schema.Array(Schema.Struct({
+    providerID: OpenCodeId,
+    providerName: Schema.String,
+    id: OpenCodeId,
+    name: Schema.String,
+    variants: Schema.Array(OpenCodeId),
+  })),
+  providers: Schema.Array(Schema.Struct({
+    id: OpenCodeId,
+    name: Schema.String,
+    acceptsKey: Schema.Boolean,
+    connected: Schema.Boolean,
+  })),
+  chatGptAvailable: Schema.Boolean,
+  chatGptConnected: Schema.Boolean,
+  authorization: Schema.NullOr(ChatGptAuthorization),
+})
+export type OpenCodeCatalog = typeof OpenCodeCatalog.Type
+
+export const OpenCodeSettings = Schema.Struct({ defaults: OpenCodeDefaults, catalog: OpenCodeCatalog })
+export type OpenCodeSettings = typeof OpenCodeSettings.Type
+
+export class InvalidOpenCodeSelection extends Schema.TaggedError<InvalidOpenCodeSelection>()(
+  "InvalidOpenCodeSelection", {}, { httpApiStatus: 422 },
+) {}
+
 export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()("AgentRunNotFound", {
   id: AgentRunId,
 }, { httpApiStatus: 404 }) {}
@@ -93,6 +138,8 @@ export class AgentRunManagedByImprove extends Schema.TaggedError<AgentRunManaged
 
 const TaskPath = { id: TaskId }
 const Unavailable = HttpApiError.ServiceUnavailable
+const SettingsIntent = { "x-svipper-intent": Schema.Literal("settings") }
+const SettingsErrors = [HttpApiError.Forbidden, Unavailable] as const
 
 export const Api = HttpApi.make("Svipper").add(
   HttpApiGroup.make("system").add(
@@ -144,6 +191,40 @@ export const Api = HttpApi.make("Svipper").add(
       payload: ImprovementInput,
       success: Improvement.pipe(HttpApiSchema.status(202)),
       error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, Unavailable],
+    }),
+  ),
+  HttpApiGroup.make("settings").add(
+    HttpApiEndpoint.get("read", "/api/settings", { success: OpenCodeSettings, error: SettingsErrors }),
+    HttpApiEndpoint.put("save", "/api/settings", {
+      headers: SettingsIntent,
+      payload: OpenCodeDefaults,
+      success: OpenCodeDefaults,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.post("connectKey", "/api/settings/key", {
+      headers: SettingsIntent,
+      payload: Schema.Struct({
+        integrationID: OpenCodeId,
+        key: Schema.RedactedFromValue(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
+      }),
+      success: HttpApiSchema.NoContent,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.post("startChatGpt", "/api/settings/chatgpt", {
+      headers: SettingsIntent,
+      success: ChatGptAuthorization,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.get("chatGptStatus", "/api/settings/chatgpt/:id", {
+      params: { id: OpenCodeId },
+      success: Schema.Struct({ status: ChatGptStatus }),
+      error: SettingsErrors,
+    }),
+    HttpApiEndpoint.post("cancelChatGpt", "/api/settings/chatgpt/:id/cancel", {
+      headers: SettingsIntent,
+      params: { id: OpenCodeId },
+      success: HttpApiSchema.NoContent,
+      error: SettingsErrors,
     }),
   ),
 )

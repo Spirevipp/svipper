@@ -3,6 +3,7 @@ import { Effect, Path } from "effect"
 
 import { configuredDatabaseLayer, Database } from "./db"
 import { finishImprovement } from "./improvements"
+import { readOpenCodeDefaults } from "./opencode-defaults"
 import { openCodeRunner, processNextImprovement } from "./run-improvement"
 
 const program = Effect.gen(function*() {
@@ -27,7 +28,9 @@ const program = Effect.gen(function*() {
     if (args.length > 0) return yield* Effect.fail(new Error("Usage: bun run improve:worker"))
 
     yield* Effect.logInfo(`Improve worker listening for Svipper requests in ${root}`)
-    yield* processNextImprovement(db, openCodeRunner(root)).pipe(
+    yield* processNextImprovement(db, (request, recordSession) => readOpenCodeDefaults(db).pipe(
+      Effect.flatMap(({ model }) => openCodeRunner(root, undefined, model ?? undefined)(request, recordSession)),
+    )).pipe(
       Effect.catch((error) => Effect.logError("Could not process the Improve queue", error)),
       Effect.andThen(Effect.sleep("1 second")),
       Effect.forever,

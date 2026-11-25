@@ -60,3 +60,12 @@ export const improvements = sqliteTable("improvements", {
   check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
   check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted')`),
 ])
+
+export const opencodeSettings = sqliteTable("opencode_settings", {
+  singleton: integer().primaryKey(),
+  providerID: text("provider_id").notNull(),
+  modelID: text("model_id").notNull(),
+  variant: text(),
+}, (settings) => [
+  check("opencode_settings_singleton", sql`${settings.singleton} = 1`),
+])

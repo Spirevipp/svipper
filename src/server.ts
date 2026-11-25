@@ -6,9 +6,11 @@ import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 import type { SqlError } from "effect/sql/SqlError"
 
 import { claimAgentRun, completeAgentRun, enqueueAgentRun, listAgentRuns } from "./agent-queue"
-import { Api } from "./api"
+import { Api, InvalidOpenCodeSelection } from "./api"
 import { Database, configuredDatabaseLayer, readDatabaseStatus } from "./db"
 import { enqueueImprovement, listImprovements } from "./improvements"
+import { readOpenCodeDefaults, writeOpenCodeDefaults } from "./opencode-defaults"
+import { makeOpenCodeSettings } from "./opencode-settings"
 import { getTask, listTasks, saveTask } from "./task-store"
 
 const hostname = "127.0.0.1"
@@ -61,7 +63,7 @@ const AgentRunHandlers = HttpApiBuilder.group(Api, "agentRuns", (handlers) =>
   }),
 )
 
-const requireLocalImproveRequest = Effect.gen(function*() {
+const requireLocalRequest = Effect.gen(function*() {
   const { headers } = yield* HttpServerRequest.HttpServerRequest
   const { host, origin } = headers
   if (host === undefined || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)
@@ -75,12 +77,45 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
     const db = yield* Database
     const handleQueueStorage = handleStorage("Improve queue storage failed")
     return handlers
-      .handle("list", () => requireLocalImproveRequest.pipe(
+      .handle("list", () => requireLocalRequest.pipe(
         Effect.andThen(listImprovements(db).pipe(handleQueueStorage)),
       ))
-      .handle("enqueue", ({ payload }) => requireLocalImproveRequest.pipe(
+      .handle("enqueue", ({ payload }) => requireLocalRequest.pipe(
         Effect.andThen(enqueueImprovement(db, payload).pipe(handleQueueStorage)),
       ))
+  }),
+)
+
+const SettingsHandlers = (root: string) => HttpApiBuilder.group(Api, "settings", (handlers) =>
+  Effect.gen(function*() {
+    const db = yield* Database
+    const settings = yield* makeOpenCodeSettings(root)
+    const handleSettings = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
+      Effect.andThen(operation.pipe(
+        Effect.timeout("8 seconds"),
+        Effect.mapError((error) => error instanceof InvalidOpenCodeSelection
+          ? error
+          : new HttpApiError.ServiceUnavailable({})),
+      )),
+    )
+    const readOnly = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
+      Effect.andThen(operation.pipe(
+        Effect.timeout("8 seconds"),
+        Effect.mapError(() => new HttpApiError.ServiceUnavailable({})),
+      )),
+    )
+
+    return handlers
+      .handle("read", () => readOnly(Effect.all({ defaults: readOpenCodeDefaults(db), catalog: settings.catalog })))
+      .handle("save", ({ payload }) => handleSettings(settings.validate(payload).pipe(
+        Effect.andThen(writeOpenCodeDefaults(db, payload)),
+      )))
+      .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
+      .handle("startChatGpt", () => handleSettings(settings.begin))
+      .handle("chatGptStatus", ({ params }) => readOnly(settings.status(params.id).pipe(
+        Effect.map((status) => ({ status })),
+      )))
+      .handle("cancelChatGpt", ({ params }) => readOnly(settings.cancel(params.id)))
   }),
 )
 
@@ -115,7 +150,7 @@ const program = Effect.gen(function*() {
   }
 
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
-    Layer.provide(Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers)),
+    Layer.provide(Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers(root))),
     Layer.provide(configuredDatabaseLayer(root)),
   )
   const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))
