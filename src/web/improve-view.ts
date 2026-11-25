@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import type { Improvement } from "../api"
+import type { Improvement, ImprovementAction } from "../api"
+import { queuedImprovements } from "./improve"
 import { Message, type Model } from "./model"
 
 const labels = {
@@ -10,13 +11,67 @@ const labels = {
   failed: "Failed",
   interrupted: "Interrupted",
   skipped: "Skipped",
+  stopped: "Stopped",
+  cancelled: "Cancelled",
+  stopping: "Stopping…",
+  cancelling: "Cancelling…",
+}
+
+type QueueControls = {
+  readonly busy: boolean
+  readonly draggedId: number | null
+  readonly dropTarget: number | null
+  readonly up?: number | undefined
+  readonly down?: number | undefined
 }
 
 const runView = (
-  run: Improvement, hasRetry: boolean, retrying: number | null, h: HtmlBuilder<Message>,
+  run: Improvement, hasRetry: boolean, retrying: number | null, h: HtmlBuilder<Message>, queue?: QueueControls,
 ) => {
-  const status = run.status === "done" ? run.outcome ?? "interrupted" : run.status
-  return h.div([h.Class("improve-run"), h.Key(run.requestId)], [
+  const status = run.control === "stop" ? "stopping" : run.control === "cancel" ? "cancelling"
+    : run.status === "done" ? run.outcome ?? "interrupted" : run.status
+  const movable = queue !== undefined && (queue.up !== undefined || queue.down !== undefined)
+  const control = (action: ImprovementAction, label: string, disabled = false) => h.button([
+    h.Class("button button--compact"),
+    h.Type("button"),
+    h.AriaLabel(`${label} run #${run.id}`),
+    h.Disabled(disabled || queue?.busy === true),
+    h.OnClick(Message.ClickedImprovementControl({ id: run.id, action })),
+  ], [label])
+  const move = (label: string, glyph: string, target: number | undefined) => h.button([
+    h.Class("button button--compact improve-run__move"),
+    h.Type("button"),
+    h.AriaLabel(`Move run #${run.id} ${label}`),
+    h.Title(`Move ${label}`),
+    h.Disabled(target === undefined || queue?.busy === true),
+    h.OnClick(Message.MovedImprovement({ id: run.id, target: target ?? run.id })),
+  ], [glyph])
+  return h.div([
+    h.Class([
+      "improve-run",
+      queue === undefined ? "" : "improve-run--active",
+      movable ? "improve-run--movable" : "",
+      queue?.draggedId === run.id ? "improve-run--dragging" : "",
+      queue?.dropTarget === run.id ? "improve-run--drop-target" : "",
+    ].filter(Boolean).join(" ")),
+    h.Key(run.requestId),
+    ...(movable ? [
+      h.AllowDrop(),
+      h.OnDragEnter(Message.EnteredImprovementDropTarget({ id: run.id })),
+      h.OnDragLeave(Message.LeftImprovementDropTarget({ id: run.id })),
+      h.OnDrop(Message.DroppedImprovement({ target: run.id })),
+    ] : []),
+  ], [
+    ...(movable ? [
+      h.div([
+        h.Class("improve-run__grip"),
+        h.AriaHidden(true),
+        h.Title("Drag to reorder"),
+        h.Draggable(!queue.busy),
+        h.OnDragStart(Message.DraggedImprovement({ id: run.id })),
+        h.OnDragEnd(Message.EndedImprovementDrag()),
+      ], ["⠿"]),
+    ] : []),
     h.details([h.Class("improve-run__details")], [
       h.summary([h.Class("improve-run__summary")], [
         h.span([h.Class("improve-run__prompt")], [run.prompt]),
@@ -36,6 +91,14 @@ const runView = (
         ]),
       ]),
     ]),
+    ...(queue === undefined ? [] : [
+      h.div([h.Class("improve-run__controls")], [
+        ...(movable ? [move("up", "↑", queue.up), move("down", "↓", queue.down)] : []),
+        ...(run.status === "running" ? [control("stop", "Stop", run.control !== null)] : []),
+        ...(status === "stopped" ? [control("start", "Start")] : []),
+        control("cancel", "Cancel", run.control === "cancel"),
+      ]),
+    ]),
     ...(status !== "failed" || hasRetry ? [] : [
       h.button([
         h.Class("button button--compact improve-run__retry"),
@@ -49,8 +112,13 @@ const runView = (
 }
 
 export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html => {
-  const empty = improve.loaded ? "No requests yet." : improve.loadFailed ? "History unavailable." : "Loading history…"
+  const empty = improve.loaded ? "No finished runs yet." : improve.loadFailed ? "History unavailable." : "Loading history…"
   const retried = new Set(improve.requests.map((run) => run.retryOf))
+  const queued = queuedImprovements(improve.requests)
+  const running = improve.requests.filter((run) => run.status === "running")
+  const stopped = improve.requests.filter((run) => run.outcome === "stopped")
+  const history = improve.requests.filter((run) => run.status === "done" && run.outcome !== "stopped")
+  const queueControls = { busy: improve.queueMutation, draggedId: improve.draggedId, dropTarget: improve.dropTarget }
   return h.main([h.Class("workspace improve")], [
     h.div([h.Class("workspace__heading")], [
       h.div([], [
@@ -85,26 +153,47 @@ export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html =
           ]),
         ]),
       ]),
-      h.section([h.Class("panel"), h.AriaLabel("Improvement history")], [
-        h.div([h.Class("panel__heading")], [
-          h.h2([h.Class("panel__title")], ["Run history"]),
-          h.button([
-            h.Class("button button--compact"),
-            h.Type("button"),
-            h.Disabled(improve.loading || improve.sending),
-            h.OnClick(Message.RefreshImprove()),
-          ], ["Refresh"]),
+      h.div([h.Class("improve__runs")], [
+        h.section([h.Class("panel"), h.AriaLabel("Improve queue")], [
+          h.div([h.Class("panel__heading")], [
+            h.h2([h.Class("panel__title")], ["Queue"]),
+            h.button([
+              h.Class("button button--compact"),
+              h.Type("button"),
+              h.Disabled(improve.loading || improve.sending || improve.queueMutation),
+              h.OnClick(Message.RefreshImprove()),
+            ], ["Refresh"]),
+          ]),
+          ...(improve.loadFailed ? [
+            h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], ["Could not refresh Improve runs."]),
+          ] : []),
+          ...(improve.queueError === null ? [] : [
+            h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], [improve.queueError]),
+          ]),
+          running.length + queued.length + stopped.length === 0
+            ? h.p([h.Class("improve__empty"), h.Role("status")], [
+              improve.loaded ? "No active runs." : improve.loadFailed ? "Queue unavailable." : "Loading queue…",
+            ])
+            : h.div([], [
+              ...running.map((run) => runView(run, false, null, h, queueControls)),
+              ...queued.map((run, index) => runView(run, false, null, h, {
+                ...queueControls,
+                up: queued[index - 1]?.id,
+                down: queued[index + 1]?.id,
+              })),
+              ...stopped.map((run) => runView(run, false, null, h, queueControls)),
+            ]),
         ]),
-        ...(improve.loadFailed ? [
-          h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], ["Could not refresh the run history."]),
-        ] : []),
-        ...(improve.retryError === null ? [] : [
-          h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], [improve.retryError]),
+        h.section([h.Class("panel"), h.AriaLabel("Improvement history")], [
+          h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Run history"])]),
+          ...(improve.retryError === null ? [] : [
+            h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], [improve.retryError]),
+          ]),
+          history.length === 0
+            ? h.p([h.Class("improve__empty"), h.Role("status")], [empty])
+            : h.div([h.Class("improve__history")], history.map((run) =>
+              runView(run, retried.has(run.id), improve.retrying, h))),
         ]),
-        improve.requests.length === 0
-          ? h.p([h.Class("improve__empty"), h.Role("status")], [empty])
-          : h.div([h.Class("improve__history")], improve.requests.map((run) =>
-            runView(run, retried.has(run.id), improve.retrying, h))),
       ]),
     ]),
   ])

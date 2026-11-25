@@ -46,7 +46,7 @@ Workers use the queue to track runs as `queued`, `running`, or `done`.
 | --- | --- | --- |
 | GET | `/api/agent-runs` | List runs in enqueue order |
 | POST | `/api/agent-runs` | Enqueue a run and return its ID |
-| POST | `/api/agent-runs/claim` | Claim the oldest queued run of the requested kind |
+| POST | `/api/agent-runs/claim` | Claim the first queued run of the requested kind |
 | POST | `/api/agent-runs/{id}/complete` | Mark a running entry done and release its slot |
 
 Enqueue and claim both take `{"kind":"BUILD"}` or `{"kind":"DISCUSS"}`. Start work only after a successful claim. Claim returns `null` when there is no queued run of that kind or the BUILD slot is occupied. DISCUSS workers can claim and run in parallel with each other and with BUILD.
@@ -61,11 +61,15 @@ The worker uses your configured OpenCode model and credentials. It runs the buil
 
 In **Settings**, use **Sign in with ChatGPT**, then open the authorization link and finish sign-in in your browser. Settings can also save API keys for providers that use a single key. OpenCode stores these credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Improve defaults**, choose a model and one of its supported reasoning levels. Svipper stores that selection in SQLite and applies it when the worker starts each run. **Use OpenCode default** clears the selection. [OpenCode providers](https://opencode.ai/docs/providers/)
 
-Improve requests share the FIFO BUILD queue with external workers. The web server can restart while work continues. A stopped agent can leave partial changes. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
+In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
+
+Use **Stop** to pause a running request. **Start** puts it at the end of the queue and continues with the saved OpenCode session when its turn comes. **Cancel** removes a queued, running, or stopped request from the queue and records it in **Run history**. Both Stop and Cancel preserve edits already made in the working tree.
+
+The web server can restart while work continues. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
 
 Use **Retry** beside a failed run in **Run history** to queue the same prompt again. The original failure remains in the history. Each failed run can create one retry. If the retry also fails, use the button on that newer run.
 
-Svipper allows one queued or running Improve request per exact prompt. Existing queued duplicates appear as **Skipped** in the run history.
+Svipper allows one queued, running, or stopped Improve request per exact prompt. Existing queued duplicates appear as **Skipped** in the run history.
 
 ## Task API
 

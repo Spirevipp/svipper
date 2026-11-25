@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
-import { Improvement, Task, TaskId, TaskPriority, TaskStatus } from "../api"
+import { Improvement, ImprovementAction, Task, TaskId, TaskPriority, TaskStatus } from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
 export const Draft = Schema.Struct({
@@ -25,11 +25,16 @@ const ImproveModel = Schema.Struct({
   requestId: Schema.NullOr(TaskId),
   sending: Schema.Boolean,
   loading: Schema.Boolean,
+  loadVersion: Schema.Int,
   loaded: Schema.Boolean,
   loadFailed: Schema.Boolean,
   sendError: Schema.NullOr(Schema.String),
   retrying: Schema.NullOr(Improvement.fields.id),
   retryError: Schema.NullOr(Schema.String),
+  queueMutation: Schema.Boolean,
+  queueError: Schema.NullOr(Schema.String),
+  draggedId: Schema.NullOr(Improvement.fields.id),
+  dropTarget: Schema.NullOr(Improvement.fields.id),
 })
 
 export const taskDraft = (task?: Task): Draft => ({
@@ -63,13 +68,22 @@ export const Message = defineMessageUnion({
   ChangedImprovePrompt: { prompt: Schema.String },
   SubmittedImprove: {},
   RefreshImprove: {},
-  ReceivedImprovements: { requests: Schema.Array(Improvement) },
-  FailedToLoadImprovements: {},
+  ReceivedImprovements: { requests: Schema.Array(Improvement), version: Schema.Int },
+  FailedToLoadImprovements: { version: Schema.Int },
   QueuedImprovement: { request: Improvement },
   FailedToQueueImprovement: { requestId: Schema.NullOr(TaskId), error: Schema.String },
   ClickedRetryImprovement: { id: Improvement.fields.id },
   RetriedImprovement: { request: Improvement },
   FailedToRetryImprovement: { error: Schema.String },
+  ClickedImprovementControl: { id: Improvement.fields.id, action: ImprovementAction },
+  DraggedImprovement: { id: Improvement.fields.id },
+  EnteredImprovementDropTarget: { id: Improvement.fields.id },
+  LeftImprovementDropTarget: { id: Improvement.fields.id },
+  EndedImprovementDrag: {},
+  DroppedImprovement: { target: Improvement.fields.id },
+  MovedImprovement: { id: Improvement.fields.id, target: Improvement.fields.id },
+  ChangedImprovementQueue: { requests: Schema.Array(Improvement) },
+  FailedToChangeImprovementQueue: { error: Schema.String },
   ClickedTheme: {},
   StoredTheme: {},
   ClickedRefresh: {},

@@ -1,0 +1,26 @@
+.improve__runs { display: grid; gap: 1rem; min-width: 0; }
+.improve-run--movable { grid-template-columns: 2rem minmax(0, 1fr) auto; }
+.improve-run--movable .improve-run__summary { padding-left: 0.25rem; }
+.improve-run--dragging { opacity: 0.55; }
+.improve-run--drop-target { outline: 1px solid var(--selection); outline-offset: -1px; }
+.improve-run__controls { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.45rem 0.75rem 0.45rem 0; }
+.improve-run__move { min-width: 1.8rem; }
+.improve-run__grip {
+  display: grid;
+  place-items: center;
+  min-height: 2.5rem;
+  cursor: grab;
+  color: var(--muted);
+  font-size: 1.15rem;
+  user-select: none;
+}
+.improve-run__grip:active { cursor: grabbing; }
+.improve-run__status--stopped, .improve-run__status--stopping, .improve-run__status--cancelling { color: var(--warning); }
+.improve-run__status--cancelled { color: var(--muted); }
+
+@media (max-width: 32rem) {
+  .improve-run--active { grid-template-columns: minmax(0, 1fr); }
+  .improve-run--movable { grid-template-columns: 2rem minmax(0, 1fr); }
+  .improve-run__controls { grid-column: -2 / -1; margin: 0 0.75rem 0.6rem 1.1rem; }
+  .improve-run--movable .improve-run__controls { margin-left: 0.25rem; }
+}

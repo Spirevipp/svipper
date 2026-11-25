@@ -7,6 +7,7 @@ import { Flags, flags, init, Message, Model, update, view } from "./main"
 import { settingsSubscriptions } from "./settings"
 import { browserResources } from "./services"
 import "./style.css"
+import "./improve-queue.css"
 
 const application = Runtime.makeApplication({
   Model,

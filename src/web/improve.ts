@@ -4,7 +4,8 @@ import { Command, Subscription } from "foldkit"
 
 import {
   Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementInput,
-  ImprovementNotFailed, ImprovementNotFound, TaskId,
+  ImprovementAction, ImprovementControlConflict, ImprovementNotFailed, ImprovementNotFound,
+  ImprovementOrder, ImprovementOrderConflict, TaskId,
 } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
@@ -13,15 +14,19 @@ const alreadyQueued = (error: ImprovementAlreadyQueued) =>
   `This prompt already has an active run (#${error.id}).`
 
 export const FetchImprovements = Command.define("FetchImprovements", {
+  args: { version: Schema.Int },
   messages: [Message.ReceivedImprovements, Message.FailedToLoadImprovements],
-  execute: Effect.gen(function*() {
+  execute: ({ version }) => Effect.gen(function*() {
     const client = yield* BrowserApi
-    return Message.ReceivedImprovements({ requests: yield* client.improve.list() })
+    return Message.ReceivedImprovements({ requests: yield* client.improve.list(), version })
   }).pipe(
     Effect.timeout("10 seconds"),
-    Effect.catch(() => Effect.succeed(Message.FailedToLoadImprovements())),
+    Effect.catch(() => Effect.succeed(Message.FailedToLoadImprovements({ version }))),
   ),
 })
+
+export const queuedImprovements = (requests: readonly Improvement[]) =>
+  requests.filter((run) => run.status === "queued").toSorted((a, b) => a.queuePosition - b.queuePosition || a.id - b.id)
 
 export const QueueImprovement = Command.define("QueueImprovement", {
   args: { prompt: Schema.String, requestId: Schema.NullOr(TaskId) },
@@ -69,6 +74,44 @@ export const RetryImprovement = Command.define("RetryImprovement", {
         ? "This run is no longer eligible for retry. Refresh the run history."
         : error instanceof ImprovementAlreadyQueued ? alreadyQueued(error)
         : "Could not confirm the retry. You can retry again without creating a duplicate.",
+    }))),
+  ),
+})
+
+const queueMessages = [Message.ChangedImprovementQueue, Message.FailedToChangeImprovementQueue] as const
+
+export const ControlImprovement = Command.define("ControlImprovement", {
+  args: { id: Improvement.fields.id, action: ImprovementAction },
+  messages: queueMessages,
+  execute: ({ id, action }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    const run = yield* client.improve.control({
+      params: { id }, headers: { "x-svipper-intent": "improve" }, payload: { action },
+    })
+    return Message.ChangedImprovementQueue({ requests: [run] })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => Effect.succeed(Message.FailedToChangeImprovementQueue({
+      error: error instanceof ImprovementControlConflict || error instanceof ImprovementNotFound
+        ? `Run #${id} changed before the action could be applied.`
+        : `Could not confirm the action for run #${id}.`,
+    }))),
+  ),
+})
+
+export const ReorderImprovements = Command.define("ReorderImprovements", {
+  args: ImprovementOrder.fields,
+  messages: queueMessages,
+  execute: (payload) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    const requests = yield* client.improve.reorder({ headers: { "x-svipper-intent": "improve" }, payload })
+    return Message.ChangedImprovementQueue({ requests })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => Effect.succeed(Message.FailedToChangeImprovementQueue({
+      error: error instanceof ImprovementOrderConflict
+        ? "The queue changed while you were reordering it. Try again."
+        : "Could not confirm the new queue order.",
     }))),
   ),
 })

@@ -26,6 +26,7 @@ test("queue commands use an injected HTTP client and random source", async () =>
   const queued = {
     id: 2, retryOf: null, prompt, requestId, status: "queued", outcome: null, detail: null,
     sessionId: null, queuedAt: 0, finishedAt: null,
+    queuePosition: 2, control: null,
   }
   const api = apiLayer((request, url) => {
     assert.equal(url.pathname, "/api/improve")

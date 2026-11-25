@@ -3,7 +3,9 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
 import { InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
-import { FetchImprovements, QueueImprovement, RetryImprovement } from "./improve"
+import {
+  ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
+} from "./improve"
 import { Draft, Message, Model, taskDraft, Theme } from "./model"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
@@ -91,8 +93,9 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, saving: false, error: null,
     settings: initialSettings,
     improve: {
-      requests: [], prompt: "", requestId: null, sending: false, loading: false,
+      requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
       loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
+      queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
     },
   },
   commands: [FetchTasks()],
@@ -112,9 +115,37 @@ const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
     : { model: { ...model, draft: edit(model.draft), dirty: true, error: null } }
 
 const refreshImprovements = (model: Model) =>
-  model.improve.loading || model.improve.sending
+  model.improve.loading || model.improve.sending || model.improve.queueMutation || model.improve.draggedId !== null
     ? { model }
-    : { model: { ...model, improve: { ...model.improve, loading: true } }, commands: [FetchImprovements()] }
+    : {
+      model: { ...model, improve: { ...model.improve, loading: true } },
+      commands: [FetchImprovements({ version: model.improve.loadVersion })],
+    }
+
+const beginQueueChange = (model: Model) => ({
+  ...model,
+  improve: {
+    ...model.improve,
+    queueMutation: true,
+    queueError: null,
+    draggedId: null,
+    dropTarget: null,
+    loading: false,
+    loadVersion: model.improve.loadVersion + 1,
+  },
+})
+
+const moveImprovement = (model: Model, id: number | null, target: number) => {
+  const next = { ...model, improve: { ...model.improve, draggedId: null, dropTarget: null } }
+  if (id === null || id === target || model.improve.queueMutation) return { model: next }
+  const expected = queuedImprovements(model.improve.requests).map((run) => run.id)
+  const from = expected.indexOf(id)
+  const to = expected.indexOf(target)
+  if (from === -1 || to === -1) return { model: next }
+  const order = expected.filter((runId) => runId !== id)
+  order.splice(to, 0, id)
+  return { model: beginQueueChange(next), commands: [ReorderImprovements({ expected, order })] }
+}
 
 export const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, BrowserResources>>(message, {
@@ -123,7 +154,7 @@ export const update = (model: Model, message: Message) =>
       return { ...next, model: { ...model, settings: next.model } }
     },
     SelectedPage: ({ page }) => {
-      const next = { ...model, page }
+      const next = { ...model, page, improve: { ...model.improve, draggedId: null, dropTarget: null } }
       if (page === "settings") {
         const settings = refreshSettings(model.settings)
         return { ...settings, model: { ...next, settings: settings.model } }
@@ -142,7 +173,8 @@ export const update = (model: Model, message: Message) =>
       }
     },
     RefreshImprove: () => model.page === "improve" ? refreshImprovements(model) : { model },
-    ReceivedImprovements: ({ requests }) => {
+    ReceivedImprovements: ({ requests, version }) => {
+      if (version !== model.improve.loadVersion) return { model }
       const received = new Set(requests.map((request) => request.id))
       const accepted = model.improve.requests.filter((request) => !received.has(request.id))
       return { model: {
@@ -150,7 +182,7 @@ export const update = (model: Model, message: Message) =>
         improve: { ...model.improve, requests: [...accepted, ...requests], loading: false, loaded: true, loadFailed: false },
       } }
     },
-    FailedToLoadImprovements: () => ({
+    FailedToLoadImprovements: ({ version }) => version !== model.improve.loadVersion ? { model } : ({
       model: { ...model, improve: { ...model.improve, loading: false, loadFailed: true } },
     }),
     QueuedImprovement: ({ request }) => ({
@@ -183,6 +215,35 @@ export const update = (model: Model, message: Message) =>
     }),
     FailedToRetryImprovement: ({ error }) => ({
       model: { ...model, improve: { ...model.improve, retrying: null, retryError: error } },
+    }),
+    ClickedImprovementControl: ({ id, action }) => model.improve.queueMutation ? { model } : {
+      model: beginQueueChange(model),
+      commands: [ControlImprovement({ id, action })],
+    },
+    DraggedImprovement: ({ id }) => model.improve.queueMutation ? { model } : ({
+      model: { ...model, improve: { ...model.improve, draggedId: id } },
+    }),
+    EnteredImprovementDropTarget: ({ id }) => model.improve.draggedId === null || model.improve.draggedId === id
+      ? { model }
+      : { model: { ...model, improve: { ...model.improve, dropTarget: id } } },
+    LeftImprovementDropTarget: ({ id }) => model.improve.dropTarget !== id
+      ? { model }
+      : { model: { ...model, improve: { ...model.improve, dropTarget: null } } },
+    EndedImprovementDrag: () => ({
+      model: { ...model, improve: { ...model.improve, draggedId: null, dropTarget: null } },
+    }),
+    DroppedImprovement: ({ target }) => moveImprovement(model, model.improve.draggedId, target),
+    MovedImprovement: ({ id, target }) => moveImprovement(model, id, target),
+    ChangedImprovementQueue: ({ requests }) => {
+      const changed = new Map(requests.map((run) => [run.id, run]))
+      return refreshImprovements({ ...model, improve: {
+        ...model.improve,
+        requests: model.improve.requests.map((run) => changed.get(run.id) ?? run),
+        queueMutation: false,
+      } })
+    },
+    FailedToChangeImprovementQueue: ({ error }) => refreshImprovements({
+      ...model, improve: { ...model.improve, queueMutation: false, queueError: error },
     }),
     ClickedTheme: () => {
       const theme = model.theme === "dark" ? "light" : "dark"
