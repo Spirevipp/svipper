@@ -1,5 +1,5 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
-import { Config, Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Config, Context, Effect, FileSystem, Layer, Option, Path } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { HttpRouter, HttpServer, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -51,6 +51,9 @@ const program = Effect.gen(function*() {
     const vite = yield* DevelopmentServer
     yield* vite.start({ root, hostname, port, apiUrl: HttpServer.formatAddress(address) })
   }
+
+  const readyFile = yield* Config.option(Config.String("SVIPPER_WEB_READY_FILE"))
+  if (Option.isSome(readyFile)) yield* fs.writeFileString(readyFile.value, "ready")
 
   yield* Effect.never
 }).pipe(Effect.scoped, Effect.provide(BunServices.layer))

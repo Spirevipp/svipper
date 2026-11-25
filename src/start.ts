@@ -1,0 +1,42 @@
+import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { Effect, FileSystem, Path } from "effect"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+
+const exited = (name: string, child: ChildProcessSpawner.ChildProcessHandle) => child.exitCode.pipe(
+  Effect.flatMap((code) => Effect.fail(new Error(`Svipper ${name} exited (code ${code}).`))),
+)
+
+const program = Effect.gen(function*() {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const root = path.resolve(import.meta.dir, "..")
+  const handoff = yield* fs.makeTempDirectoryScoped({ prefix: "svipper-start-" })
+  const readyFile = path.join(handoff, "web-ready")
+  const dev = Bun.argv.includes("--dev")
+  const childOptions = {
+    cwd: root,
+    extendEnv: true,
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+    forceKillAfter: "25 seconds",
+  } as const
+
+  const web = yield* spawner.spawn(ChildProcess.make(
+    process.execPath,
+    dev ? ["--watch", "src/server.ts", "--dev"] : ["src/server.ts"],
+    { ...childOptions, env: { SVIPPER_WEB_READY_FILE: readyFile } },
+  ))
+
+  // Only start the worker once this web process has bound its port and migrated SQLite.
+  const waitForWeb = Effect.gen(function*() {
+    while (!(yield* fs.exists(readyFile))) yield* Effect.sleep("50 millis")
+  }).pipe(Effect.timeout("30 seconds"))
+  yield* Effect.raceFirst(waitForWeb, exited("web server", web))
+
+  const worker = yield* spawner.spawn(ChildProcess.make(process.execPath, ["src/improve-worker.ts"], childOptions))
+  yield* Effect.raceFirst(exited("web server", web), exited("Improve worker", worker))
+}).pipe(Effect.scoped, Effect.provide(BunServices.layer))
+
+BunRuntime.runMain(program)

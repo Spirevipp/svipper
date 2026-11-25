@@ -2,7 +2,7 @@ import { Context, Data, type Effect, type Redacted } from "effect"
 
 import type {
   AgentRun, AgentRunKind, AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning,
-  ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadySubmitted,
+  ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   InvalidPrerequisites, OpenCodeCatalog, OpenCodeDefaults, Task, TaskConflict, TaskInput, TaskNotFound,
 } from "./api"
@@ -35,8 +35,10 @@ export class AgentQueue extends Context.Service<AgentQueue, {
 
 export class ImprovementStore extends Context.Service<ImprovementStore, {
   readonly list: Effect.Effect<readonly Improvement[], StorageError>
-  readonly enqueue: (input: ImprovementInput) => Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted>
-  readonly retry: (id: number) => Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed>
+  readonly enqueue: (input: ImprovementInput) =>
+    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ImprovementAlreadyQueued>
+  readonly retry: (id: number) =>
+    Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed | ImprovementAlreadyQueued>
   readonly claim: Effect.Effect<Improvement | null, StorageError>
   readonly recordSession: (id: number, sessionId: string) => Effect.Effect<void, StorageError>
   readonly finish: (id: number, outcome: ImprovementOutcome, detail: string) => Effect.Effect<boolean, StorageError>

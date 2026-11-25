@@ -7,7 +7,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { agentQueueLayer } from "./agent-queue"
-import { AgentRunManagedByImprove, ImprovementAlreadySubmitted, ImprovementNotFailed, ImprovementNotFound } from "./api"
+import {
+  AgentRunManagedByImprove, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementNotFailed,
+  ImprovementNotFound,
+} from "./api"
 import { databaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
 import { processNextImprovement } from "./run-improvement"
@@ -86,6 +89,23 @@ test("a stopped Improve worker records interruption without rerunning the prompt
     expect((yield* queue.list)[0]?.status).toBe("done")
     expect(yield* store.claim).toBeNull()
   }).pipe(Effect.scoped))
+})
+
+test("identical prompts cannot queue concurrently and may be submitted again after completion", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* ImprovementStore
+    const prompt = "Polish the graph actions."
+    const first = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt })
+    const enqueueAgain = store.enqueue({ requestId: crypto.randomUUID(), prompt })
+    expect(yield* Effect.flip(enqueueAgain)).toEqual(new ImprovementAlreadyQueued({ id: first.id }))
+    expect((yield* store.claim)?.id).toBe(first.id)
+    expect(yield* Effect.flip(enqueueAgain)).toEqual(new ImprovementAlreadyQueued({ id: first.id }))
+    yield* store.finish(first.id, "failed", "Retry after updating settings.")
+    const second = yield* enqueueAgain
+    expect(second.id).not.toBe(first.id)
+    expect(yield* Effect.flip(store.retry(first.id))).toEqual(new ImprovementAlreadyQueued({ id: second.id }))
+    expect(yield* store.list).toHaveLength(2)
+  }))
 })
 
 test("retrying a failed run creates one new queue entry across connections", async () => {

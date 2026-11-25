@@ -23,6 +23,8 @@ bun run start
 
 Set `PORT` to override the public port in either mode. SQLite defaults to `.data/svipper.sqlite`. Set `SVIPPER_DB_PATH` to use a different file. Bun skips dependency lifecycle scripts through `bunfig.toml` and uses isolated linking for Svipper's and OpenCode's Effect runtimes. Run `bun run typecheck` to check the application entry points.
 
+Both commands launch the web server and Improve worker. Development reloads restart the web server while the worker continues processing its current run.
+
 ## Code and references
 
 - `src/server.ts` owns the server lifecycle through Effect. `src/api.ts` defines the shared HTTP contract used by the API implementation and Foldkit command.
@@ -53,19 +55,17 @@ Report completion when the agent has stopped. Completion can be retried for the 
 
 ## Improve Svipper
 
-Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it. Run the worker in a separate terminal from the same checkout:
+Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it.
 
-```sh
-bun run improve:worker
-```
-
-The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. If you override `SVIPPER_DB_PATH`, use the same value for the web server and worker.
+The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. The web server and worker inherit the same SQLite configuration. For a standalone worker, run `bun run improve:worker` with the same `SVIPPER_DB_PATH` as the server.
 
 In **Settings**, use **Sign in with ChatGPT**, then open the authorization link and finish sign-in in your browser. Settings can also save API keys for providers that use a single key. OpenCode stores these credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Improve defaults**, choose a model and one of its supported reasoning levels. Svipper stores that selection in SQLite and applies it when the worker starts each run. **Use OpenCode default** clears the selection. [OpenCode providers](https://opencode.ai/docs/providers/)
 
 Improve requests share the FIFO BUILD queue with external workers. The web server can restart while work continues. A stopped agent can leave partial changes. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
 
 Use **Retry** beside a failed run in **Run history** to queue the same prompt again. The original failure remains in the history. Each failed run can create one retry. If the retry also fails, use the button on that newer run.
+
+Svipper allows one queued or running Improve request per exact prompt. Existing queued duplicates appear as **Skipped** in the run history.
 
 ## Task API
 

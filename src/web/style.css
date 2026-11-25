@@ -347,9 +347,7 @@
 
 .improve__grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
 .improve__form, .improve__empty { padding: 1.1rem; }
-.improve__empty, .improve__hint { color: var(--muted); font-size: 0.83rem; }
-.improve__empty { margin: 0; }
-.improve__hint { margin: 0.8rem 0 0; overflow-wrap: anywhere; }
+.improve__empty { margin: 0; color: var(--muted); font-size: 0.83rem; }
 .improve__prompt { min-height: 10rem; }
 .improve__actions { margin-top: 1rem; }
 .improve__error--history { margin: 0.8rem 1.1rem; }

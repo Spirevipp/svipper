@@ -54,13 +54,13 @@ export const improvements = sqliteTable("improvements", {
   prompt: text().notNull(),
   queuedAt: integer("queued_at").notNull(),
   sessionId: text("session_id"),
-  outcome: text({ enum: ["succeeded", "failed", "interrupted"] }),
+  outcome: text({ enum: ["succeeded", "failed", "interrupted", "skipped"] }),
   detail: text(),
   finishedAt: integer("finished_at"),
 }, (improvement) => [
   uniqueIndex("improvements_one_retry_per_run").on(improvement.retryOf),
   check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
-  check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted')`),
+  check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted', 'skipped')`),
 ])
 
 export const opencodeSettings = sqliteTable("opencode_settings", {

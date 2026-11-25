@@ -1,11 +1,11 @@
-import { and, desc, eq, getColumns } from "drizzle-orm"
+import { and, asc, desc, eq, getColumns, inArray } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
 import { claimAgentRun } from "./agent-queue"
 import {
-  ImprovementAlreadySubmitted, ImprovementNotFailed, ImprovementNotFound,
+  ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementNotFailed, ImprovementNotFound,
   type Improvement, type ImprovementInput, type ImprovementOutcome,
 } from "./api"
 import { agentRuns, improvements } from "./schema"
@@ -18,6 +18,16 @@ const readImprovements = (db: Pick<EffectSQLiteBunDatabase, "select">) =>
 
 const listImprovements = (db: EffectSQLiteBunDatabase) =>
   readImprovements(db).orderBy(desc(improvements.id))
+
+const requireDistinctPrompt = Effect.fn("requireDistinctPrompt")(function*(
+  tx: Pick<EffectSQLiteBunDatabase, "select">,
+  prompt: string,
+) {
+  const active = yield* readImprovements(tx)
+    .where(and(eq(improvements.prompt, prompt), inArray(agentRuns.status, ["queued", "running"])))
+    .orderBy(asc(improvements.id)).limit(1).get()
+  if (active !== undefined) return yield* new ImprovementAlreadyQueued({ id: active.id })
+})
 
 const insertImprovement = Effect.fn("insertImprovement")(function*(
   tx: Pick<EffectSQLiteBunDatabase, "insert">,
@@ -39,6 +49,7 @@ const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput
       if (existing.prompt !== input.prompt) return yield* new ImprovementAlreadySubmitted({})
       return existing
     }
+    yield* requireDistinctPrompt(tx, input.prompt)
     return yield* insertImprovement(tx, input)
   }))
 
@@ -52,6 +63,7 @@ const retryImprovement = (db: EffectSQLiteBunDatabase, id: number, newId: Effect
     const existing = yield* readImprovements(tx).where(eq(improvements.retryOf, id)).get()
     if (existing !== undefined) return existing
 
+    yield* requireDistinctPrompt(tx, original.prompt)
     const requestId = yield* newId
     return yield* insertImprovement(tx, { requestId, prompt: original.prompt }, id)
   }))

@@ -9,6 +9,7 @@ const labels = {
   succeeded: "Completed",
   failed: "Failed",
   interrupted: "Interrupted",
+  skipped: "Skipped",
 }
 
 const runView = (
@@ -81,9 +82,6 @@ export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html =
               h.Type("submit"),
               h.Disabled(improve.sending || improve.prompt.trim().length === 0),
             ], [improve.sending ? "Queuing…" : "Queue request"]),
-          ]),
-          h.p([h.Class("improve__hint")], [
-            "Start the OpenCode worker with ", h.code([], ["bun run improve:worker"]), ".",
           ]),
         ]),
       ]),

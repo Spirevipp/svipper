@@ -61,7 +61,7 @@ export const AgentRun = Schema.Struct({
 export const ImprovementPrompt = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(12_000))
 export const ImprovementInput = Schema.Struct({ requestId: TaskId, prompt: ImprovementPrompt })
 export type ImprovementInput = typeof ImprovementInput.Type
-export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted"])
+export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted", "skipped"])
 export type ImprovementOutcome = typeof ImprovementOutcome.Type
 export const Improvement = Schema.Struct({
   ...ImprovementInput.fields,
@@ -78,6 +78,10 @@ export type Improvement = typeof Improvement.Type
 
 export class ImprovementAlreadySubmitted extends Schema.TaggedError<ImprovementAlreadySubmitted>()(
   "ImprovementAlreadySubmitted", {}, { httpApiStatus: 409 },
+) {}
+
+export class ImprovementAlreadyQueued extends Schema.TaggedError<ImprovementAlreadyQueued>()(
+  "ImprovementAlreadyQueued", { id: AgentRunId }, { httpApiStatus: 409 },
 ) {}
 
 export class ImprovementNotFound extends Schema.TaggedError<ImprovementNotFound>()(
@@ -199,13 +203,13 @@ export const Api = HttpApi.make("Svipper").add(
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       payload: ImprovementInput,
       success: Improvement.pipe(HttpApiSchema.status(202)),
-      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, Unavailable],
+      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, ImprovementAlreadyQueued, Unavailable],
     }),
     HttpApiEndpoint.post("retry", "/api/improve/:id/retry", {
       params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       success: Improvement.pipe(HttpApiSchema.status(202)),
-      error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementNotFailed, Unavailable],
+      error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementNotFailed, ImprovementAlreadyQueued, Unavailable],
     }),
   ),
   HttpApiGroup.make("settings").add(
