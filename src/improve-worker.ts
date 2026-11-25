@@ -15,7 +15,7 @@ const program = Effect.gen(function*() {
   const stores = Layer.merge(improvementStoreLayer, openCodeDefaultsStoreLayer)
     .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
   const worker = improvementRunnerLayer(root).pipe(
-    Layer.provide(openCodeHostLayer()),
+    Layer.provide(openCodeHostLayer(root)),
     Layer.provideMerge(stores),
   )
   yield* runWorker(Bun.argv.slice(2), root).pipe(Effect.provide(worker))

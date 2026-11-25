@@ -31,7 +31,7 @@ const program = Effect.gen(function*() {
 
   const stores = Layer.mergeAll(storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer)
     .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
-  const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCodeHostLayer()))
+  const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCodeHostLayer(root)))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(httpHandlers),
     Layer.provide([stores, settings]),

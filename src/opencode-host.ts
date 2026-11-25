@@ -1,5 +1,5 @@
 import type { OpenCode } from "@opencode/sdk"
-import { Context, Effect, Layer, Redacted, Stream, type Scope } from "effect"
+import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope } from "effect"
 
 import type { ChatGptAuthorization, ChatGptStatus, OpenCodeModel } from "./api"
 import { OpenCodeError } from "./services"
@@ -172,13 +172,24 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
   }
 }
 
-export const openCodeHostLayer = (options?: OpenCode.CreateOptions | undefined) => Layer.succeed(
+export const openCodeHostLayer = (root: string) => Layer.effect(
   OpenCodeHost,
-  OpenCodeHost.of({
-    open: (root) => Effect.acquireRelease(
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const data = path.join(root, ".data")
+    const database = { path: path.join(data, "opencode.sqlite") }
+    const create = fs.makeDirectory(data, { recursive: true, mode: 0o700 }).pipe(
+      Effect.mapError((cause) => new OpenCodeError({ cause })),
       // Use promises at the boundary so the SDK keeps its own pinned Effect runtime.
-      sdk(async () => (await import("@opencode/sdk")).OpenCode.create(options)),
-      (client) => sdk(() => client.close()).pipe(Effect.orDie),
-    ).pipe(Effect.map((client) => locationClient(client, root))),
+      Effect.andThen(sdk(async () => (await import("@opencode/sdk")).OpenCode.create({ database }))),
+    )
+
+    return OpenCodeHost.of({
+      open: (directory) => Effect.acquireRelease(
+        create,
+        (client) => sdk(() => client.close()).pipe(Effect.orDie),
+      ).pipe(Effect.map((client) => locationClient(client, directory))),
+    })
   }),
 )
