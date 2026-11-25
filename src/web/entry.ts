@@ -1,5 +1,6 @@
 import { Runtime } from "foldkit"
 
+import { improveSubscriptions } from "./improve"
 import { Flags, flags, init, Message, Model, update, view } from "./main"
 import "./style.css"
 
@@ -9,6 +10,7 @@ const application = Runtime.makeApplication({
   init,
   update,
   view,
+  subscriptions: improveSubscriptions,
   container: document.getElementById("root"),
   devTools: { Message },
 })

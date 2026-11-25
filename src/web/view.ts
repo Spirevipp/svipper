@@ -2,6 +2,7 @@ import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority, TaskStatus } from "../api"
 import { layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { improveView } from "./improve-view"
 import { Message, type Draft, type Model } from "./model"
 
 const statusLabels = {
@@ -185,60 +186,76 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
+const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const taskCount = model.tasks.length
   const dependencyCount = model.tasks.reduce((count, task) => count + task.prerequisiteIds.length, 0)
 
-  return {
-    title: "Task graph · Svipper",
-    body: h.div([h.Class(model.theme === "light" ? "app app--light" : "app")], [
-      h.header([h.Class("app__header")], [
-        h.div([h.Class("app__header-inner")], [
-          h.span([h.Class("app__brand")], ["Svipper"]),
-          h.button([
-            h.Class("button button--compact"),
-            h.Type("button"),
-            h.OnClick(Message.ClickedTheme()),
-          ], [model.theme === "dark" ? "Light mode" : "Dark mode"]),
-        ]),
+  return h.main([h.Class("workspace")], [
+    h.div([h.Class("workspace__heading")], [
+      h.div([], [
+        h.h1([h.Class("workspace__title")], ["Task graph"]),
+        h.p([h.Class("workspace__description")], ["Arrows point from prerequisites to the tasks that depend on them."]),
       ]),
-      h.main([h.Class("workspace")], [
-        h.div([h.Class("workspace__heading")], [
-          h.div([], [
-            h.h1([h.Class("workspace__title")], ["Task graph"]),
-            h.p([h.Class("workspace__description")], ["Arrows point from prerequisites to the tasks that depend on them."]),
-          ]),
-          h.div([h.Class("workspace__actions")], [
-            h.button([
-              h.Class("button"),
-              h.Type("button"),
-              h.Disabled(model.loadState === "loading" || model.saving),
-              h.OnClick(Message.ClickedRefresh()),
-            ], ["Refresh"]),
-            h.button([
-              h.Class("button button--primary"),
-              h.Type("button"),
-              h.Disabled(model.saving),
-              h.OnClick(Message.ClickedNewTask()),
-            ], ["New task"]),
-          ]),
-        ]),
-        ...(model.loadState === "failed"
-          ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
-          : []),
-        h.div([h.Class("workspace__grid")], [
-          h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
-            h.div([h.Class("panel__heading")], [
-              h.h2([h.Class("panel__title")], ["Dependencies"]),
-              h.p([h.Class("graph__count"), h.Role("status")], [
-                `${taskCount} ${taskCount === 1 ? "task" : "tasks"} · ${dependencyCount} ${dependencyCount === 1 ? "link" : "links"}`,
-              ]),
-            ]),
-            graphView(model, h),
-          ]),
-          taskEditor(model, h),
-        ]),
+      h.div([h.Class("workspace__actions")], [
+        h.button([
+          h.Class("button"),
+          h.Type("button"),
+          h.Disabled(model.loadState === "loading" || model.saving),
+          h.OnClick(Message.ClickedRefresh()),
+        ], ["Refresh"]),
+        h.button([
+          h.Class("button button--primary"),
+          h.Type("button"),
+          h.Disabled(model.saving),
+          h.OnClick(Message.ClickedNewTask()),
+        ], ["New task"]),
       ]),
     ]),
-  }
+    ...(model.loadState === "failed"
+      ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
+      : []),
+    h.div([h.Class("workspace__grid")], [
+      h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
+        h.div([h.Class("panel__heading")], [
+          h.h2([h.Class("panel__title")], ["Dependencies"]),
+          h.p([h.Class("graph__count"), h.Role("status")], [
+            `${taskCount} ${taskCount === 1 ? "task" : "tasks"} · ${dependencyCount} ${dependencyCount === 1 ? "link" : "links"}`,
+          ]),
+        ]),
+        graphView(model, h),
+      ]),
+      taskEditor(model, h),
+    ]),
+  ])
 }
+
+export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
+  title: model.page === "improve" ? "Improve · Svipper" : "Task graph · Svipper",
+  body: h.div([h.Class(model.theme === "light" ? "app app--light" : "app")], [
+    h.header([h.Class("app__header")], [
+      h.div([h.Class("app__header-inner")], [
+        h.span([h.Class("app__brand")], ["Svipper"]),
+        h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views")], [
+          h.button([
+            h.Class("app__tab"),
+            h.Type("button"),
+            h.AriaPressed(String(model.page === "graph")),
+            h.OnClick(Message.SelectedPage({ page: "graph" })),
+          ], ["Task graph"]),
+          h.button([
+            h.Class("app__tab"),
+            h.Type("button"),
+            h.AriaPressed(String(model.page === "improve")),
+            h.OnClick(Message.SelectedPage({ page: "improve" })),
+          ], ["Improve"]),
+        ]),
+        h.button([
+          h.Class("button button--compact"),
+          h.Type("button"),
+          h.OnClick(Message.ClickedTheme()),
+        ], [model.theme === "dark" ? "Light mode" : "Dark mode"]),
+      ]),
+    ]),
+    model.page === "improve" ? improveView(model, h) : taskGraphView(model, h),
+  ]),
+})

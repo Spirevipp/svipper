@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
-import { Task, TaskId, TaskPriority, TaskStatus } from "../api"
+import { Improvement, Task, TaskId, TaskPriority, TaskStatus } from "../api"
 
 export const Draft = Schema.Struct({
   id: Schema.NullOr(TaskId),
@@ -16,6 +16,18 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type
 
 export const Theme = Schema.Literals(["dark", "light"])
+export const Page = Schema.Literals(["graph", "improve"])
+
+const ImproveModel = Schema.Struct({
+  requests: Schema.Array(Improvement),
+  prompt: Schema.String,
+  requestId: Schema.NullOr(TaskId),
+  sending: Schema.Boolean,
+  loading: Schema.Boolean,
+  loaded: Schema.Boolean,
+  loadFailed: Schema.Boolean,
+  sendError: Schema.NullOr(Schema.String),
+})
 
 export const taskDraft = (task?: Task): Draft => ({
   id: task?.id ?? null,
@@ -30,6 +42,8 @@ export const taskDraft = (task?: Task): Draft => ({
 
 export const Model = Schema.Struct({
   theme: Theme,
+  page: Page,
+  improve: ImproveModel,
   tasks: Schema.Array(Task),
   loadState: Schema.Literals(["loading", "ready", "failed"]),
   draft: Schema.NullOr(Draft),
@@ -40,6 +54,14 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
+  SelectedPage: { page: Page },
+  ChangedImprovePrompt: { prompt: Schema.String },
+  SubmittedImprove: {},
+  RefreshImprove: {},
+  ReceivedImprovements: { requests: Schema.Array(Improvement) },
+  FailedToLoadImprovements: {},
+  QueuedImprovement: { request: Improvement },
+  FailedToQueueImprovement: { requestId: Schema.NullOr(TaskId), error: Schema.String },
   ClickedTheme: {},
   StoredTheme: {},
   ClickedRefresh: {},

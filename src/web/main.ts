@@ -5,6 +5,7 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, Http, type Runtime, type Update } from "foldkit"
 
 import { Api, InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
+import { FetchImprovements, QueueImprovement } from "./improve"
 import { Draft, Message, Model, taskDraft, Theme } from "./model"
 export { Message, Model } from "./model"
 export { view } from "./view"
@@ -89,7 +90,13 @@ const SaveTask = Command.define("SaveTask", {
 })
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags> = ({ theme }) => ({
-  model: { theme, tasks: [], loadState: "loading", draft: null, dirty: false, saving: false, error: null },
+  model: {
+    theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, saving: false, error: null,
+    improve: {
+      requests: [], prompt: "", requestId: null, sending: false, loading: false,
+      loaded: false, loadFailed: false, sendError: null,
+    },
+  },
   commands: [FetchTasks()],
 })
 
@@ -106,8 +113,54 @@ const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
     ? { model }
     : { model: { ...model, draft: edit(model.draft), dirty: true, error: null } }
 
+const refreshImprovements = (model: Model) =>
+  model.improve.loading || model.improve.sending
+    ? { model }
+    : { model: { ...model, improve: { ...model.improve, loading: true } }, commands: [FetchImprovements()] }
+
 export const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message>>(message, {
+    SelectedPage: ({ page }) => {
+      const next = { ...model, page }
+      return page === "improve" ? refreshImprovements(next) : { model: next }
+    },
+    ChangedImprovePrompt: ({ prompt }) => model.improve.sending
+      ? { model }
+      : { model: { ...model, improve: { ...model.improve, prompt, requestId: null, sendError: null } } },
+    SubmittedImprove: () => {
+      const { prompt, requestId, sending } = model.improve
+      if (sending || prompt.trim().length === 0 || prompt.length > 12_000) return { model }
+      return {
+        model: { ...model, improve: { ...model.improve, sending: true, sendError: null } },
+        commands: [QueueImprovement({ prompt, requestId })],
+      }
+    },
+    RefreshImprove: () => model.page === "improve" ? refreshImprovements(model) : { model },
+    ReceivedImprovements: ({ requests }) => {
+      const received = new Set(requests.map((request) => request.id))
+      const accepted = model.improve.requests.filter((request) => !received.has(request.id))
+      return { model: {
+        ...model,
+        improve: { ...model.improve, requests: [...accepted, ...requests], loading: false, loaded: true, loadFailed: false },
+      } }
+    },
+    FailedToLoadImprovements: () => ({
+      model: { ...model, improve: { ...model.improve, loading: false, loadFailed: true } },
+    }),
+    QueuedImprovement: ({ request }) => ({
+      model: { ...model, improve: {
+        ...model.improve,
+        requests: [request, ...model.improve.requests.filter((previous) => previous.id !== request.id)],
+        prompt: "",
+        requestId: null,
+        sending: false,
+        loaded: true,
+        sendError: null,
+      } },
+    }),
+    FailedToQueueImprovement: ({ requestId, error }) => ({
+      model: { ...model, improve: { ...model.improve, sending: false, requestId, sendError: error } },
+    }),
     ClickedTheme: () => {
       const theme = model.theme === "dark" ? "light" : "dark"
       return { model: { ...model, theme }, commands: [StoreTheme({ theme })] }
