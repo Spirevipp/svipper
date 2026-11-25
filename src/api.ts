@@ -66,6 +66,7 @@ export type ImprovementOutcome = typeof ImprovementOutcome.Type
 export const Improvement = Schema.Struct({
   ...ImprovementInput.fields,
   id: AgentRunId,
+  retryOf: Schema.NullOr(AgentRunId),
   status: AgentRunStatus,
   outcome: Schema.NullOr(ImprovementOutcome),
   detail: Schema.NullOr(Schema.String),
@@ -77,6 +78,14 @@ export type Improvement = typeof Improvement.Type
 
 export class ImprovementAlreadySubmitted extends Schema.TaggedError<ImprovementAlreadySubmitted>()(
   "ImprovementAlreadySubmitted", {}, { httpApiStatus: 409 },
+) {}
+
+export class ImprovementNotFound extends Schema.TaggedError<ImprovementNotFound>()(
+  "ImprovementNotFound", { id: AgentRunId }, { httpApiStatus: 404 },
+) {}
+
+export class ImprovementNotFailed extends Schema.TaggedError<ImprovementNotFailed>()(
+  "ImprovementNotFailed", { id: AgentRunId }, { httpApiStatus: 409 },
 ) {}
 
 const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
@@ -191,6 +200,12 @@ export const Api = HttpApi.make("Svipper").add(
       payload: ImprovementInput,
       success: Improvement.pipe(HttpApiSchema.status(202)),
       error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, Unavailable],
+    }),
+    HttpApiEndpoint.post("retry", "/api/improve/:id/retry", {
+      params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
+      headers: { "x-svipper-intent": Schema.Literal("improve") },
+      success: Improvement.pipe(HttpApiSchema.status(202)),
+      error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementNotFailed, Unavailable],
     }),
   ),
   HttpApiGroup.make("settings").add(

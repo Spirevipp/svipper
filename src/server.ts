@@ -8,7 +8,7 @@ import type { SqlError } from "effect/sql/SqlError"
 import { claimAgentRun, completeAgentRun, enqueueAgentRun, listAgentRuns } from "./agent-queue"
 import { Api, InvalidOpenCodeSelection } from "./api"
 import { Database, configuredDatabaseLayer, readDatabaseStatus } from "./db"
-import { enqueueImprovement, listImprovements } from "./improvements"
+import { enqueueImprovement, listImprovements, retryImprovement } from "./improvements"
 import { readOpenCodeDefaults, writeOpenCodeDefaults } from "./opencode-defaults"
 import { makeOpenCodeSettings } from "./opencode-settings"
 import { getTask, listTasks, saveTask } from "./task-store"
@@ -82,6 +82,9 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
       ))
       .handle("enqueue", ({ payload }) => requireLocalRequest.pipe(
         Effect.andThen(enqueueImprovement(db, payload).pipe(handleQueueStorage)),
+      ))
+      .handle("retry", ({ params }) => requireLocalRequest.pipe(
+        Effect.andThen(retryImprovement(db, params.id).pipe(handleQueueStorage)),
       ))
   }),
 )

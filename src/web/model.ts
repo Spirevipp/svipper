@@ -28,6 +28,8 @@ const ImproveModel = Schema.Struct({
   loaded: Schema.Boolean,
   loadFailed: Schema.Boolean,
   sendError: Schema.NullOr(Schema.String),
+  retrying: Schema.NullOr(Improvement.fields.id),
+  retryError: Schema.NullOr(Schema.String),
 })
 
 export const taskDraft = (task?: Task): Draft => ({
@@ -65,6 +67,9 @@ export const Message = defineMessageUnion({
   FailedToLoadImprovements: {},
   QueuedImprovement: { request: Improvement },
   FailedToQueueImprovement: { requestId: Schema.NullOr(TaskId), error: Schema.String },
+  ClickedRetryImprovement: { id: Improvement.fields.id },
+  RetriedImprovement: { request: Improvement },
+  FailedToRetryImprovement: { error: Schema.String },
   ClickedTheme: {},
   StoredTheme: {},
   ClickedRefresh: {},

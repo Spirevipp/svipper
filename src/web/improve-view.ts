@@ -11,28 +11,45 @@ const labels = {
   interrupted: "Interrupted",
 }
 
-const runView = (run: Improvement, h: HtmlBuilder<Message>) => {
+const runView = (
+  run: Improvement, hasRetry: boolean, retrying: number | null, h: HtmlBuilder<Message>,
+) => {
   const status = run.status === "done" ? run.outcome ?? "interrupted" : run.status
-  return h.details([h.Class("improve-run"), h.Key(run.requestId)], [
-    h.summary([h.Class("improve-run__summary")], [
-      h.span([h.Class("improve-run__prompt")], [run.prompt]),
-      h.span([h.Class(`improve-run__status improve-run__status--${status}`)], [labels[status]]),
+  return h.div([h.Class("improve-run"), h.Key(run.requestId)], [
+    h.details([h.Class("improve-run__details")], [
+      h.summary([h.Class("improve-run__summary")], [
+        h.span([h.Class("improve-run__prompt")], [run.prompt]),
+        h.span([h.Class(`improve-run__status improve-run__status--${status}`)], [labels[status]]),
+      ]),
+      h.div([h.Class("improve-run__detail")], [
+        h.p([h.Class("improve-run__meta")], [
+          `Run #${run.id} · ${new Date(run.queuedAt).toLocaleString()}`,
+        ]),
+        ...(run.retryOf === null ? [] : [
+          h.p([h.Class("improve-run__meta")], [`Retry of run #${run.retryOf}`]),
+        ]),
+        h.p([h.Class("improve-run__text")], [run.prompt]),
+        ...(run.detail === null ? [] : [h.p([h.Class("improve-run__result")], [run.detail])]),
+        ...(run.sessionId === null ? [] : [
+          h.p([h.Class("improve-run__meta")], ["OpenCode session ", h.code([], [run.sessionId])]),
+        ]),
+      ]),
     ]),
-    h.div([h.Class("improve-run__detail")], [
-      h.p([h.Class("improve-run__meta")], [
-        `Run #${run.id} · ${new Date(run.queuedAt).toLocaleString()}`,
-      ]),
-      h.p([h.Class("improve-run__text")], [run.prompt]),
-      ...(run.detail === null ? [] : [h.p([h.Class("improve-run__result")], [run.detail])]),
-      ...(run.sessionId === null ? [] : [
-        h.p([h.Class("improve-run__meta")], ["OpenCode session ", h.code([], [run.sessionId])]),
-      ]),
+    ...(status !== "failed" || hasRetry ? [] : [
+      h.button([
+        h.Class("button button--compact improve-run__retry"),
+        h.Type("button"),
+        h.AriaLabel(`Retry run #${run.id}`),
+        h.Disabled(retrying !== null),
+        h.OnClick(Message.ClickedRetryImprovement({ id: run.id })),
+      ], [retrying === run.id ? "Queuing…" : "Retry"]),
     ]),
   ])
 }
 
 export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html => {
   const empty = improve.loaded ? "No requests yet." : improve.loadFailed ? "History unavailable." : "Loading history…"
+  const retried = new Set(improve.requests.map((run) => run.retryOf))
   return h.main([h.Class("workspace improve")], [
     h.div([h.Class("workspace__heading")], [
       h.div([], [
@@ -83,9 +100,13 @@ export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html =
         ...(improve.loadFailed ? [
           h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], ["Could not refresh the run history."]),
         ] : []),
+        ...(improve.retryError === null ? [] : [
+          h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], [improve.retryError]),
+        ]),
         improve.requests.length === 0
           ? h.p([h.Class("improve__empty"), h.Role("status")], [empty])
-          : h.div([h.Class("improve__history")], improve.requests.map((run) => runView(run, h))),
+          : h.div([h.Class("improve__history")], improve.requests.map((run) =>
+            runView(run, retried.has(run.id), improve.retrying, h))),
       ]),
     ]),
   ])

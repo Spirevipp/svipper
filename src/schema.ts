@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -49,6 +49,7 @@ export const agentRuns = sqliteTable("agent_runs", {
 
 export const improvements = sqliteTable("improvements", {
   id: integer().primaryKey().references(() => agentRuns.id, { onDelete: "cascade" }),
+  retryOf: integer("retry_of").references((): AnySQLiteColumn => improvements.id),
   requestId: text("request_id").notNull().unique(),
   prompt: text().notNull(),
   queuedAt: integer("queued_at").notNull(),
@@ -57,6 +58,7 @@ export const improvements = sqliteTable("improvements", {
   detail: text(),
   finishedAt: integer("finished_at"),
 }, (improvement) => [
+  uniqueIndex("improvements_one_retry_per_run").on(improvement.retryOf),
   check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
   check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted')`),
 ])

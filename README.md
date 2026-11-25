@@ -59,6 +59,8 @@ In **Settings**, use **Sign in with ChatGPT**, then open the authorization link 
 
 Improve requests share the FIFO BUILD queue with external workers. The web server can restart while work continues. A stopped agent can leave partial changes. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
 
+Use **Retry** beside a failed run in **Run history** to queue the same prompt again. The original failure remains in the history. Each failed run can create one retry. If the retry also fails, use the button on that newer run.
+
 ## Task API
 
 Use the OpenAPI document at `/api/openapi.json` for the request and response schemas. The task endpoints are:

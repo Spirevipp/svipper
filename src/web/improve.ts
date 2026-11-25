@@ -2,7 +2,7 @@ import { Effect, Schema, Stream } from "effect"
 import { HttpApiClient } from "effect/http-api"
 import { Command, Http, Subscription } from "foldkit"
 
-import { Api, ImprovementAlreadySubmitted, ImprovementInput, TaskId } from "../api"
+import { Api, Improvement, ImprovementAlreadySubmitted, ImprovementInput, ImprovementNotFailed, ImprovementNotFound, TaskId } from "../api"
 import { Message, type Model } from "./model"
 
 export const FetchImprovements = Command.define("FetchImprovements", {
@@ -47,3 +47,21 @@ export const improveSubscriptions = Subscription.make<Model, Message>()((entry) 
       : Stream.empty,
   }),
 }))
+
+export const RetryImprovement = Command.define("RetryImprovement", {
+  args: { id: Improvement.fields.id },
+  messages: [Message.RetriedImprovement, Message.FailedToRetryImprovement],
+  execute: ({ id }) => Effect.gen(function*() {
+    const client = yield* HttpApiClient.make(Api)
+    const request = yield* client.improve.retry({ params: { id }, headers: { "x-svipper-intent": "improve" } })
+    return Message.RetriedImprovement({ request })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => Effect.succeed(Message.FailedToRetryImprovement({
+      error: error instanceof ImprovementNotFound || error instanceof ImprovementNotFailed
+        ? "This run is no longer eligible for retry. Refresh the run history."
+        : "Could not confirm the retry. You can retry again without creating a duplicate.",
+    }))),
+    Effect.provide(Http.layer),
+  ),
+})

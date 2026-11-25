@@ -5,7 +5,7 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, Http, type Runtime, type Update } from "foldkit"
 
 import { Api, InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
-import { FetchImprovements, QueueImprovement } from "./improve"
+import { FetchImprovements, QueueImprovement, RetryImprovement } from "./improve"
 import { Draft, Message, Model, taskDraft, Theme } from "./model"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
@@ -97,7 +97,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags> = ({ theme }) 
     settings: initialSettings,
     improve: {
       requests: [], prompt: "", requestId: null, sending: false, loading: false,
-      loaded: false, loadFailed: false, sendError: null,
+      loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
     },
   },
   commands: [FetchTasks()],
@@ -171,6 +171,23 @@ export const update = (model: Model, message: Message) =>
     }),
     FailedToQueueImprovement: ({ requestId, error }) => ({
       model: { ...model, improve: { ...model.improve, sending: false, requestId, sendError: error } },
+    }),
+    ClickedRetryImprovement: ({ id }) => model.improve.retrying !== null ? { model } : {
+      model: { ...model, improve: { ...model.improve, retrying: id, retryError: null } },
+      commands: [RetryImprovement({ id })],
+    },
+    RetriedImprovement: ({ request }) => ({
+      model: { ...model, improve: {
+        ...model.improve,
+        requests: model.improve.requests.some((run) => run.id === request.id)
+          ? model.improve.requests
+          : [request, ...model.improve.requests].sort((a, b) => b.id - a.id),
+        retrying: null,
+        retryError: null,
+      } },
+    }),
+    FailedToRetryImprovement: ({ error }) => ({
+      model: { ...model, improve: { ...model.improve, retrying: null, retryError: error } },
     }),
     ClickedTheme: () => {
       const theme = model.theme === "dark" ? "light" : "dark"

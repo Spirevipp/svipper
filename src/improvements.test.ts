@@ -1,12 +1,14 @@
 import { BunServices } from "@effect/platform-bun"
 import { expect, test } from "bun:test"
-import { Deferred, Effect, Fiber } from "effect"
+import { Context, Deferred, Effect, Fiber, Layer } from "effect"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { claimAgentRun, completeAgentRun, enqueueAgentRun, listAgentRuns } from "./agent-queue"
-import { AgentRunManagedByImprove, ImprovementAlreadySubmitted } from "./api"
+import { AgentRunManagedByImprove, ImprovementAlreadySubmitted, ImprovementNotFailed, ImprovementNotFound } from "./api"
 import { Database, databaseLayer } from "./db"
-import { claimImprovement, enqueueImprovement, listImprovements } from "./improvements"
+import { claimImprovement, enqueueImprovement, listImprovements, retryImprovement } from "./improvements"
 import { processNextImprovement } from "./run-improvement"
 
 const migrations = join(import.meta.dir, "..", "drizzle")
@@ -73,4 +75,45 @@ test("a stopped Improve worker records interruption without rerunning the prompt
     expect((yield* listAgentRuns(db))[0]?.status).toBe("done")
     expect(yield* claimImprovement(db)).toBeNull()
   }).pipe(Effect.scoped))
+})
+
+test("retrying a failed run creates one new queue entry across connections", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "svipper-retry-test-"))
+  try {
+    const filename = join(folder, "queue.sqlite")
+    await Effect.runPromise(Effect.gen(function*() {
+      const first = Context.get(yield* Layer.build(databaseLayer(filename, migrations)), Database)
+      const second = Context.get(yield* Layer.build(databaseLayer(filename, migrations)), Database)
+      const original = yield* enqueueImprovement(first, {
+        requestId: crypto.randomUUID(), prompt: "Improve dependency labels.",
+      })
+      expect(yield* Effect.flip(retryImprovement(first, original.id))).toBeInstanceOf(ImprovementNotFailed)
+      expect(yield* Effect.flip(retryImprovement(first, original.id + 1))).toBeInstanceOf(ImprovementNotFound)
+      yield* processNextImprovement(first, (_request, recordSession) => recordSession("ses_failed").pipe(
+        Effect.as({ outcome: "failed", detail: "Model unavailable." }),
+      ))
+      const history = yield* listImprovements(first)
+      const [retry, replay] = yield* Effect.all([
+        retryImprovement(first, original.id),
+        retryImprovement(second, original.id),
+      ], { concurrency: 2 })
+
+      expect(replay).toEqual(retry)
+      expect(retry).toMatchObject({
+        retryOf: original.id, prompt: original.prompt, status: "queued",
+        outcome: null, detail: null, sessionId: null, finishedAt: null,
+      })
+      expect(retry.id).not.toBe(original.id)
+      expect(retry.requestId).not.toBe(original.requestId)
+      expect(yield* listImprovements(first)).toEqual([retry, ...history])
+      expect(yield* listAgentRuns(first)).toHaveLength(2)
+
+      yield* processNextImprovement(second, () => Effect.succeed({ outcome: "failed", detail: "Still unavailable." }))
+      const next = yield* retryImprovement(first, retry.id)
+      expect(next.retryOf).toBe(retry.id)
+      expect(next.prompt).toBe(original.prompt)
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
 })

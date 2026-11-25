@@ -326,7 +326,9 @@
 .improve__actions { margin-top: 1rem; }
 .improve__error--history { margin: 0.8rem 1.1rem; }
 
+.improve-run { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .improve-run + .improve-run { border-top: 1px solid var(--line); }
+.improve-run__retry { margin: 0.45rem 0.75rem 0.45rem 0; }
 
 .improve-run__summary {
   padding: 0.85rem 1.1rem;
