@@ -61,13 +61,22 @@ export const AgentRun = Schema.Struct({
 export const ImprovementPrompt = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(12_000))
 export const ImprovementInput = Schema.Struct({ requestId: TaskId, prompt: ImprovementPrompt })
 export type ImprovementInput = typeof ImprovementInput.Type
-export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted", "skipped"])
+export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted", "skipped", "stopped", "cancelled"])
 export type ImprovementOutcome = typeof ImprovementOutcome.Type
+export const ImprovementPendingControl = Schema.Literals(["stop", "cancel"])
+export type ImprovementPendingControl = typeof ImprovementPendingControl.Type
+export const cancelledImprovementDetail = "Cancelled. Any edits made before cancellation remain in the working tree."
+export const ImprovementAction = Schema.Literals(["stop", "cancel", "start"])
+export type ImprovementAction = typeof ImprovementAction.Type
+export const ImprovementOrder = Schema.Struct({ expected: Schema.Array(AgentRunId), order: Schema.Array(AgentRunId) })
+export type ImprovementOrder = typeof ImprovementOrder.Type
 export const Improvement = Schema.Struct({
   ...ImprovementInput.fields,
   id: AgentRunId,
   retryOf: Schema.NullOr(AgentRunId),
   status: AgentRunStatus,
+  queuePosition: AgentRunId,
+  control: Schema.NullOr(ImprovementPendingControl),
   outcome: Schema.NullOr(ImprovementOutcome),
   detail: Schema.NullOr(Schema.String),
   sessionId: Schema.NullOr(Schema.String),
@@ -90,6 +99,14 @@ export class ImprovementNotFound extends Schema.TaggedError<ImprovementNotFound>
 
 export class ImprovementNotFailed extends Schema.TaggedError<ImprovementNotFailed>()(
   "ImprovementNotFailed", { id: AgentRunId }, { httpApiStatus: 409 },
+) {}
+
+export class ImprovementControlConflict extends Schema.TaggedError<ImprovementControlConflict>()(
+  "ImprovementControlConflict", { id: AgentRunId }, { httpApiStatus: 409 },
+) {}
+
+export class ImprovementOrderConflict extends Schema.TaggedError<ImprovementOrderConflict>()(
+  "ImprovementOrderConflict", {}, { httpApiStatus: 409 },
 ) {}
 
 const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
@@ -210,6 +227,19 @@ export const Api = HttpApi.make("Svipper").add(
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       success: Improvement.pipe(HttpApiSchema.status(202)),
       error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementNotFailed, ImprovementAlreadyQueued, Unavailable],
+    }),
+    HttpApiEndpoint.post("control", "/api/improve/:id/control", {
+      params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
+      headers: { "x-svipper-intent": Schema.Literal("improve") },
+      payload: Schema.Struct({ action: ImprovementAction }),
+      success: Improvement,
+      error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementControlConflict, Unavailable],
+    }),
+    HttpApiEndpoint.put("reorder", "/api/improve/order", {
+      headers: { "x-svipper-intent": Schema.Literal("improve") },
+      payload: ImprovementOrder,
+      success: Schema.Array(Improvement),
+      error: [HttpApiError.Forbidden, ImprovementOrderConflict, Unavailable],
     }),
   ),
   HttpApiGroup.make("settings").add(

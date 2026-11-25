@@ -4,6 +4,7 @@ import type {
   AgentRun, AgentRunKind, AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning,
   ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
+  ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
   InvalidPrerequisites, OpenCodeCatalog, OpenCodeDefaults, Task, TaskConflict, TaskInput, TaskNotFound,
 } from "./api"
 
@@ -39,6 +40,11 @@ export class ImprovementStore extends Context.Service<ImprovementStore, {
     Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ImprovementAlreadyQueued>
   readonly retry: (id: number) =>
     Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed | ImprovementAlreadyQueued>
+  readonly control: (id: number, action: ImprovementAction) =>
+    Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementControlConflict>
+  readonly readControl: (id: number) => Effect.Effect<ImprovementPendingControl | null, StorageError>
+  readonly reorder: (order: ImprovementOrder) =>
+    Effect.Effect<readonly Improvement[], StorageError | ImprovementOrderConflict>
   readonly claim: Effect.Effect<Improvement | null, StorageError>
   readonly recordSession: (id: number, sessionId: string) => Effect.Effect<void, StorageError>
   readonly finish: (id: number, outcome: ImprovementOutcome, detail: string) => Effect.Effect<boolean, StorageError>
@@ -65,5 +71,6 @@ export class ImprovementRunner extends Context.Service<ImprovementRunner, {
   readonly run: (
     request: Improvement,
     recordSession: (sessionId: string) => Effect.Effect<void, StorageError>,
+    readControl: Effect.Effect<ImprovementPendingControl | null, StorageError>,
   ) => Effect.Effect<RunResult, OpenCodeError | StorageError>
 }>()("svipper/ImprovementRunner") {}

@@ -74,6 +74,12 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
       .handle("retry", ({ params }) => requireLocalRequest.pipe(
         Effect.andThen(improvements.retry(params.id).pipe(handleQueueStorage)),
       ))
+      .handle("control", ({ params, payload }) => requireLocalRequest.pipe(
+        Effect.andThen(improvements.control(params.id, payload.action).pipe(handleQueueStorage)),
+      ))
+      .handle("reorder", ({ payload }) => requireLocalRequest.pipe(
+        Effect.andThen(improvements.reorder(payload).pipe(handleQueueStorage)),
+      ))
   }),
 )
 

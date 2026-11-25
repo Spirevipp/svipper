@@ -1,5 +1,6 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect"
 
+import { cancelledImprovementDetail, type ImprovementPendingControl } from "./api"
 import { hasOpenCodeModel, OpenCodeHost } from "./opencode-host"
 import { ImprovementRunner, ImprovementStore, OpenCodeDefaultsStore, OpenCodeError, type RunResult } from "./services"
 
@@ -8,12 +9,20 @@ const interrupted: RunResult = {
   detail: "The worker stopped. Check the working tree before sending the request again.",
 }
 
+const controlled = (control: ImprovementPendingControl): RunResult => control === "stop"
+  ? { outcome: "stopped", detail: "Stopped. Start this run to continue from the saved session." }
+  : { outcome: "cancelled", detail: cancelledImprovementDetail }
+
 export const improvementRunnerLayer = (root: string) => Layer.effect(ImprovementRunner, Effect.gen(function*() {
   const openCode = yield* OpenCodeHost
   const defaults = yield* OpenCodeDefaultsStore
   return ImprovementRunner.of({
-    run: (request, recordSession) => Effect.gen(function*() {
-      const { model } = yield* defaults.read
+    run: (request, recordSession, readControl) => Effect.gen(function*() {
+      const initialControl = yield* readControl
+      if (initialControl !== null) return controlled(initialControl)
+
+      const resuming = request.sessionId !== null
+      const { model } = resuming ? { model: null } : yield* defaults.read
       const client = yield* openCode.open(root)
       if (model !== null) {
         yield* client.ready
@@ -24,11 +33,21 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
           } satisfies RunResult
         }
       }
-      const session = yield* client.createSession({
-        title: `Svipper Improve #${request.id}`,
-        model: model ?? undefined,
+      const session = yield* request.sessionId === null
+        ? client.createSession({ title: `Svipper Improve #${request.id}`, model: model ?? undefined })
+        : client.openSession(request.sessionId)
+      const stopSession = session.interrupt.pipe(
+        Effect.andThen(session.wait),
+        Effect.timeout("15 seconds"),
+        Effect.catchTag("TimeoutError", (cause) => Effect.fail(new OpenCodeError({ cause }))),
+      )
+      const awaitControl = Effect.gen(function*() {
+        for (;;) {
+          const control = yield* readControl
+          if (control !== null) return { control }
+          yield* Effect.sleep("250 millis")
+        }
       })
-      const stopSession = session.interrupt.pipe(Effect.andThen(session.wait))
 
       return yield* Effect.gen(function*() {
         yield* recordSession(session.id)
@@ -42,14 +61,27 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
           )
           const listener = yield* Effect.forkScoped(events, { startImmediately: true })
           yield* Deferred.await(connected).pipe(Effect.timeout("15 seconds"))
+          const beforePrompt = yield* readControl
+          if (beforePrompt !== null) return controlled(beforePrompt)
+
+          // Wait for admission before observing controls so an interrupt cannot overtake the prompt.
           yield* session.prompt([
             "Implement the request in the Svipper repository, the task graph application.",
             "Follow repository instructions, preserve unrelated work, and keep changes in this checkout.",
             "Leave changes for review in the working tree. Summarize changes and verification when finished.",
+            ...(resuming ? ["Continue the original request using the history in this OpenCode session. Inspect the current checkout and preserve any work already done."] : []),
             "",
             request.prompt,
           ].join("\n"))
-          const terminal = yield* Fiber.join(listener)
+          const result = yield* Effect.raceFirst(
+            Fiber.join(listener).pipe(Effect.map((terminal) => ({ terminal }))),
+            awaitControl,
+          )
+          if ("control" in result) {
+            yield* stopSession
+            return controlled(result.control)
+          }
+          const { terminal } = result
           if (terminal._tag === "None") {
             return yield* new OpenCodeError({ cause: new Error("OpenCode event stream ended early") })
           }
@@ -75,7 +107,7 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
         Effect.timeout("30 minutes"),
         Effect.catchTag("TimeoutError", (cause) => Effect.fail(new OpenCodeError({ cause }))),
         Effect.onExit((exit) => Exit.isFailure(exit)
-          ? stopSession.pipe(Effect.timeout("15 seconds"), Effect.ignore)
+          ? stopSession.pipe(Effect.ignore)
           : Effect.void),
       )
     }).pipe(Effect.scoped),
@@ -88,7 +120,9 @@ export const processNextImprovement = Effect.uninterruptibleMask((restore) => Ef
   const request = yield* store.claim
   if (request === null) return false
 
-  const result = yield* restore(runner.run(request, (id) => store.recordSession(request.id, id))).pipe(Effect.exit)
+  const result = yield* restore(runner.run(
+    request, (id) => store.recordSession(request.id, id), store.readControl(request.id),
+  )).pipe(Effect.exit)
   if (Exit.isSuccess(result)) {
     yield* store.finish(request.id, result.value.outcome, result.value.detail)
   } else if (Cause.hasInterruptsOnly(result.cause)) {

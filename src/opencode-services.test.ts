@@ -1,9 +1,9 @@
 import { test } from "bun:test"
-import { Deferred, Effect, Layer, Stream } from "effect"
+import { Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 
-import type { Improvement, OpenCodeModel } from "./api"
+import type { Improvement, ImprovementPendingControl, OpenCodeModel } from "./api"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { improvementRunnerLayer } from "./run-improvement"
@@ -23,6 +23,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   beginChatGpt: Effect.die("Unexpected authorization attempt"),
   chatGptStatus: () => Effect.die("Unexpected authorization check"),
   cancelChatGpt: () => Effect.die("Unexpected authorization cancellation"),
+  openSession: () => Effect.die("Unexpected session open"),
   createSession: () => Effect.die("Unexpected session creation"),
   ...overrides,
 })
@@ -30,6 +31,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
 const request: Improvement = {
   id: 1, retryOf: null, requestId: "b7be873e-3bc7-4609-ae37-bd0dd47c8c2e", prompt: "Change graph labels.",
   status: "running", outcome: null, detail: null, sessionId: null, queuedAt: 0, finishedAt: null,
+  queuePosition: 1, control: null,
 }
 
 test("settings reuse the scoped host and expire browser authorization with TestClock", async () => {
@@ -102,8 +104,71 @@ test("runner applies stored defaults and records a session before prompting a fa
     const result = yield* ImprovementRunner.use((runner) => runner.run(request, (id) => Effect.sync(() => {
       assert.equal(id, "session-test")
       steps.push("record")
-    }))).pipe(Effect.provide(layer))
+    }), Effect.succeed(null))).pipe(Effect.provide(layer))
     assert.deepEqual(result, { outcome: "succeeded", detail: "Updated graph labels." })
     assert.deepEqual(steps, ["record", "prompt", "wait", "close events"])
   }))
+})
+
+test("runner interrupts and waits for OpenCode, then starts again with the saved session", async () => {
+  await Effect.runPromise(Effect.gen(function*() {
+    const prompted = yield* Deferred.make<void>()
+    const interrupted = yield* Deferred.make<void>()
+    const settled = yield* Deferred.make<void>()
+    const resumed = yield* Deferred.make<void>()
+    const control = yield* Ref.make<ImprovementPendingControl | null>(null)
+    const initialSession: OpenCodeSession = {
+      id: "session-existing",
+      subscribe: Effect.succeed({ events: Stream.succeed("connected" as const).pipe(Stream.concat(Stream.never)), close: Effect.void }),
+      prompt: () => Deferred.succeed(prompted, undefined).pipe(Effect.asVoid),
+      interrupt: Deferred.succeed(interrupted, undefined).pipe(Effect.asVoid),
+      wait: Deferred.await(settled),
+      summary: Effect.die("Unexpected summary of stopped run"),
+    }
+    let closed = 0
+    const host = Layer.mock(OpenCodeHost, {
+      open: () => Effect.acquireRelease(Effect.succeed(location({
+        createSession: () => Effect.succeed(initialSession),
+        openSession: (id) => Effect.sync(() => {
+          assert.equal(id, initialSession.id)
+          return {
+            ...initialSession,
+            subscribe: Effect.succeed({
+              events: Stream.succeed("connected" as const).pipe(Stream.concat(Stream.fromEffect(
+                Deferred.await(resumed).pipe(Effect.as("succeeded" as const)),
+              ))),
+              close: Effect.void,
+            }),
+            prompt: (text) => Effect.gen(function*() {
+              assert.match(text, /history in this OpenCode session/)
+              assert.ok(text.includes(request.prompt))
+              yield* Deferred.succeed(resumed, undefined)
+            }),
+            wait: Effect.void,
+            summary: Effect.succeed("Finished the remaining work."),
+          }
+        }),
+      })), () => Effect.sync(() => { closed++ })),
+    })
+    const defaults = Layer.mock(OpenCodeDefaultsStore, { read: Effect.succeed({ model }) })
+    const run = (entry: Improvement) => ImprovementRunner.use((runner) => runner.run(
+      entry, (id) => Effect.sync(() => assert.equal(id, initialSession.id)), Ref.get(control),
+    )).pipe(Effect.provide(improvementRunnerLayer(root).pipe(Layer.provide([host, defaults]))))
+
+    const worker = yield* Effect.forkScoped(run(request))
+    yield* Deferred.await(prompted)
+    yield* Ref.set(control, "stop")
+    yield* TestClock.adjust("250 millis")
+    yield* Deferred.await(interrupted)
+    assert.equal(closed, 0)
+    yield* Deferred.succeed(settled, undefined)
+    assert.equal((yield* Fiber.join(worker)).outcome, "stopped")
+    assert.equal(closed, 1)
+
+    yield* Ref.set(control, null)
+    assert.deepEqual(yield* run({ ...request, sessionId: initialSession.id }), {
+      outcome: "succeeded", detail: "Finished the remaining work.",
+    })
+    assert.equal(closed, 2)
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer())))
 })

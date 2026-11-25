@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, notExists } from "drizzle-orm"
+import { and, asc, eq, exists, notExists, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Effect, Layer } from "effect"
 
@@ -7,11 +7,16 @@ import { agentRuns, improvements } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { AgentQueue } from "./services"
 
+export const agentRunPosition = sql`coalesce(${agentRuns.position}, ${agentRuns.id})`.mapWith(Number)
+export const nextAgentRunPosition = sql`(select coalesce(max(${agentRunPosition}), 0) + 1 from ${agentRuns})`
+
+const runFields = { id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status }
+
 const listAgentRuns = (db: EffectSQLiteBunDatabase) =>
-  db.select().from(agentRuns).orderBy(asc(agentRuns.id))
+  db.select(runFields).from(agentRuns).orderBy(asc(agentRuns.id))
 
 const enqueueAgentRun = Effect.fn("enqueueAgentRun")(function*(db: EffectSQLiteBunDatabase, kind: AgentRunKind) {
-  const run = yield* db.insert(agentRuns).values({ kind }).returning().get()
+  const run = yield* db.insert(agentRuns).values({ kind, position: nextAgentRunPosition }).returning(runFields).get()
   if (run === undefined) return yield* Effect.die("Agent run insert did not return a row")
   return run
 })
@@ -23,7 +28,7 @@ export const claimAgentRun = Effect.fn("claimAgentRun")(function*(
 ) {
   const next = db.select({ id: agentRuns.id }).from(agentRuns)
     .where(and(eq(agentRuns.kind, kind), eq(agentRuns.status, "queued")))
-    .orderBy(asc(agentRuns.id)).limit(1)
+    .orderBy(asc(agentRunPosition), asc(agentRuns.id)).limit(1)
   const buildSlotAvailable = kind === "BUILD" ? notExists(
     db.select({ id: agentRuns.id }).from(agentRuns)
       .where(and(eq(agentRuns.kind, "BUILD"), eq(agentRuns.status, "running"))),
@@ -34,13 +39,13 @@ export const claimAgentRun = Effect.fn("claimAgentRun")(function*(
 
   // Selection, slot check, and status change happen under the same SQLite write lock.
   const run = yield* db.update(agentRuns).set({ status: "running" })
-    .where(and(eq(agentRuns.id, next), buildSlotAvailable, owned)).returning().get()
+    .where(and(eq(agentRuns.id, next), buildSlotAvailable, owned)).returning(runFields).get()
   return run ?? null
 })
 
 const completeAgentRun = (db: EffectSQLiteBunDatabase, id: number) =>
   db.transaction((tx) => Effect.gen(function*() {
-    const run = yield* tx.select().from(agentRuns).where(eq(agentRuns.id, id)).get()
+    const run = yield* tx.select(runFields).from(agentRuns).where(eq(agentRuns.id, id)).get()
     if (run === undefined) return yield* new AgentRunNotFound({ id })
     if (run.status === "queued") return yield* new AgentRunNotRunning({ id })
     if (run.status === "done") return run

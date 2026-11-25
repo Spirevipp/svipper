@@ -44,6 +44,7 @@ export interface OpenCodeLocation {
   readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
   readonly chatGptStatus: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
   readonly cancelChatGpt: (id: string) => Effect.Effect<void, OpenCodeError>
+  readonly openSession: (id: string) => Effect.Effect<OpenCodeSession, OpenCodeError>
   readonly createSession: (request: {
     readonly title: string
     readonly model?: OpenCodeModel | undefined
@@ -102,7 +103,7 @@ const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession
   ),
   prompt: (text) => sdk((signal) => client.sessions.prompt({ sessionID, text }, { signal })).pipe(Effect.asVoid),
   wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
-  interrupt: sdk((signal) => client.sessions.interrupt({ sessionID }, { signal })).pipe(Effect.asVoid),
+  interrupt: sdk((signal) => client.sessions.interrupt({ sessionID, resume: false }, { signal })).pipe(Effect.asVoid),
   summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
     Effect.map((messages) => {
       const lastText = messages.findLast((message) => message.type === "assistant"
@@ -158,6 +159,9 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
     cancelChatGpt: (id) => sdk((signal) => client.integration.oauth.cancel({
       location, integrationID, attemptID: id,
     }, { signal })),
+    openSession: (sessionID) => sdk((signal) => client.sessions.get({ sessionID }, { signal })).pipe(
+      Effect.map(({ id }) => session(client, id)),
+    ),
     createSession: ({ title, model }) => sdk((signal) => client.sessions.create({
       title,
       location,

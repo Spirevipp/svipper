@@ -39,6 +39,7 @@ export const agentRuns = sqliteTable("agent_runs", {
   id: integer().primaryKey({ autoIncrement: true }),
   kind: text({ enum: ["BUILD", "DISCUSS"] }).notNull(),
   status: text({ enum: ["queued", "running", "done"] }).notNull().default("queued"),
+  position: integer(),
 }, (run) => [
   check("agent_runs_valid_kind", sql`${run.kind} in ('BUILD', 'DISCUSS')`),
   check("agent_runs_valid_status", sql`${run.status} in ('queued', 'running', 'done')`),
@@ -54,13 +55,15 @@ export const improvements = sqliteTable("improvements", {
   prompt: text().notNull(),
   queuedAt: integer("queued_at").notNull(),
   sessionId: text("session_id"),
-  outcome: text({ enum: ["succeeded", "failed", "interrupted", "skipped"] }),
+  outcome: text({ enum: ["succeeded", "failed", "interrupted", "skipped", "stopped", "cancelled"] }),
+  control: text({ enum: ["stop", "cancel"] }),
   detail: text(),
   finishedAt: integer("finished_at"),
 }, (improvement) => [
   uniqueIndex("improvements_one_retry_per_run").on(improvement.retryOf),
   check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
-  check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted', 'skipped')`),
+  check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted', 'skipped', 'stopped', 'cancelled')`),
+  check("improvements_valid_control", sql`${improvement.control} in ('stop', 'cancel')`),
 ])
 
 export const opencodeSettings = sqliteTable("opencode_settings", {

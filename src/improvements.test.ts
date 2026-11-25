@@ -8,8 +8,8 @@ import { join } from "node:path"
 
 import { agentQueueLayer } from "./agent-queue"
 import {
-  AgentRunManagedByImprove, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementNotFailed,
-  ImprovementNotFound,
+  AgentRunManagedByImprove, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementControlConflict,
+  ImprovementNotFailed, ImprovementNotFound, ImprovementOrderConflict,
 } from "./api"
 import { databaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
@@ -151,4 +151,79 @@ test("retrying a failed run creates one new queue entry across connections", asy
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+test("a persisted reorder changes Improve claim order while keeping external BUILD slots", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "svipper-order-test-"))
+  try {
+    const filename = join(folder, "queue.sqlite")
+    await Effect.runPromise(Effect.gen(function*() {
+      const first = yield* Layer.build(storesLayer(filename))
+      const store = Context.get(first, ImprovementStore)
+      const queue = Context.get(first, AgentQueue)
+      const a = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "First change" })
+      const external = yield* queue.enqueue("BUILD")
+      const b = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Second change" })
+      const expected = [a.id, b.id]
+      const order = [b.id, a.id]
+      expect(yield* Effect.flip(store.reorder({ expected, order: [b.id, b.id] })))
+        .toBeInstanceOf(ImprovementOrderConflict)
+      expect((yield* store.reorder({ expected, order })).map((run) => run.id)).toEqual(order)
+      expect(yield* Effect.flip(store.reorder({ expected, order }))).toBeInstanceOf(ImprovementOrderConflict)
+
+      const worker = Context.get(yield* Layer.build(storesLayer(filename)), ImprovementStore)
+      expect((yield* worker.claim)?.id).toBe(b.id)
+      expect(yield* Effect.flip(store.reorder({ expected: order, order: expected })))
+        .toBeInstanceOf(ImprovementOrderConflict)
+      yield* worker.finish(b.id, "succeeded", "Done")
+      expect(yield* worker.claim).toBeNull()
+      expect((yield* queue.claim("BUILD"))?.id).toBe(external.id)
+      yield* queue.complete(external.id)
+      expect((yield* worker.claim)?.id).toBe(a.id)
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test("stop preserves the session and releases the slot only after the worker finishes stopping", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* ImprovementStore
+    const input = (prompt: string) => ({ requestId: crypto.randomUUID(), prompt })
+    const first = yield* store.enqueue(input("Resume this change"))
+    const next = yield* store.enqueue(input("Another change"))
+    expect((yield* store.claim)?.id).toBe(first.id)
+    yield* store.recordSession(first.id, "session-existing")
+    expect(yield* store.control(first.id, "stop")).toMatchObject({ status: "running", control: "stop" })
+    expect(yield* store.readControl(first.id)).toBe("stop")
+    expect(yield* store.claim).toBeNull()
+    expect(yield* Effect.flip(store.control(first.id, "start"))).toBeInstanceOf(ImprovementControlConflict)
+    yield* store.finish(first.id, "stopped", "Paused")
+    expect(yield* Effect.flip(store.enqueue(input(first.prompt)))).toBeInstanceOf(ImprovementAlreadyQueued)
+
+    const resumed = yield* store.control(first.id, "start")
+    expect(resumed.queuePosition).toBeGreaterThan(next.queuePosition)
+    expect(resumed).toMatchObject({ status: "queued", outcome: null, control: null, sessionId: "session-existing" })
+    expect((yield* store.claim)?.id).toBe(next.id)
+    yield* store.finish(next.id, "succeeded", "Done")
+    expect((yield* store.claim)?.sessionId).toBe("session-existing")
+  }))
+})
+
+test("cancel removes queued jobs and takes precedence over a pending stop", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* ImprovementStore
+    const running = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Running change" })
+    const queued = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Queued change" })
+    const cancelled = { status: "done", outcome: "cancelled", control: null } as const
+    expect(yield* store.control(queued.id, "cancel")).toMatchObject(cancelled)
+    expect((yield* store.claim)?.id).toBe(running.id)
+    yield* store.control(running.id, "stop")
+    expect(yield* store.control(running.id, "cancel")).toMatchObject({ status: "running", control: "cancel" })
+    expect(yield* Effect.flip(store.control(running.id, "stop"))).toBeInstanceOf(ImprovementControlConflict)
+    yield* store.finish(running.id, "stopped", "Paused")
+    expect((yield* store.list).find((run) => run.id === running.id)).toMatchObject(cancelled)
+    expect(yield* Effect.flip(store.control(running.id, "start"))).toBeInstanceOf(ImprovementControlConflict)
+    expect(yield* store.claim).toBeNull()
+  }))
 })
