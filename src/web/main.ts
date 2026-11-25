@@ -7,6 +7,8 @@ import { Command, Http, type Runtime, type Update } from "foldkit"
 import { Api, InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
 import { FetchImprovements, QueueImprovement } from "./improve"
 import { Draft, Message, Model, taskDraft, Theme } from "./model"
+import { refreshSettings, updateSettings } from "./settings"
+import { initialSettings } from "./settings-model"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -92,6 +94,7 @@ const SaveTask = Command.define("SaveTask", {
 export const init: Runtime.ApplicationInit<Model, Message, Flags> = ({ theme }) => ({
   model: {
     theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, saving: false, error: null,
+    settings: initialSettings,
     improve: {
       requests: [], prompt: "", requestId: null, sending: false, loading: false,
       loaded: false, loadFailed: false, sendError: null,
@@ -120,8 +123,16 @@ const refreshImprovements = (model: Model) =>
 
 export const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message>>(message, {
+    SettingsEvent: ({ event }) => {
+      const next = updateSettings(model.settings, event)
+      return { ...next, model: { ...model, settings: next.model } }
+    },
     SelectedPage: ({ page }) => {
       const next = { ...model, page }
+      if (page === "settings") {
+        const settings = refreshSettings(model.settings)
+        return { ...settings, model: { ...next, settings: settings.model } }
+      }
       return page === "improve" ? refreshImprovements(next) : { model: next }
     },
     ChangedImprovePrompt: ({ prompt }) => model.improve.sending

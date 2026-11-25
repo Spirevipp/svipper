@@ -345,8 +345,20 @@
 .improve-run__meta { color: var(--muted); margin: 0 0 0.55rem; }
 .improve-run__text, .improve-run__result { white-space: pre-wrap; }
 
+.settings__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; }
+.settings__body { padding: 1.1rem; }
+.settings__connection + .settings__connection, .settings__hint + .settings__connection { margin-top: 1.1rem; }
+.settings__subtitle { margin: 0; font-size: 0.95rem; }
+.settings__hint { margin: 0.4rem 0 0.8rem; color: var(--muted); font-size: 0.83rem; }
+.settings__form { display: grid; gap: 0.9rem; }
+.settings__summary { margin-bottom: 0.75rem; cursor: pointer; font-size: 0.87rem; font-weight: 650; }
+.settings__form .button { justify-self: start; }
+.settings__actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
+.settings__link { display: inline-flex; align-items: center; text-decoration: none; }
+.settings__notice { color: var(--done); font-size: 0.9rem; }
+
 @media (max-width: 50rem) {
-  .workspace__grid, .improve__grid { grid-template-columns: minmax(0, 1fr); }
+  .workspace__grid, .improve__grid, .settings__grid { grid-template-columns: minmax(0, 1fr); }
   .app__header-inner { flex-wrap: wrap; gap: 0.5rem; }
   .graph__empty, .graph__scrollport { min-height: 17rem; }
   .graph__scrollport { max-height: 25rem; }

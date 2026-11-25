@@ -3,7 +3,8 @@ import type { Document, Html, HtmlBuilder } from "foldkit/html"
 import { TaskPriority, TaskStatus } from "../api"
 import { layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { improveView } from "./improve-view"
-import { Message, type Draft, type Model } from "./model"
+import { Message, Page, type Draft, type Model } from "./model"
+import { settingsView } from "./settings-view"
 
 const statusLabels = {
   todo: "To do",
@@ -229,26 +230,22 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
+const pages = { graph: "Task graph", improve: "Improve", settings: "Settings" } as const
+
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
-  title: model.page === "improve" ? "Improve · Svipper" : "Task graph · Svipper",
+  title: `${pages[model.page]} · Svipper`,
   body: h.div([h.Class(model.theme === "light" ? "app app--light" : "app")], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),
-        h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views")], [
+        h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views")], Page.literals.map((page) =>
           h.button([
+            h.Key(page),
             h.Class("app__tab"),
             h.Type("button"),
-            h.AriaPressed(String(model.page === "graph")),
-            h.OnClick(Message.SelectedPage({ page: "graph" })),
-          ], ["Task graph"]),
-          h.button([
-            h.Class("app__tab"),
-            h.Type("button"),
-            h.AriaPressed(String(model.page === "improve")),
-            h.OnClick(Message.SelectedPage({ page: "improve" })),
-          ], ["Improve"]),
-        ]),
+            h.AriaPressed(String(model.page === page)),
+            h.OnClick(Message.SelectedPage({ page })),
+          ], [pages[page]]))),
         h.button([
           h.Class("button button--compact"),
           h.Type("button"),
@@ -256,6 +253,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
         ], [model.theme === "dark" ? "Light mode" : "Dark mode"]),
       ]),
     ]),
-    model.page === "improve" ? improveView(model, h) : taskGraphView(model, h),
+    model.page === "settings" ? settingsView(model.settings, h)
+      : model.page === "improve" ? improveView(model, h) : taskGraphView(model, h),
   ]),
 })

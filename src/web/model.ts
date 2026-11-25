@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import { Improvement, Task, TaskId, TaskPriority, TaskStatus } from "../api"
+import { SettingsMessage, SettingsModel } from "./settings-model"
 
 export const Draft = Schema.Struct({
   id: Schema.NullOr(TaskId),
@@ -16,7 +17,7 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type
 
 export const Theme = Schema.Literals(["dark", "light"])
-export const Page = Schema.Literals(["graph", "improve"])
+export const Page = Schema.Literals(["graph", "improve", "settings"])
 
 const ImproveModel = Schema.Struct({
   requests: Schema.Array(Improvement),
@@ -44,6 +45,7 @@ export const Model = Schema.Struct({
   theme: Theme,
   page: Page,
   improve: ImproveModel,
+  settings: SettingsModel,
   tasks: Schema.Array(Task),
   loadState: Schema.Literals(["loading", "ready", "failed"]),
   draft: Schema.NullOr(Draft),
@@ -54,6 +56,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
+  SettingsEvent: { event: SettingsMessage },
   SelectedPage: { page: Page },
   ChangedImprovePrompt: { prompt: Schema.String },
   SubmittedImprove: {},
