@@ -1,6 +1,7 @@
 [install]
 auto = "disable"
 ignoreScripts = true
+linker = "isolated"
 
 [test]
 root = "./src"

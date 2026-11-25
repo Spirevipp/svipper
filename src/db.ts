@@ -2,7 +2,7 @@ import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { sql } from "drizzle-orm"
 import * as Drizzle from "drizzle-orm/effect-sqlite-bun"
 import { migrate } from "drizzle-orm/effect-sqlite-bun/migrator"
-import { Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Config, Context, Effect, FileSystem, Layer, Path } from "effect"
 
 export class Database extends Context.Service<Database, Drizzle.EffectSQLiteBunDatabase>()(
   "svipper/Database",
@@ -36,6 +36,14 @@ export const databaseLayer = (filename: string, migrationsFolder: string) => Lay
     }),
   )),
 )
+
+export const configuredDatabaseLayer = (root: string) => Layer.unwrap(Effect.gen(function*() {
+  const path = yield* Path.Path
+  const filename = yield* Config.String("SVIPPER_DB_PATH").pipe(
+    Config.withDefault(path.join(root, ".data", "svipper.sqlite")),
+  )
+  return databaseLayer(filename, path.join(root, "drizzle"))
+}))
 
 export const readDatabaseStatus = Effect.fn("readDatabaseStatus")(function*(db: Drizzle.EffectSQLiteBunDatabase) {
   const status = yield* db.get<{ version: string }>(sql`select sqlite_version() as version`)

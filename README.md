@@ -21,13 +21,13 @@ bun run build
 bun run start
 ```
 
-Set `PORT` to override the public port in either mode. SQLite defaults to `.data/svipper.sqlite`. Set `SVIPPER_DB_PATH` to use a different file. Bun skips dependency lifecycle scripts through `bunfig.toml`. Run `bun run typecheck` to check both application entry points.
+Set `PORT` to override the public port in either mode. SQLite defaults to `.data/svipper.sqlite`. Set `SVIPPER_DB_PATH` to use a different file. Bun skips dependency lifecycle scripts through `bunfig.toml` and uses isolated linking for Svipper's and OpenCode's Effect runtimes. Run `bun run typecheck` to check the application entry points.
 
 ## Code and references
 
 - `src/server.ts` owns the server lifecycle through Effect. `src/api.ts` defines the shared HTTP contract used by the API implementation and Foldkit command.
 - `src/db.ts` uses Drizzle's native `effect-sqlite-bun` driver with `@effect/sql-sqlite-bun`. Drizzle is pinned to a release candidate for this integration. [Drizzle release notes](https://github.com/drizzle-team/drizzle-orm/releases/tag/v1.0.0-rc.6)
-- Server-side OpenCode integrations can import the embedded SDK from `@opencode/sdk/effect`. [OpenCode Effect SDK](https://opencode.ai/docs/build/sdk/effect/)
+- The Improve worker runs the embedded OpenCode SDK in an Effect scope. The worker uses the SDK's Promise API so the SDK can keep its pinned Effect runtime. [OpenCode SDK](https://opencode.ai/docs/build/sdk/)
 - `vendor/effect` and `vendor/foldkit` are Git submodules pinned to the installed Effect and Foldkit releases. Start with `vendor/effect/packages/platform/bun` and `vendor/foldkit/examples` for source and examples.
 
 ## Agent run queue
@@ -43,7 +43,19 @@ Workers use the queue to track runs as `queued`, `running`, or `done`.
 
 Enqueue and claim both take `{"kind":"BUILD"}` or `{"kind":"DISCUSS"}`. Start work only after a successful claim. Claim returns `null` when there is no queued run of that kind or the BUILD slot is occupied. DISCUSS workers can claim and run in parallel with each other and with BUILD.
 
-Report completion when the agent has stopped. Completion can be retried for the same ID and returns `409` for queued entries or `404` for unknown IDs. Runs persist across server restarts. If a worker exits without reporting completion, confirm its agent has stopped before completing the entry manually.
+Report completion when the agent has stopped. Completion can be retried for the same ID and returns `409` for queued entries and running Improve entries, or `404` for unknown IDs. Runs persist across server restarts. If an external worker exits without reporting completion, confirm its agent has stopped before completing the entry manually.
+
+## Improve Svipper
+
+Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it. Run the worker in a separate terminal from the same checkout:
+
+```sh
+bun run improve:worker
+```
+
+The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. If you override `SVIPPER_DB_PATH`, use the same value for the web server and worker.
+
+Improve requests share the FIFO BUILD queue with external workers. The web server can restart while work continues. A stopped agent can leave partial changes. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
 
 ## Task API
 

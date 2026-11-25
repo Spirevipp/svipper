@@ -6,6 +6,7 @@
     "dev": "bun --watch src/server.ts --dev",
     "build": "bun --bun vite build",
     "start": "bun src/server.ts",
+    "improve:worker": "bun src/improve-worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "db:generate": "bun --bun drizzle-kit generate",

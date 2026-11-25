@@ -51,17 +51,43 @@ export type AgentRunKind = typeof AgentRunKind.Type
 
 const AgentRunId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 const AgentRunInput = Schema.Struct({ kind: AgentRunKind })
+const AgentRunStatus = Schema.Literals(["queued", "running", "done"])
 export const AgentRun = Schema.Struct({
   ...AgentRunInput.fields,
   id: AgentRunId,
-  status: Schema.Literals(["queued", "running", "done"]),
+  status: AgentRunStatus,
 })
+
+export const ImprovementPrompt = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(12_000))
+export const ImprovementInput = Schema.Struct({ requestId: TaskId, prompt: ImprovementPrompt })
+export type ImprovementInput = typeof ImprovementInput.Type
+export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted"])
+export type ImprovementOutcome = typeof ImprovementOutcome.Type
+export const Improvement = Schema.Struct({
+  ...ImprovementInput.fields,
+  id: AgentRunId,
+  status: AgentRunStatus,
+  outcome: Schema.NullOr(ImprovementOutcome),
+  detail: Schema.NullOr(Schema.String),
+  sessionId: Schema.NullOr(Schema.String),
+  queuedAt: Schema.Int,
+  finishedAt: Schema.NullOr(Schema.Int),
+})
+export type Improvement = typeof Improvement.Type
+
+export class ImprovementAlreadySubmitted extends Schema.TaggedError<ImprovementAlreadySubmitted>()(
+  "ImprovementAlreadySubmitted", {}, { httpApiStatus: 409 },
+) {}
 
 export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()("AgentRunNotFound", {
   id: AgentRunId,
 }, { httpApiStatus: 404 }) {}
 
 export class AgentRunNotRunning extends Schema.TaggedError<AgentRunNotRunning>()("AgentRunNotRunning", {
+  id: AgentRunId,
+}, { httpApiStatus: 409 }) {}
+
+export class AgentRunManagedByImprove extends Schema.TaggedError<AgentRunManagedByImprove>()("AgentRunManagedByImprove", {
   id: AgentRunId,
 }, { httpApiStatus: 409 }) {}
 
@@ -105,7 +131,19 @@ export const Api = HttpApi.make("Svipper").add(
     HttpApiEndpoint.post("complete", "/api/agent-runs/:id/complete", {
       params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
       success: AgentRun,
-      error: [AgentRunNotFound, AgentRunNotRunning, Unavailable],
+      error: [AgentRunNotFound, AgentRunNotRunning, AgentRunManagedByImprove, Unavailable],
+    }),
+  ),
+  HttpApiGroup.make("improve").add(
+    HttpApiEndpoint.get("list", "/api/improve", {
+      success: Schema.Array(Improvement),
+      error: [HttpApiError.Forbidden, Unavailable],
+    }),
+    HttpApiEndpoint.post("enqueue", "/api/improve", {
+      headers: { "x-svipper-intent": Schema.Literal("improve") },
+      payload: ImprovementInput,
+      success: Improvement.pipe(HttpApiSchema.status(202)),
+      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, Unavailable],
     }),
   ),
 )

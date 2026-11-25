@@ -1,13 +1,14 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Config, Context, Effect, FileSystem, Layer, Path } from "effect"
-import { HttpRouter, HttpServer, HttpStaticServer } from "effect/http"
+import { HttpRouter, HttpServer, HttpServerRequest, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 import type { SqlError } from "effect/sql/SqlError"
 
 import { claimAgentRun, completeAgentRun, enqueueAgentRun, listAgentRuns } from "./agent-queue"
 import { Api } from "./api"
-import { Database, databaseLayer, readDatabaseStatus } from "./db"
+import { Database, configuredDatabaseLayer, readDatabaseStatus } from "./db"
+import { enqueueImprovement, listImprovements } from "./improvements"
 import { getTask, listTasks, saveTask } from "./task-store"
 
 const hostname = "127.0.0.1"
@@ -60,6 +61,29 @@ const AgentRunHandlers = HttpApiBuilder.group(Api, "agentRuns", (handlers) =>
   }),
 )
 
+const requireLocalImproveRequest = Effect.gen(function*() {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest
+  const { host, origin } = headers
+  if (host === undefined || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)
+      || (origin !== undefined && origin !== `http://${host}`)) {
+    return yield* new HttpApiError.Forbidden({})
+  }
+})
+
+const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
+  Effect.gen(function*() {
+    const db = yield* Database
+    const handleQueueStorage = handleStorage("Improve queue storage failed")
+    return handlers
+      .handle("list", () => requireLocalImproveRequest.pipe(
+        Effect.andThen(listImprovements(db).pipe(handleQueueStorage)),
+      ))
+      .handle("enqueue", ({ payload }) => requireLocalImproveRequest.pipe(
+        Effect.andThen(enqueueImprovement(db, payload).pipe(handleQueueStorage)),
+      ))
+  }),
+)
+
 const startVite = (root: string, port: number, apiUrl: string) =>
   Effect.gen(function*() {
     const vite = yield* Effect.tryPromise(() => import("vite"))
@@ -70,7 +94,7 @@ const startVite = (root: string, port: number, apiUrl: string) =>
           host: hostname,
           port,
           strictPort: true,
-          proxy: { "^/api(?:/|$)": apiUrl },
+          proxy: { "^/api(?:/|$)": { target: apiUrl, changeOrigin: false } },
         },
       })),
       (server) => Effect.promise(() => server.close()),
@@ -85,17 +109,14 @@ const program = Effect.gen(function*() {
   const root = path.resolve(import.meta.dir, "..")
   const dist = path.join(root, "dist")
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(development ? 5173 : 3000))
-  const filename = yield* Config.String("SVIPPER_DB_PATH").pipe(
-    Config.withDefault(path.join(root, ".data", "svipper.sqlite")),
-  )
 
   if (!development && !(yield* fs.exists(path.join(dist, "index.html")))) {
     return yield* Effect.fail(new Error("Missing dist/index.html. Run bun run build before bun run start."))
   }
 
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
-    Layer.provide(Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers)),
-    Layer.provide(databaseLayer(filename, path.join(root, "drizzle"))),
+    Layer.provide(Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers)),
+    Layer.provide(configuredDatabaseLayer(root)),
   )
   const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))
   const server = HttpRouter.serve(routes, { disableListenLog: development }).pipe(

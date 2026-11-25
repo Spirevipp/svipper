@@ -1,9 +1,9 @@
-import { and, asc, eq, notExists } from "drizzle-orm"
+import { and, asc, eq, exists, notExists } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Effect } from "effect"
 
-import { AgentRunNotFound, AgentRunNotRunning, type AgentRunKind } from "./api"
-import { agentRuns } from "./schema"
+import { AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning, type AgentRunKind } from "./api"
+import { agentRuns, improvements } from "./schema"
 
 export const listAgentRuns = (db: EffectSQLiteBunDatabase) =>
   db.select().from(agentRuns).orderBy(asc(agentRuns.id))
@@ -14,7 +14,11 @@ export const enqueueAgentRun = Effect.fn("enqueueAgentRun")(function*(db: Effect
   return run
 })
 
-export const claimAgentRun = Effect.fn("claimAgentRun")(function*(db: EffectSQLiteBunDatabase, kind: AgentRunKind) {
+export const claimAgentRun = Effect.fn("claimAgentRun")(function*(
+  db: Pick<EffectSQLiteBunDatabase, "select" | "update">,
+  kind: AgentRunKind,
+  owner: "external" | "improve" = "external",
+) {
   const next = db.select({ id: agentRuns.id }).from(agentRuns)
     .where(and(eq(agentRuns.kind, kind), eq(agentRuns.status, "queued")))
     .orderBy(asc(agentRuns.id)).limit(1)
@@ -22,10 +26,13 @@ export const claimAgentRun = Effect.fn("claimAgentRun")(function*(db: EffectSQLi
     db.select({ id: agentRuns.id }).from(agentRuns)
       .where(and(eq(agentRuns.kind, "BUILD"), eq(agentRuns.status, "running"))),
   ) : undefined
+  const improveRequest = db.select({ id: improvements.id }).from(improvements)
+    .where(eq(improvements.id, next))
+  const owned = owner === "improve" ? exists(improveRequest) : notExists(improveRequest)
 
   // Selection, slot check, and status change happen under the same SQLite write lock.
   const run = yield* db.update(agentRuns).set({ status: "running" })
-    .where(and(eq(agentRuns.id, next), buildSlotAvailable)).returning().get()
+    .where(and(eq(agentRuns.id, next), buildSlotAvailable, owned)).returning().get()
   return run ?? null
 })
 
@@ -35,6 +42,9 @@ export const completeAgentRun = (db: EffectSQLiteBunDatabase, id: number) =>
     if (run === undefined) return yield* new AgentRunNotFound({ id })
     if (run.status === "queued") return yield* new AgentRunNotRunning({ id })
     if (run.status === "done") return run
+    const improvement = yield* tx.select({ id: improvements.id }).from(improvements)
+      .where(eq(improvements.id, id)).get()
+    if (improvement !== undefined) return yield* new AgentRunManagedByImprove({ id })
 
     yield* tx.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, id))
     return { ...run, status: "done" as const }

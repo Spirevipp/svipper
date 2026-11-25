@@ -46,3 +46,17 @@ export const agentRuns = sqliteTable("agent_runs", {
   uniqueIndex("agent_runs_one_running_build").on(run.kind)
     .where(sql`${run.kind} = 'BUILD' and ${run.status} = 'running'`),
 ])
+
+export const improvements = sqliteTable("improvements", {
+  id: integer().primaryKey().references(() => agentRuns.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull().unique(),
+  prompt: text().notNull(),
+  queuedAt: integer("queued_at").notNull(),
+  sessionId: text("session_id"),
+  outcome: text({ enum: ["succeeded", "failed", "interrupted"] }),
+  detail: text(),
+  finishedAt: integer("finished_at"),
+}, (improvement) => [
+  check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
+  check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted')`),
+])
