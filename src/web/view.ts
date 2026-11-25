@@ -55,17 +55,18 @@ const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
             [
               h.Key(task.id),
               h.Type("button"),
-              h.Class(`task-node task-node--${tone}`),
+              h.Class("task-node"),
+              h.Title(task.title),
               h.AriaPressed(String(active)),
               h.Style({ left: `${x}px`, top: `${y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
               h.OnClick(Message.SelectedTask({ id: task.id })),
             ],
             [
+              h.strong([h.Class("task-node__title")], [task.title]),
               h.span([h.Class("task-node__meta")], [
-                h.span([h.Class("task-node__status")], [status]),
+                h.span([h.Class(`task-node__status task-node__status--${tone}`)], [status]),
                 ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
               ]),
-              h.strong([h.Class("task-node__title")], [task.title]),
               ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
             ],
           )
