@@ -182,7 +182,7 @@
 
 .graph__empty-title { font-size: 1.05rem; }
 .graph__empty-hint { margin: 0.35rem 0 0; color: var(--muted); }
-.graph__canvas { position: relative; }
+.graph__canvas { position: relative; margin-inline: auto; }
 
 .graph__edges {
   position: absolute;

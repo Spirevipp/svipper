@@ -4,7 +4,7 @@ import type { Task } from "../api"
 // Gansner et al. in https://graphviz.org/documentation/TSE93.pdf.
 export const nodeWidth = 208
 export const nodeHeight = 92
-const columnGap = 88
+const rowGap = 64
 const nodeGap = 26
 const edgeGap = 16
 const componentGap = 52
@@ -13,17 +13,17 @@ const margin = 32
 type Vertex = {
   rank: number
   order: number
-  y: number
-  height: number
+  x: number
+  width: number
   incoming: Segment[]
   outgoing: Segment[]
 }
 
 type Segment = {
-  left: Vertex
-  right: Vertex
-  leftOffset: number
-  rightOffset: number
+  upper: Vertex
+  lower: Vertex
+  upperOffset: number
+  lowerOffset: number
 }
 
 type TaskNode = {
@@ -41,8 +41,8 @@ type Link = {
   segments: Segment[]
 }
 
-const vertex = (rank: number, height: number): Vertex => ({
-  rank, order: 0, y: 0, height, incoming: [], outgoing: [],
+const vertex = (rank: number, width: number): Vertex => ({
+  rank, order: 0, x: 0, width, incoming: [], outgoing: [],
 })
 
 const compareTasks = (a: Task, b: Task) => {
@@ -55,7 +55,7 @@ const taskNodes = (tasks: readonly Task[]) => {
   const sorted = tasks.toSorted(compareTasks)
   const byId = new Map<string, TaskNode>()
   for (const task of sorted) {
-    byId.set(task.id, { task, vertex: vertex(0, nodeHeight), waiting: false, prerequisites: [], dependents: [] })
+    byId.set(task.id, { task, vertex: vertex(0, nodeWidth), waiting: false, prerequisites: [], dependents: [] })
   }
 
   for (const node of byId.values()) {
@@ -158,26 +158,26 @@ const makeLayers = (nodes: readonly TaskNode[], links: readonly Link[]) => {
   }
   for (const node of nodes) insert(node.vertex)
 
-  // A long link gets a zero-height vertex in every intervening layer, so
+  // A long link gets a zero-width vertex in every intervening layer, so
   // ordering and spacing account for it just as they do for task cards.
   for (const link of links) {
-    let left = (link.reversed ? link.to : link.from).vertex
+    let upper = (link.reversed ? link.to : link.from).vertex
     const end = (link.reversed ? link.from : link.to).vertex
-    for (let rank = left.rank + 1; rank <= end.rank; rank++) {
-      const right = rank === end.rank ? end : vertex(rank, 0)
-      if (right !== end) insert(right)
-      const segment = { left, right, leftOffset: 0, rightOffset: 0 }
-      left.outgoing.push(segment)
-      right.incoming.push(segment)
+    for (let rank = upper.rank + 1; rank <= end.rank; rank++) {
+      const lower = rank === end.rank ? end : vertex(rank, 0)
+      if (lower !== end) insert(lower)
+      const segment = { upper, lower, upperOffset: 0, lowerOffset: 0 }
+      upper.outgoing.push(segment)
+      lower.incoming.push(segment)
       link.segments.push(segment)
-      left = right
+      upper = lower
     }
   }
   return layers
 }
 
 const neighborOrders = (entry: Vertex, incoming: boolean) => (
-  incoming ? entry.incoming.map(({ left }) => left.order) : entry.outgoing.map(({ right }) => right.order)
+  incoming ? entry.incoming.map(({ upper }) => upper.order) : entry.outgoing.map(({ lower }) => lower.order)
 ).sort((a, b) => a - b)
 
 const medianOrder = (orders: readonly number[], fallback: number) => {
@@ -186,20 +186,20 @@ const medianOrder = (orders: readonly number[], fallback: number) => {
 }
 
 // Crossing count equals the number of inversions between adjacent layers.
-// The Fenwick tree counts earlier targets below each current target.
+// The Fenwick tree counts earlier targets to the right of each current target.
 const countCrossings = (layers: readonly Vertex[][]) => {
   let crossings = 0
   for (let rank = 1; rank < layers.length; rank++) {
     const counts = new Uint32Array(layers[rank]!.length + 1)
     let placed = 0
     for (const { outgoing } of layers[rank - 1]!) {
-      for (const { right } of outgoing) {
-        let atOrAbove = 0
-        for (let i = right.order + 1; i > 0; i -= i & -i) atOrAbove += counts[i]!
-        crossings += placed - atOrAbove
+      for (const { lower } of outgoing) {
+        let atOrLeft = 0
+        for (let i = lower.order + 1; i > 0; i -= i & -i) atOrLeft += counts[i]!
+        crossings += placed - atOrLeft
       }
-      for (const { right } of outgoing) {
-        for (let i = right.order + 1; i < counts.length; i += i & -i) counts[i] = counts[i]! + 1
+      for (const { lower } of outgoing) {
+        for (let i = lower.order + 1; i < counts.length; i += i & -i) counts[i] = counts[i]! + 1
         placed++
       }
     }
@@ -207,16 +207,16 @@ const countCrossings = (layers: readonly Vertex[][]) => {
   return crossings
 }
 
-const crossingChange = (upper: readonly number[], lower: readonly number[]) => {
+const crossingChange = (left: readonly number[], right: readonly number[]) => {
   let change = 0
   let less = 0
   let atMost = 0
-  for (const order of upper) {
-    while (less < lower.length && lower[less]! < order) less++
+  for (const order of left) {
+    while (less < right.length && right[less]! < order) less++
     atMost = Math.max(atMost, less)
-    while (atMost < lower.length && lower[atMost] === order) atMost++
+    while (atMost < right.length && right[atMost] === order) atMost++
     // Equal target positions share an endpoint and do not count as crossings.
-    change += lower.length - atMost - less
+    change += right.length - atMost - less
   }
   return change
 }
@@ -226,15 +226,15 @@ const transpose = (layer: Vertex[]) => {
     entry, { incoming: neighborOrders(entry, true), outgoing: neighborOrders(entry, false) },
   ]))
   for (let i = 0; i + 1 < layer.length; i++) {
-    const upper = layer[i]!
-    const lower = layer[i + 1]!
-    const a = orders.get(upper)!
-    const b = orders.get(lower)!
+    const left = layer[i]!
+    const right = layer[i + 1]!
+    const a = orders.get(left)!
+    const b = orders.get(right)!
     if (crossingChange(a.incoming, b.incoming) + crossingChange(a.outgoing, b.outgoing) < 0) {
-      layer[i] = lower
-      layer[i + 1] = upper
-      lower.order = i
-      upper.order = i + 1
+      layer[i] = right
+      layer[i + 1] = left
+      right.order = i
+      left.order = i + 1
     }
   }
 }
@@ -269,8 +269,8 @@ const layerOffsets = (layer: readonly Vertex[]) => {
   return layer.map((entry, index) => {
     if (index > 0) {
       const previous = layer[index - 1]!
-      const gap = entry.height > 0 && previous.height > 0 ? nodeGap : edgeGap
-      offset += (entry.height + previous.height) / 2 + gap
+      const gap = entry.width > 0 && previous.width > 0 ? nodeGap : edgeGap
+      offset += (entry.width + previous.width) / 2 + gap
     }
     return offset
   })
@@ -280,7 +280,7 @@ const assignCoordinates = (layers: Vertex[][]) => {
   const rows = layers.map((layer) => {
     const offsets = layerOffsets(layer)
     const midpoint = offsets[offsets.length - 1]! / 2
-    layer.forEach((entry, index) => { entry.y = offsets[index]! - midpoint })
+    layer.forEach((entry, index) => { entry.x = offsets[index]! - midpoint })
     return { layer, offsets, midpoint }
   })
   const reverse = rows.toReversed()
@@ -296,11 +296,11 @@ const assignCoordinates = (layers: Vertex[][]) => {
         let weight = 0.08
         let sum = -midpoint * weight
         const offset = offsets[index]!
-        for (const { left, right } of [...entry.incoming, ...entry.outgoing]) {
-          const neighbor = left === entry ? right : left
-          const strength = entry.height === 0 && neighbor.height === 0 ? 4 : 1
+        for (const { upper, lower } of [...entry.incoming, ...entry.outgoing]) {
+          const neighbor = upper === entry ? lower : upper
+          const strength = entry.width === 0 && neighbor.width === 0 ? 4 : 1
           weight += strength
-          sum += (neighbor.y - offset) * strength
+          sum += (neighbor.x - offset) * strength
         }
         const block = { end: index + 1, weight, sum }
         while (blocks.length > 0) {
@@ -316,9 +316,9 @@ const assignCoordinates = (layers: Vertex[][]) => {
       for (const { end, weight, sum } of blocks) {
         for (; index < end; index++) {
           const entry = layer[index]!
-          const y = offsets[index]! + sum / weight
-          largestMove = Math.max(largestMove, Math.abs(y - entry.y))
-          entry.y = y
+          const x = offsets[index]! + sum / weight
+          largestMove = Math.max(largestMove, Math.abs(x - entry.x))
+          entry.x = x
         }
       }
     }
@@ -327,48 +327,48 @@ const assignCoordinates = (layers: Vertex[][]) => {
 }
 
 const assignPorts = (entry: Vertex) => {
-  const incoming = entry.incoming.toSorted((a, b) => a.left.order - b.left.order)
-  const outgoing = entry.outgoing.toSorted((a, b) => a.right.order - b.right.order)
+  const incoming = entry.incoming.toSorted((a, b) => a.upper.order - b.upper.order)
+  const outgoing = entry.outgoing.toSorted((a, b) => a.lower.order - b.lower.order)
   const offset = (index: number, count: number) =>
-    Math.round((index - (count - 1) / 2) * Math.min(10, (nodeHeight - 28) / Math.max(1, count - 1)))
-  incoming.forEach((segment, index) => { segment.rightOffset = offset(index, incoming.length) })
-  outgoing.forEach((segment, index) => { segment.leftOffset = offset(index, outgoing.length) })
+    Math.round((index - (count - 1) / 2) * Math.min(10, (nodeWidth - 28) / Math.max(1, count - 1)))
+  incoming.forEach((segment, index) => { segment.lowerOffset = offset(index, incoming.length) })
+  outgoing.forEach((segment, index) => { segment.upperOffset = offset(index, outgoing.length) })
 }
 
-const columnX = (rank: number) => margin + rank * (nodeWidth + columnGap)
+const rowY = (rank: number, top: number) => top + rank * (nodeHeight + rowGap)
 
-const edgePath = ({ from, to, reversed, segments }: Link) => {
+const edgePath = ({ from, to, reversed, segments }: Link, top: number) => {
   const arrowGap = 4
   const first = segments[0]!
   const last = segments[segments.length - 1]!
-  const startX = columnX(first.left.rank) + nodeWidth + (reversed ? arrowGap : 0)
-  const endX = columnX(last.right.rank) - (reversed ? 0 : arrowGap)
-  const startY = first.left.y + first.leftOffset
-  const endY = last.right.y + last.rightOffset
+  const startX = first.upper.x + first.upperOffset
+  const endX = last.lower.x + last.lowerOffset
+  const startY = rowY(first.upper.rank, top) + nodeHeight + (reversed ? arrowGap : 0)
+  const endY = rowY(last.lower.rank, top) - (reversed ? 0 : arrowGap)
   const path = [`M ${startX} ${startY}`]
   for (const segment of segments) {
-    const { left, right, leftOffset, rightOffset } = segment
-    const x1 = segment === first ? startX : columnX(left.rank) + nodeWidth
-    const x2 = segment === last ? endX : columnX(right.rank)
-    const y1 = left.y + leftOffset
-    const y2 = right.y + rightOffset
-    if (segment !== first) path.push(`H ${x1}`)
-    if (y1 === y2) {
-      path.push(`H ${x2}`)
+    const { upper, lower, upperOffset, lowerOffset } = segment
+    const x1 = upper.x + upperOffset
+    const x2 = lower.x + lowerOffset
+    const y1 = segment === first ? startY : rowY(upper.rank, top) + nodeHeight
+    const y2 = segment === last ? endY : rowY(lower.rank, top)
+    if (segment !== first) path.push(`V ${y1}`)
+    if (x1 === x2) {
+      path.push(`V ${y2}`)
     } else {
-      const control = Math.round((x2 - x1) * 0.45)
-      path.push(`C ${x1 + control} ${y1}, ${x2 - control} ${y2}, ${x2} ${y2}`)
+      const control = Math.round((y2 - y1) * 0.45)
+      path.push(`C ${x1} ${y1 + control}, ${x2} ${y2 - control}, ${x2} ${y2}`)
     }
   }
   const arrowX = reversed ? startX : endX
   const arrowY = reversed ? startY : endY
-  const tailX = arrowX + (reversed ? 7 : -7)
-  path.push(`M ${tailX} ${arrowY - 4} L ${arrowX} ${arrowY} L ${tailX} ${arrowY + 4}`)
+  const tailY = arrowY + (reversed ? 7 : -7)
+  path.push(`M ${arrowX - 4} ${tailY} L ${arrowX} ${arrowY} L ${arrowX + 4} ${tailY}`)
   return { from: from.task.id, to: to.task.id, path: path.join(" ") }
 }
 
-const card = ({ task, waiting, vertex: entry }: TaskNode) => ({
-  task, waiting, column: entry.rank, x: columnX(entry.rank), y: entry.y - nodeHeight / 2,
+const card = ({ task, waiting }: TaskNode, rank: number, x: number, y: number) => ({
+  task, waiting, rank, x, y,
 })
 
 const computeLayout = (tasks: readonly Task[]) => {
@@ -377,38 +377,43 @@ const computeLayout = (tasks: readonly Task[]) => {
   const edges: ReturnType<typeof edgePath>[] = []
   let bottom = 0
   let right = 0
+
   for (const component of components) {
     const links = rankNodes(component)
     const layers = reduceCrossings(makeLayers(component, links))
     assignCoordinates(layers)
 
-    let top = Infinity
+    let left = Infinity
     for (const layer of layers) {
-      for (const entry of layer) top = Math.min(top, Math.round(entry.y) - entry.height / 2)
+      for (const entry of layer) left = Math.min(left, Math.round(entry.x) - entry.width / 2)
     }
 
-    const offset = (nodes.length === 0 ? margin : bottom + componentGap) - top
+    const top = nodes.length === 0 ? margin : bottom + componentGap
     for (const layer of layers) {
       for (const entry of layer) {
-        entry.y = Math.round(entry.y) + offset
-        bottom = Math.max(bottom, entry.y + entry.height / 2)
-        if (entry.height > 0) assignPorts(entry)
+        entry.x = Math.round(entry.x) + margin - left
+        right = Math.max(right, entry.x + entry.width / 2)
+        if (entry.width > 0) assignPorts(entry)
       }
     }
-    right = Math.max(right, columnX(layers.length - 1) + nodeWidth)
+
+    bottom = rowY(layers.length - 1, top) + nodeHeight
     component.sort((a, b) => a.vertex.rank - b.vertex.rank || a.vertex.order - b.vertex.order)
-    for (const node of component) nodes.push(card(node))
-    for (const link of links) edges.push(edgePath(link))
+    for (const node of component) {
+      const { rank, x } = node.vertex
+      nodes.push(card(node, rank, x - nodeWidth / 2, rowY(rank, top)))
+    }
+    for (const link of links) edges.push(edgePath(link, top))
   }
 
   if (isolated.length > 0) {
     const columns = Math.min(isolated.length, 4, Math.max(2, Math.round(Math.sqrt(isolated.length))))
     const top = nodes.length === 0 ? margin : bottom + componentGap
     for (const [index, node] of isolated.entries()) {
-      const column = index % columns
-      const y = top + Math.floor(index / columns) * (nodeHeight + nodeGap)
-      const x = margin + column * (nodeWidth + nodeGap)
-      nodes.push({ ...card(node), column, x, y })
+      const rank = Math.floor(index / columns)
+      const x = margin + (index % columns) * (nodeWidth + nodeGap)
+      const y = top + rank * (nodeHeight + nodeGap)
+      nodes.push(card(node, rank, x, y))
       right = Math.max(right, x + nodeWidth)
       bottom = Math.max(bottom, y + nodeHeight)
     }
