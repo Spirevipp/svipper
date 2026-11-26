@@ -23,6 +23,7 @@
   --action-hover: #ced5ff;
   --selection: #bb9af7;
   --graph-line: #2a2c43;
+  --task-shadow-color: rgb(0 0 0 / 32%);
   --edge: #747da9;
   --edge-selected: #7dcfff;
   --warning: #f5a6c7;
@@ -52,6 +53,7 @@
   --action-hover: #59349e;
   --selection: #7435b0;
   --graph-line: #dbdff0;
+  --task-shadow-color: rgb(48 50 71 / 14%);
   --edge: #6c7397;
   --edge-selected: #275ea8;
   --warning: #8c3068;
@@ -326,6 +328,7 @@
   border-radius: 0.35rem;
   text-align: left;
   background: var(--surface);
+  box-shadow: 0 2px 5px var(--task-shadow-color);
   color: inherit;
 }
 
