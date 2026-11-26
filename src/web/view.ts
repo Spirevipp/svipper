@@ -58,6 +58,9 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
           h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "in"),
           h.AriaLabel("Zoom in"), h.Title("Zoom in"),
         ], ["+"]),
+        h.button([
+          h.Class("button button--compact"), h.Type("button"), h.DataAttribute("graph-zoom", "fit"),
+        ], ["Fit to view"]),
       ])] : []),
       h.div([h.Class("graph__actions")], [
         h.button([

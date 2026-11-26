@@ -6,6 +6,7 @@ import { Message } from "./model"
 const minZoom = 0.25
 const maxZoom = 2.5
 const zoomStep = 1.25
+const fitPadding = 16
 const dragThreshold = 4
 const touchDragThreshold = 8
 
@@ -30,22 +31,24 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
   const zoomOut = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="out"]')
   const reset = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="reset"]')
   const zoomIn = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="in"]')
-  if (!canvas || !zoomOut || !reset || !zoomIn) return
+  const fit = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="fit"]')
+  if (!canvas || !zoomOut || !reset || !zoomIn || !fit) return
 
   // Keep viewport gestures local so pointer moves do not re-render the graph.
   let zoom = 1
+  let minimumZoom = minZoom
   const setZoom = (value: number) => {
     zoom = value
     viewport.style.setProperty("--graph-zoom", String(zoom))
-    const percent = `${Math.round(zoom * 100)}%`
+    const percent = zoom < 0.01 ? "<1%" : `${Math.round(zoom * 100)}%`
     reset.textContent = percent
     reset.setAttribute("aria-label", `Reset graph view (currently ${percent})`)
-    zoomOut.disabled = zoom === minZoom
+    zoomOut.disabled = zoom === minimumZoom
     zoomIn.disabled = zoom === maxZoom
   }
 
   const zoomAt = (value: number, from: Point, to = from) => {
-    const next = Math.max(minZoom, Math.min(maxZoom, value))
+    const next = Math.max(minimumZoom, Math.min(maxZoom, value))
     if (next === zoom) {
       viewport.scrollBy(from.x - to.x, from.y - to.y)
       return
@@ -60,19 +63,33 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
     )
   }
 
-  const zoomFromCenter = (value: number) => {
-    const bounds = viewport.getBoundingClientRect()
-    zoomAt(value, { x: bounds.left + viewport.clientWidth / 2, y: bounds.top + viewport.clientHeight / 2 })
+  const viewportCenter = (): Point => {
+    const { left, top } = viewport.getBoundingClientRect()
+    return { x: left + viewport.clientWidth / 2, y: top + viewport.clientHeight / 2 }
   }
 
   const resetView = () => {
+    minimumZoom = minZoom
     setZoom(1)
     viewport.scrollTo(Math.min(viewport.clientWidth, canvas.offsetWidth) / 2, viewport.clientHeight / 2)
   }
 
-  zoomOut.addEventListener("click", () => zoomFromCenter(zoom / zoomStep), { signal })
-  zoomIn.addEventListener("click", () => zoomFromCenter(zoom * zoomStep), { signal })
+  const fitView = () => {
+    const width = Math.max(1, viewport.clientWidth - 2 * fitPadding)
+    const height = Math.max(1, viewport.clientHeight - 2 * fitPadding)
+    const scale = Math.min(maxZoom, width / canvas.offsetWidth, height / canvas.offsetHeight)
+    minimumZoom = Math.min(minZoom, scale)
+    setZoom(scale)
+
+    const bounds = canvas.getBoundingClientRect()
+    const center = viewportCenter()
+    viewport.scrollBy(bounds.left + bounds.width / 2 - center.x, bounds.top + bounds.height / 2 - center.y)
+  }
+
+  zoomOut.addEventListener("click", () => zoomAt(zoom / zoomStep, viewportCenter()), { signal })
+  zoomIn.addEventListener("click", () => zoomAt(zoom * zoomStep, viewportCenter()), { signal })
   reset.addEventListener("click", resetView, { signal })
+  fit.addEventListener("click", fitView, { signal })
 
   const touches = new Map<number, Point>()
   let tapOrigin: Point | null = null
