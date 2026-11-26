@@ -4,7 +4,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } f
 export const DatabaseStatus = Schema.Struct({ version: Schema.String })
 
 export const TaskId = Schema.String.check(Schema.isUUID(4))
-export const TaskStatus = Schema.Literals(["todo", "in_progress", "done"])
+export const TaskStatus = Schema.Literals(["todo", "pending", "in_progress", "blocked", "waiting_on_input", "done"])
 export const TaskPriority = Schema.Literals(["low", "normal", "high"])
 
 const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))

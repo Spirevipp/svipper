@@ -269,7 +269,7 @@
   border-color: var(--selection);
   background: color-mix(in srgb, var(--selection) 7%, var(--surface));
 }
-.task-node__meta { display: flex; align-items: center; gap: 0.45rem; }
+.task-node__meta { display: flex; align-self: stretch; align-items: center; gap: 0.45rem; }
 
 .task-node__status, .improve-run__status {
   display: inline-block;
@@ -281,10 +281,12 @@
   font: 0.67rem/1.25 var(--font-mono);
 }
 
-.task-node__status--waiting { color: var(--warning); }
+.task-node__status--waiting-on-input { color: var(--warning); }
 .task-node__status--in-progress { color: var(--progress); }
+.task-node__status--blocked { color: var(--error-text); }
 .task-node__status--done { color: var(--done); }
-.task-node__priority { color: var(--muted); font-size: 0.7rem; }
+.task-node__readiness, .task-node__priority { color: var(--muted); font-size: 0.7rem; white-space: nowrap; }
+.task-node__readiness--waiting { color: var(--warning); }
 
 .task-node__title, .task-node__tags {
   width: 100%;

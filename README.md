@@ -82,7 +82,7 @@ Use the OpenAPI document at `/api/openapi.json` for the request and response sch
 | POST | `/api/tasks` | Create a task |
 | PUT | `/api/tasks/{id}` | Replace editable fields using the last read `revision` |
 
-Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creation and update times in Unix milliseconds. Status is `todo`, `in_progress`, or `done`. Priority is `low`, `normal`, or `high`. For example, POST this body to create a task without prerequisites:
+Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creation and update times in Unix milliseconds. Status values are `todo` (Not Started), `pending` (Pending), `in_progress` (In progress), `blocked` (Blocked), `waiting_on_input` (Waiting on Input), and `done` (Complete). Priority is `low`, `normal`, or `high`. For example, POST this body to create a task without prerequisites:
 
 ```json
 {
@@ -99,7 +99,7 @@ Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creat
 
 ## Task graph
 
-Use **New task** to create a task, or select a task in the graph to edit it. Check its prerequisites in the editor. Arrows run from a prerequisite to its dependent. A to-do task displays **Waiting** while any of its direct prerequisites are unfinished and **Ready** when they are all done. Status remains editable, and dependency changes leave existing statuses in place. Use **Refresh** to load changes made by a separate API client.
+Use **New task** to create a task, or select a task in the graph to edit it. Check its prerequisites in the editor. Arrows run from a prerequisite to its dependent. A card marked **Not Started** also shows **Waiting** if any of its direct prerequisites are unfinished or **Ready** if all are complete. Status remains editable, and dependency changes leave existing statuses in place. Use **Refresh** to load changes made by a separate API client.
 
 The graph opens in dark mode by default. The header's appearance toggle saves your choice in the browser.
 

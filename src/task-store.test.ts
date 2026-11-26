@@ -2,7 +2,7 @@ import { BunServices } from "@effect/platform-bun"
 import { expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
-import { mkdtemp, rm } from "node:fs/promises"
+import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -13,9 +13,9 @@ import { taskStoreLayer } from "./task-store"
 
 const migrations = join(import.meta.dir, "..", "drizzle")
 
-const withDatabase = <A, E>(program: Effect.Effect<A, E, TaskStore>, filename = ":memory:") =>
+const withDatabase = <A, E>(program: Effect.Effect<A, E, TaskStore>, filename = ":memory:", migrationsFolder = migrations) =>
   Effect.runPromise(program.pipe(Effect.provide(taskStoreLayer.pipe(
-    Layer.provide(databaseLayer(filename, migrations)),
+    Layer.provide(databaseLayer(filename, migrationsFolder)),
     Layer.provide(SecureRandom.layerWebCrypto),
     Layer.provide(BunServices.layer),
   ))))
@@ -29,13 +29,16 @@ const task = (title: string, prerequisiteIds: readonly string[] = []): TaskInput
   prerequisiteIds,
 })
 
-test("startup migrations can reopen a task database without changing saved data", async () => {
+test("startup migrations preserve existing tasks and allow new statuses", async () => {
   const folder = await mkdtemp(join(tmpdir(), "svipper-db-test-"))
   try {
     const filename = join(folder, "tasks.sqlite")
+    const oldMigrations = join(folder, "migrations")
+    const original = "20261124234123_tasks"
+    await cp(join(migrations, original), join(oldMigrations, original), { recursive: true })
     const saved = await withDatabase(Effect.gen(function*() {
       const store = yield* TaskStore
-      const first = yield* store.create(task("Collect evidence"))
+      const first = yield* store.create({ ...task("Collect evidence"), status: "done" })
       const second = yield* store.create({
         ...task("Write report", [first.id, first.id]),
         description: "Summarize the findings.",
@@ -45,11 +48,23 @@ test("startup migrations can reopen a task database without changing saved data"
       expect(second.prerequisiteIds).toEqual([first.id])
       expect(second.tags).toHaveLength(2)
       return [first, second]
-    }), filename)
+    }), filename, oldMigrations)
 
     const reloaded = await withDatabase(TaskStore.use((store) => store.list), filename)
     expect(reloaded).toHaveLength(2)
     expect(reloaded).toEqual(expect.arrayContaining(saved))
+
+    await withDatabase(Effect.gen(function*() {
+      const store = yield* TaskStore
+      const pending = yield* store.create({ ...task("Review report"), status: "pending" })
+      expect((yield* store.get(pending.id)).status).toBe("pending")
+
+      const blocked = yield* store.update({ ...pending, status: "blocked" }, pending)
+      expect((yield* store.get(blocked.id)).status).toBe("blocked")
+
+      const waiting = yield* store.update({ ...blocked, status: "waiting_on_input" }, blocked)
+      expect((yield* store.get(waiting.id)).status).toBe("waiting_on_input")
+    }), filename)
   } finally {
     await rm(folder, { recursive: true, force: true })
   }

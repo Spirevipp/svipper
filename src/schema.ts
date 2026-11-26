@@ -5,7 +5,7 @@ export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
   title: text().notNull(),
   description: text().notNull().default(""),
-  status: text({ enum: ["todo", "in_progress", "done"] }).notNull().default("todo"),
+  status: text({ enum: ["todo", "pending", "in_progress", "blocked", "waiting_on_input", "done"] }).notNull().default("todo"),
   priority: text({ enum: ["low", "normal", "high"] }).notNull().default("normal"),
   revision: integer().notNull().default(1),
   createdAt: integer("created_at").notNull(),
@@ -13,7 +13,7 @@ export const tasks = sqliteTable("tasks", {
 }, (task) => [
   check("tasks_title_length", sql`length(trim(${task.title})) between 1 and 160`),
   check("tasks_description_length", sql`length(${task.description}) <= 10000`),
-  check("tasks_valid_status", sql`${task.status} in ('todo', 'in_progress', 'done')`),
+  check("tasks_valid_status", sql`${task.status} in ('todo', 'pending', 'in_progress', 'blocked', 'waiting_on_input', 'done')`),
   check("tasks_valid_priority", sql`${task.priority} in ('low', 'normal', 'high')`),
   check("tasks_positive_revision", sql`${task.revision} > 0`),
 ])

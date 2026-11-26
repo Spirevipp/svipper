@@ -7,9 +7,12 @@ import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
 
 const statusLabels = {
-  todo: "To do",
+  todo: "Not Started",
+  pending: "Pending",
   in_progress: "In progress",
-  done: "Done",
+  blocked: "Blocked",
+  waiting_on_input: "Waiting on Input",
+  done: "Complete",
 }
 
 const priorityLabels = {
@@ -49,8 +52,7 @@ const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
         ),
         ...nodes.map(({ task, x, y, waiting }) => {
           const active = task.id === selected
-          const status = task.status === "todo" ? waiting ? "Waiting" : "Ready" : statusLabels[task.status]
-          const tone = task.status === "todo" && waiting ? "waiting" : task.status.replace("_", "-")
+          const tone = task.status.replaceAll("_", "-")
           return h.button(
             [
               h.Key(task.id),
@@ -64,10 +66,15 @@ const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
             [
               h.strong([h.Class("task-node__title")], [task.title]),
               h.span([h.Class("task-node__meta")], [
-                h.span([h.Class(`task-node__status task-node__status--${tone}`)], [status]),
-                ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
+                h.span([h.Class(`task-node__status task-node__status--${tone}`)], [statusLabels[task.status]]),
+                ...(task.status === "todo" ? [h.span([
+                  h.Class(waiting ? "task-node__readiness task-node__readiness--waiting" : "task-node__readiness"),
+                ], [waiting ? "Waiting" : "Ready"])] : []),
               ]),
-              ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
+              ...(task.priority === "high" || task.tags.length > 0 ? [h.span([h.Class("task-node__meta")], [
+                ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
+                ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
+              ])] : []),
             ],
           )
         }),
