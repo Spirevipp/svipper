@@ -23,7 +23,7 @@
   --action-hover: #ced5ff;
   --selection: #bb9af7;
   --graph-line: #2a2c43;
-  --task-backdrop-color: rgb(0 0 0 / 19%);
+  --task-backdrop-color: rgb(0 0 0 / 24%);
   --edge: #747da9;
   --edge-selected: #7dcfff;
   --warning: #f5a6c7;
@@ -53,7 +53,7 @@
   --action-hover: #59349e;
   --selection: #7435b0;
   --graph-line: #dbdff0;
-  --task-backdrop-color: rgb(48 50 71 / 10%);
+  --task-backdrop-color: rgb(48 50 71 / 13%);
   --edge: #6c7397;
   --edge-selected: #275ea8;
   --warning: #8c3068;
