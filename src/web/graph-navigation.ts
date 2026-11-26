@@ -18,7 +18,6 @@ type FitBounds = typeof FitBounds.Type
 
 const Scene = Schema.Struct({
   version: Schema.Int,
-  fitOnMount: Schema.Boolean,
   transition: Schema.NullOr(Schema.Struct({ from: Schema.NullOr(FitBounds), to: Schema.NullOr(FitBounds) })),
 })
 type Scene = typeof Scene.Type
@@ -306,12 +305,8 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
   if (saved?.version === version && saved.transitioning === transitioning) {
     cameras.delete(panel)
     frameCamera(saved.camera)
-  } else if (transition?.from) {
-    frameCamera(fitCamera(transition.from))
-  } else if (!transitioning && scene.fitOnMount) {
-    frameCamera(fitCamera())
   } else {
-    resetView()
+    frameCamera(fitCamera(transition?.from ?? undefined))
   }
 
   if (transition === null) return

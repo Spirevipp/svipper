@@ -162,7 +162,7 @@ const graphView = (
   return h.div([
     h.Key(`${version}:${active}:${model.graphRootId ?? "all-trees"}`),
     h.OnMount(EnableGraphNavigation({
-      version, fitOnMount: tree !== null,
+      version,
       transition: active ? { from: source?.bounds ?? null, to: tree?.bounds ?? null } : null,
     })),
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
