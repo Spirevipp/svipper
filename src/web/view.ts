@@ -24,7 +24,10 @@ const priorityLabels = {
 
 const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>): Html => {
   const roots = graphRoots(model.tasks)
-  const rootCount = model.graphRootId === null ? roots.length : 1
+  const taskSummary = `${taskCount} ${taskCount === 1 ? "task" : "tasks"}`
+  const summary = model.graphRootId === null
+    ? `${roots.length} ${roots.length === 1 ? "root" : "roots"} · ${taskSummary}`
+    : taskSummary
   return h.div([h.Class("graph__toolbar")], [
     ...(taskCount > 0 ? [h.label([h.Class("graph__root-filter")], [
       h.span([h.Class("graph__root-label")], ["Graph root"]),
@@ -41,9 +44,7 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
       ]),
     ])] : []),
     h.div([h.Class("graph__toolbar-end")], [
-      h.p([h.Class("graph__count"), h.Role("status")], [
-        `${rootCount} ${rootCount === 1 ? "root" : "roots"} · ${taskCount} ${taskCount === 1 ? "task" : "tasks"}`,
-      ]),
+      h.p([h.Class("graph__count"), h.Role("status")], [summary]),
       ...(taskCount > 0 ? [h.div([h.Class("graph__zoom"), h.Role("group"), h.AriaLabel("Graph zoom")], [
         h.button([
           h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
