@@ -8,7 +8,7 @@ export const graphMargin = 32
 const rowGap = 64
 const nodeGap = 26
 const edgeGap = 16
-const componentGap = 52
+const componentGap = 65
 
 type Vertex = {
   rank: number
