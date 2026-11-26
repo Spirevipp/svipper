@@ -110,7 +110,7 @@ To delete an existing task, choose **Remove** in its details and confirm. Any li
 
 Drag the graph to pan. Scroll over the graph to zoom around the pointer, or use **−** and **+**. On touchscreens, drag with one finger to pan and pinch with two to zoom. Select the zoom percentage to reset the view.
 
-Use **Graph root** to filter and fit a root task and all its dependents. Switching between roots briefly reveals the full graph before framing the next tree. Returning to **All trees** zooms partway out and keeps the previous tree centered horizontally, with its root near the top. Use **Fit to view** to show the entire current graph with its top row near the top of the viewport.
+Use **Graph root** to filter and fit a root task and all its dependents. Switching between roots briefly reveals the full graph before framing the next tree. Returning to **All trees** animates to a full fit of the graph. **Fit to view** frames the current graph with its top row near the top of the viewport.
 
 ## SQLite migrations
 
