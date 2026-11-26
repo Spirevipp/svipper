@@ -231,7 +231,16 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-const pages = { graph: "Task graph", improve: "Improve", settings: "Settings" } as const
+const pages = { graph: "Task graph", chats: "Chats", improve: "Improve", settings: "Settings" } as const
+
+const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  switch (model.page) {
+    case "graph": return taskGraphView(model, h)
+    case "chats": return h.main([h.Class("workspace"), h.AriaLabel("Chats")], [])
+    case "improve": return improveView(model, h)
+    case "settings": return settingsView(model.settings, h)
+  }
+}
 
 const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
   const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
@@ -274,7 +283,6 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
         ]),
       ]),
     ]),
-    model.page === "settings" ? settingsView(model.settings, h)
-      : model.page === "improve" ? improveView(model, h) : taskGraphView(model, h),
+    pageView(model, h),
   ]),
 })

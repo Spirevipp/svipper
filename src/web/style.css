@@ -419,4 +419,5 @@
 @media (max-width: 32rem) {
   .app__header-inner { flex-wrap: wrap; gap: 0 0.5rem; }
   .app__brand { padding-block: 0.55rem; }
+  .app__nav { flex-wrap: wrap; }
 }
