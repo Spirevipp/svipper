@@ -301,6 +301,9 @@
 /* Space around the canvas lets the viewport move even when the graph fits. */
 .graph__stage { width: max-content; min-height: 75cqh; padding: 50cqh 50cqw; }
 .graph__canvas { position: relative; zoom: var(--graph-zoom, 1); }
+.graph__item { opacity: calc(var(--enter-opacity, 1) * var(--exit-opacity, 1)); }
+.graph__item--entering { --enter-opacity: var(--graph-enter, 0); }
+.graph__item--exiting { --exit-opacity: var(--graph-exit, 1); }
 
 .graph__edges {
   position: absolute;

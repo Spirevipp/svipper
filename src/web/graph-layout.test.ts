@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { Task } from "../api"
-import { graphRoots, graphTreeBounds, layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 
 const tasks = (rows: readonly (readonly [string, ...string[]])[]): Task[] =>
   rows.map(([id, ...prerequisiteIds], createdAt) => ({
@@ -83,9 +83,10 @@ test("places disconnected trees side by side in stable order", () => {
   const arrowTip = c!.y - 4
   expect(layout.edges[2]!.path).toEndWith(`L ${centerX} ${arrowTip} L ${centerX + 4} ${arrowTip - 7}`)
 
-  const tree = layoutGraph(input, "b")
-  const bounds = graphTreeBounds(layout, "b")!
-  expect(bounds).toMatchObject({ y: 0, width: tree.width, height: tree.height })
+  const tree = graphTree(layout, "b")!
+  const { bounds } = tree
+  expect(bounds).toMatchObject({ y: 0, height: c!.y + nodeHeight + start!.y })
+  expect(tree.nodes).toEqual([b!, c!, d!])
   expect(bounds.x).toBeGreaterThan(finish!.x + nodeWidth)
   expect(bounds.x + bounds.width).toBeLessThan(loose1!.x)
 })
@@ -113,14 +114,15 @@ test("shows only the selected root and its dependents with full prerequisite rea
   ]).map((task): Task => task.id === "root" || task.id === "other-complete" ? { ...task, status: "done" } : task)
 
   expect(graphRoots(input.toReversed()).map(({ id }) => id)).toEqual(["root", "other-complete", "other-pending", "standalone"])
-  const tree = layoutGraph(input, "root")
+  const overview = layoutGraph(input)
+  const tree = graphTree(overview, "root")!
   expect(tree.nodes.map(({ task }) => task.id).sort()).toEqual(["finish", "root", "shared", "waiting"])
-  expect(tree.edges.map(({ from, to }) => [from, to])).toEqual([
+  expect(tree.edges.map(({ from, to }) => [from, to]).sort()).toEqual([
     ["root", "shared"], ["root", "waiting"], ["shared", "finish"],
   ])
   expect(tree.nodes.find(({ task }) => task.id === "shared")?.waiting).toBe(false)
   expect(tree.nodes.find(({ task }) => task.id === "waiting")?.waiting).toBe(true)
 
-  expect(layoutGraph(input, "standalone").nodes.map(({ task }) => task.id)).toEqual(["standalone"])
-  expect(layoutGraph(input, "missing")).toEqual(layoutGraph(input))
+  expect(graphTree(overview, "standalone")?.nodes.map(({ task }) => task.id)).toEqual(["standalone"])
+  expect(graphTree(overview, "missing")).toBeNull()
 })

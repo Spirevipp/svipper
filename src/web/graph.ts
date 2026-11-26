@@ -55,15 +55,7 @@ export const isGraphRoot = (task: Task) => task.prerequisiteIds.length === 0
 
 export const graphRoots = (tasks: readonly Task[]) => tasks.filter(isGraphRoot).sort(compareTasks)
 
-const reachableFrom = <Node>(root: Node, dependents: (node: Node) => Iterable<Node>) => {
-  const visible = new Set([root])
-  for (const node of visible) {
-    for (const dependent of dependents(node)) visible.add(dependent)
-  }
-  return visible
-}
-
-const taskNodes = (tasks: readonly Task[], rootId: string | null) => {
+const taskNodes = (tasks: readonly Task[]) => {
   const sorted = tasks.toSorted(compareTasks)
   const byId = new Map<string, TaskNode>()
   for (const task of sorted) {
@@ -80,15 +72,7 @@ const taskNodes = (tasks: readonly Task[], rootId: string | null) => {
     }
   }
 
-  const root = rootId === null ? undefined : byId.get(rootId)
-  if (root === undefined || !isGraphRoot(root.task)) return byId.values()
-
-  // Keep readiness from the full graph, including prerequisites outside the selected tree.
-  const visible = reachableFrom(root, (node) => node.dependents)
-  for (const node of visible) {
-    node.prerequisites = node.prerequisites.filter((prerequisite) => visible.has(prerequisite))
-  }
-  return visible
+  return byId.values()
 }
 
 const connectedComponents = (nodes: Iterable<TaskNode>) => {
@@ -366,10 +350,14 @@ const edgePath = ({ from, to, reversed, segments }: Link) => {
   const startY = rowY(first.upper.rank) + nodeHeight + (reversed ? arrowGap : 0)
   const endY = rowY(last.lower.rank) - (reversed ? 0 : arrowGap)
   const path = [`M ${startX} ${startY}`]
+  let left = startX
+  let right = startX
   for (const segment of segments) {
     const { upper, lower, upperOffset, lowerOffset } = segment
     const x1 = upper.x + upperOffset
     const x2 = lower.x + lowerOffset
+    left = Math.min(left, x1, x2)
+    right = Math.max(right, x1, x2)
     const y1 = segment === first ? startY : rowY(upper.rank) + nodeHeight
     const y2 = segment === last ? endY : rowY(lower.rank)
     if (segment !== first) path.push(`V ${y1}`)
@@ -384,15 +372,15 @@ const edgePath = ({ from, to, reversed, segments }: Link) => {
   const arrowY = reversed ? startY : endY
   const tailY = arrowY + (reversed ? 7 : -7)
   path.push(`M ${arrowX - 4} ${tailY} L ${arrowX} ${arrowY} L ${arrowX + 4} ${tailY}`)
-  return { from: from.task.id, to: to.task.id, path: path.join(" ") }
+  return { from: from.task.id, to: to.task.id, path: path.join(" "), left, right }
 }
 
 const card = ({ task, waiting }: TaskNode, rank: number, x: number, y: number) => ({
   task, waiting, rank, x, y,
 })
 
-const computeLayout = (tasks: readonly Task[], rootId: string | null) => {
-  const { components, isolated } = connectedComponents(taskNodes(tasks, rootId))
+const computeLayout = (tasks: readonly Task[]) => {
+  const { components, isolated } = connectedComponents(taskNodes(tasks))
   const nodes: ReturnType<typeof card>[] = []
   const edges: ReturnType<typeof edgePath>[] = []
   let bottom = 0
@@ -442,34 +430,43 @@ const computeLayout = (tasks: readonly Task[], rootId: string | null) => {
   return { nodes, edges, width: right > 0 ? right + margin : 0, height: bottom > 0 ? bottom + margin : 0 }
 }
 
-// Reuse the current layout while a task selection or draft changes.
-const layouts = new WeakMap<readonly Task[], { rootId: string | null; layout: ReturnType<typeof computeLayout> }>()
+// Keep card and edge positions consistent across the overview and filtered trees.
+const layouts = new WeakMap<readonly Task[], ReturnType<typeof computeLayout>>()
 
-export const layoutGraph = (tasks: readonly Task[], rootId: string | null = null) => {
+export const layoutGraph = (tasks: readonly Task[]) => {
   const cached = layouts.get(tasks)
-  if (cached?.rootId === rootId) return cached.layout
-  const layout = computeLayout(tasks, rootId)
-  layouts.set(tasks, { rootId, layout })
+  if (cached) return cached
+  const layout = computeLayout(tasks)
+  layouts.set(tasks, layout)
   return layout
 }
 
-export const graphTreeBounds = (layout: ReturnType<typeof layoutGraph>, rootId: string) => {
+export const graphTree = (layout: ReturnType<typeof layoutGraph>, rootId: string) => {
   const root = layout.nodes.find(({ task }) => task.id === rootId)
-  if (root === undefined) return null
+  if (root === undefined || !isGraphRoot(root.task)) return null
 
   const outgoing = Map.groupBy(layout.edges, (edge) => edge.from)
-  const tree = reachableFrom(rootId, (id) => outgoing.get(id)?.map((edge) => edge.to) ?? [])
+  const taskIds = new Set([rootId])
+  for (const id of taskIds) {
+    for (const { to } of outgoing.get(id) ?? []) taskIds.add(to)
+  }
+  const nodes = layout.nodes.filter(({ task }) => taskIds.has(task.id))
+  const edges = layout.edges.filter(({ from, to }) => taskIds.has(from) && taskIds.has(to))
   let left = root.x
   let top = root.y
   let right = root.x + nodeWidth
   let bottom = root.y + nodeHeight
-  for (const { task, x, y } of layout.nodes) {
-    if (!tree.has(task.id)) continue
+  for (const { x, y } of nodes) {
     left = Math.min(left, x)
     top = Math.min(top, y)
     right = Math.max(right, x + nodeWidth)
     bottom = Math.max(bottom, y + nodeHeight)
   }
+  for (const edge of edges) {
+    left = Math.min(left, edge.left)
+    right = Math.max(right, edge.right)
+  }
 
-  return { x: left - margin, y: top - margin, width: right - left + 2 * margin, height: bottom - top + 2 * margin }
+  const bounds = { x: left - margin, y: top - margin, width: right - left + 2 * margin, height: bottom - top + 2 * margin }
+  return { nodes, edges, taskIds, bounds }
 }

@@ -1,7 +1,7 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority, TaskStatus } from "../api"
-import { graphRoots, graphTreeBounds, layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
@@ -80,7 +80,9 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
   ])
 }
 
-const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: HtmlBuilder<Message>): Html => {
+const graphView = (
+  model: Model, layout: ReturnType<typeof layoutGraph>, tree: ReturnType<typeof graphTree>, h: HtmlBuilder<Message>,
+): Html => {
   if (model.tasks.length === 0) {
     const loaded = model.loadState === "ready"
     const message = loaded ? "No tasks yet" : model.loadState === "loading" ? "Loading tasks…" : "Tasks unavailable"
@@ -90,24 +92,34 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
     ])
   }
 
-  const { nodes, edges, width, height } = layout
-  const focusedRootId = model.graphFocusRootId
-  const focusedBounds = focusedRootId === null ? null : graphTreeBounds(layout, focusedRootId)
-  const initialView = focusedRootId !== null && focusedBounds !== null
-    ? { rootId: focusedRootId, bounds: focusedBounds }
-    : model.graphRootId === null ? "reset" : "fit"
+  const { active, fromRootId, version } = model.graphTransition
+  const source = active && fromRootId !== null ? graphTree(layout, fromRootId) : null
+  const { nodes, edges } = !active && tree !== null ? tree : layout
+  const bounds = !active && tree !== null ? tree.bounds : { x: 0, y: 0, width: layout.width, height: layout.height }
+  const inTree = (candidate: ReturnType<typeof graphTree>, from: string, to: string) =>
+    candidate === null || (candidate.taskIds.has(from) && candidate.taskIds.has(to))
+  const fadeClasses = (from: string, to = from) => {
+    if (!active) return ""
+    const entering = inTree(source, from, to) ? "" : " graph__item--entering"
+    const exiting = inTree(tree, from, to) ? "" : " graph__item--exiting"
+    return ` graph__item${entering}${exiting}`
+  }
   const selected = model.draft?.id
-  const canvas = h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
+  const canvas = h.div([
+    h.Class("graph__canvas"), h.Inert(active),
+    h.DataAttribute("graph-x", String(bounds.x)), h.DataAttribute("graph-y", String(bounds.y)),
+    h.Style({ width: `${bounds.width}px`, height: `${bounds.height}px` }),
+  ], [
     h.svg(
       [
         h.Class("graph__edges"),
         h.AriaHidden(true),
         h.Xmlns("http://www.w3.org/2000/svg"),
-        h.ViewBox(`0 0 ${width} ${height}`),
+        h.ViewBox(`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`),
       ],
       edges.map((edge) => h.path([
         h.Key(`${edge.from}:${edge.to}`),
-        h.Class(edge.from === selected || edge.to === selected ? "graph__edge graph__edge--selected" : "graph__edge"),
+        h.Class(`graph__edge${edge.from === selected || edge.to === selected ? " graph__edge--selected" : ""}${fadeClasses(edge.from, edge.to)}`),
         h.D(edge.path),
       ])),
     ),
@@ -118,10 +130,10 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
         [
           h.Key(task.id),
           h.Type("button"),
-          h.Class("task-node"),
+          h.Class(`task-node${fadeClasses(task.id)}`),
           h.Title(task.title),
           h.AriaPressed(String(active)),
-          h.Style({ left: `${x}px`, top: `${y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
+          h.Style({ left: `${x - bounds.x}px`, top: `${y - bounds.y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
           h.OnClick(Message.SelectedTask({ id: task.id })),
         ],
         [
@@ -141,8 +153,13 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
     }),
   ])
   return h.div([
-    h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation({ initialView })),
+    h.Key(`${version}:${active}:${model.graphRootId ?? "all-trees"}`),
+    h.OnMount(EnableGraphNavigation({
+      version, fitOnMount: tree !== null,
+      transition: active ? { from: source?.bounds ?? null, to: tree?.bounds ?? null } : null,
+    })),
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
+    h.AriaBusy(active),
   ], [h.div([h.Class("graph__stage")], [canvas])])
 }
 
@@ -288,7 +305,8 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
 }
 
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const layout = layoutGraph(model.tasks, model.graphRootId)
+  const layout = layoutGraph(model.tasks)
+  const tree = model.graphRootId === null ? null : graphTree(layout, model.graphRootId)
 
   return h.main([h.Class("workspace workspace--graph"), h.AriaLabel("Task graph")], [
     ...(model.loadState === "failed"
@@ -296,8 +314,8 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
       : []),
     h.div([h.Class("workspace__grid")], [
       h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
-        graphToolbar(model, layout.nodes.length, h),
-        graphView(model, layout, h),
+        graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, h),
+        graphView(model, layout, tree, h),
       ]),
       taskEditor(model, h),
     ]),

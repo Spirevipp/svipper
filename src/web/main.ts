@@ -110,7 +110,8 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
-    theme, page: "graph", tasks: [], graphRootId: null, graphFocusRootId: null, loadState: "loading", draft: null,
+    theme, page: "graph", tasks: [], graphRootId: null, loadState: "loading", draft: null,
+    graphTransition: { version: 0, active: false, fromRootId: null },
     dirty: false, taskAction: "idle", error: null,
     settings: initialSettings,
     improve: {
@@ -128,7 +129,7 @@ const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
 const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   ...model, tasks,
   graphRootId: validGraphRoot(tasks, model.graphRootId),
-  graphFocusRootId: validGraphRoot(tasks, model.graphFocusRootId),
+  graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
 })
 
 const openEditor = (model: Model, draft: Draft) => {
@@ -184,7 +185,12 @@ export const update = (model: Model, message: Message) =>
       return { ...next, model: { ...model, settings: next.model } }
     },
     SelectedPage: ({ page }) => {
-      const next = { ...model, page, improve: { ...model.improve, draggedId: null, dropTarget: null } }
+      const next = {
+        ...model, page,
+        graphTransition: page === "graph" ? model.graphTransition
+          : { ...model.graphTransition, active: false, fromRootId: null },
+        improve: { ...model.improve, draggedId: null, dropTarget: null },
+      }
       if (page === "settings") {
         const settings = refreshSettings(model.settings)
         return { ...settings, model: { ...next, settings: settings.model } }
@@ -280,14 +286,18 @@ export const update = (model: Model, message: Message) =>
       return { model: { ...model, theme }, commands: [StoreTheme({ theme })] }
     },
     StoredTheme: () => ({ model }),
-    EnabledGraphNavigation: ({ focusedRootId }) => focusedRootId !== null && focusedRootId === model.graphFocusRootId
-      ? { model: { ...model, graphFocusRootId: null } }
+    FinishedGraphTransition: ({ version }) => model.graphTransition.active && version === model.graphTransition.version
+      ? { model: { ...model, graphTransition: { version, active: false, fromRootId: null } } }
       : { model },
     SelectedGraphRoot: ({ id }) => {
       const graphRootId = validGraphRoot(model.tasks, id)
       if (graphRootId === model.graphRootId) return { model }
-      const graphFocusRootId = graphRootId === null ? model.graphRootId : null
-      return { model: { ...model, graphRootId, graphFocusRootId } }
+      const graphTransition = {
+        version: model.graphTransition.version + 1,
+        active: true,
+        fromRootId: model.graphTransition.active ? null : model.graphRootId,
+      }
+      return { model: { ...model, graphRootId, graphTransition } }
     },
     ClickedRefresh: () => model.taskAction !== "idle" || model.loadState === "loading"
       ? { model }

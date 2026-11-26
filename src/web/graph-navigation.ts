@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Mount } from "foldkit"
 
-import { TaskId } from "../api"
 import { Message } from "./model"
 
 const minZoom = 0.25
@@ -16,11 +15,41 @@ type Point = { x: number; y: number }
 const FitBounds = Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })
 type FitBounds = typeof FitBounds.Type
 
-const InitialView = Schema.Union([
-  Schema.Literals(["reset", "fit"]),
-  Schema.Struct({ rootId: TaskId, bounds: FitBounds }),
-])
-type InitialView = typeof InitialView.Type
+const Scene = Schema.Struct({
+  version: Schema.Int,
+  fitOnMount: Schema.Boolean,
+  transition: Schema.NullOr(Schema.Struct({ from: Schema.NullOr(FitBounds), to: Schema.NullOr(FitBounds) })),
+})
+type Scene = typeof Scene.Type
+type Camera = Point & { zoom: number }
+
+// Hand off the camera in overview coordinates when a keyed viewport is replaced.
+const cameras = new WeakMap<HTMLElement, { version: number; transitioning: boolean; camera: Camera }>()
+const ease = (progress: number) => progress * progress * (3 - 2 * progress)
+
+const animate = (signal: AbortSignal, duration: number, render: (progress: number) => void) =>
+  new Promise<boolean>((resolve) => {
+    if (signal.aborted) return resolve(false)
+    let started: number | undefined
+    let frame = requestAnimationFrame(tick)
+    const cancel = () => {
+      cancelAnimationFrame(frame)
+      resolve(false)
+    }
+    signal.addEventListener("abort", cancel, { once: true })
+
+    function tick(now: number) {
+      started ??= now
+      const progress = Math.min(1, (now - started) / duration)
+      render(progress)
+      if (progress < 1) {
+        frame = requestAnimationFrame(tick)
+      } else {
+        signal.removeEventListener("abort", cancel)
+        resolve(true)
+      }
+    }
+  })
 
 const pointerPosition = (event: PointerEvent): Point => ({ x: event.clientX, y: event.clientY })
 
@@ -35,14 +64,30 @@ const touchFrame = (touches: ReadonlyMap<number, Point>) => {
   }
 }
 
-const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView: InitialView) => {
+const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scene) => {
   const canvas = viewport.querySelector<HTMLElement>(".graph__canvas")
-  const toolbar = viewport.parentElement?.querySelector(".graph__toolbar")
+  const panel = viewport.parentElement
+  const toolbar = panel?.querySelector(".graph__toolbar")
+  const rootSelect = toolbar?.querySelector(".graph__root-select")
   const zoomOut = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="out"]')
   const reset = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="reset"]')
   const zoomIn = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="in"]')
   const fit = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="fit"]')
-  if (!canvas || !zoomOut || !reset || !zoomIn || !fit) return
+  if (!canvas || !panel || !toolbar || !rootSelect || !zoomOut || !reset || !zoomIn || !fit) return
+
+  const { version, transition } = scene
+  const transitioning = transition !== null
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+  let motion: AbortController | null = null
+  const stopMotion = () => motion?.abort()
+  const startMotion = () => {
+    stopMotion()
+    motion = new AbortController()
+    return motion.signal
+  }
+  signal.addEventListener("abort", stopMotion, { once: true })
+  fit.disabled = transitioning
+  reset.disabled = transitioning
 
   // Keep viewport gestures local so pointer moves do not re-render the graph.
   let zoom = 1
@@ -51,10 +96,12 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView
     zoom = value
     viewport.style.setProperty("--graph-zoom", String(zoom))
     const percent = zoom < 0.01 ? "<1%" : `${Math.round(zoom * 100)}%`
-    reset.textContent = percent
-    reset.setAttribute("aria-label", `Reset graph view (currently ${percent})`)
-    zoomOut.disabled = zoom === minimumZoom
-    zoomIn.disabled = zoom === maxZoom
+    if (reset.textContent !== percent) {
+      reset.textContent = percent
+      reset.setAttribute("aria-label", `Reset graph view (currently ${percent})`)
+    }
+    zoomOut.disabled = transitioning || zoom === minimumZoom
+    zoomIn.disabled = transitioning || zoom === maxZoom
   }
 
   const zoomAt = (value: number, from: Point, to = from) => {
@@ -79,30 +126,72 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView
   }
 
   const resetView = () => {
+    stopMotion()
     minimumZoom = minZoom
     setZoom(1)
     viewport.scrollTo(Math.min(viewport.clientWidth, canvas.offsetWidth) / 2, viewport.clientHeight / 2)
   }
 
-  const fitView = (bounds: FitBounds = { x: 0, y: 0, width: canvas.offsetWidth, height: canvas.offsetHeight }) => {
-    const width = Math.max(1, viewport.clientWidth - 2 * fitPadding)
-    const height = Math.max(1, viewport.clientHeight - 2 * fitPadding)
-    const scale = Math.min(maxZoom, width / bounds.width, height / bounds.height)
-    minimumZoom = Math.min(minZoom, scale)
-    setZoom(scale)
+  const canvasOrigin = (): Point => ({ x: Number(canvas.dataset.graphX), y: Number(canvas.dataset.graphY) })
+  const readCamera = (): Camera => {
+    const origin = canvasOrigin()
+    const bounds = canvas.getBoundingClientRect()
+    const center = viewportCenter()
+    return { x: origin.x + (center.x - bounds.left) / zoom, y: origin.y + (center.y - bounds.top) / zoom, zoom }
+  }
 
-    const origin = canvas.getBoundingClientRect()
+  const placeCamera = (camera: Camera) => {
+    setZoom(camera.zoom)
+    const origin = canvasOrigin()
+    const bounds = canvas.getBoundingClientRect()
     const center = viewportCenter()
     viewport.scrollBy(
-      origin.left + (bounds.x + bounds.width / 2) * scale - center.x,
-      origin.top + (bounds.y + bounds.height / 2) * scale - center.y,
+      bounds.left + (camera.x - origin.x) * zoom - center.x,
+      bounds.top + (camera.y - origin.y) * zoom - center.y,
     )
   }
 
-  zoomOut.addEventListener("click", () => zoomAt(zoom / zoomStep, viewportCenter()), { signal })
-  zoomIn.addEventListener("click", () => zoomAt(zoom * zoomStep, viewportCenter()), { signal })
+  const fitCamera = (bounds: FitBounds = { ...canvasOrigin(), width: canvas.offsetWidth, height: canvas.offsetHeight }): Camera => {
+    const width = Math.max(1, viewport.clientWidth - 2 * fitPadding)
+    const height = Math.max(1, viewport.clientHeight - 2 * fitPadding)
+    return {
+      x: bounds.x + bounds.width / 2,
+      y: bounds.y + bounds.height / 2,
+      zoom: Math.min(maxZoom, width / bounds.width, height / bounds.height),
+    }
+  }
+
+  const frameCamera = (camera: Camera) => {
+    minimumZoom = Math.min(minZoom, camera.zoom)
+    placeCamera(camera)
+  }
+
+  const travel = (camera: Camera, duration: number, animationSignal: AbortSignal, fade?: (progress: number) => void) => {
+    const from = readCamera()
+    minimumZoom = Math.min(minZoom, from.zoom, camera.zoom)
+    return animate(animationSignal, duration, (progress) => {
+      const weight = ease(progress)
+      placeCamera(progress === 1 ? camera : {
+        x: from.x + (camera.x - from.x) * weight,
+        y: from.y + (camera.y - from.y) * weight,
+        zoom: from.zoom * (camera.zoom / from.zoom) ** weight,
+      })
+      fade?.(progress)
+    })
+  }
+
+  zoomOut.addEventListener("click", () => { stopMotion(); zoomAt(zoom / zoomStep, viewportCenter()) }, { signal })
+  zoomIn.addEventListener("click", () => { stopMotion(); zoomAt(zoom * zoomStep, viewportCenter()) }, { signal })
   reset.addEventListener("click", resetView, { signal })
-  fit.addEventListener("click", () => fitView(), { signal })
+  fit.addEventListener("click", () => {
+    const target = fitCamera()
+    if (reducedMotion.matches) frameCamera(target)
+    else void travel(target, 460, startMotion())
+  }, { signal })
+
+  toolbar.addEventListener("change", (event) => {
+    if (event.target === rootSelect) cameras.set(panel, { version: version + 1, transitioning: true, camera: readCamera() })
+  }, { capture: true, signal })
 
   const touches = new Map<number, Point>()
   let tapOrigin: Point | null = null
@@ -111,7 +200,8 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView
 
   viewport.addEventListener("wheel", (event) => {
     event.preventDefault()
-    if (touches.size > 0 || drag !== null) return
+    if (transitioning || touches.size > 0 || drag !== null) return
+    stopMotion()
     const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
       : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.clientHeight : 1
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
@@ -127,6 +217,8 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView
   }
 
   viewport.addEventListener("pointerdown", (event) => {
+    if (transitioning) return
+    stopMotion()
     if (event.pointerType === "touch") {
       const point = pointerPosition(event)
       if (touches.size === 0) {
@@ -206,19 +298,61 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView
     event.stopPropagation()
   }, { capture: true, signal })
 
-  if (initialView === "reset") resetView()
-  else fitView(initialView === "fit" ? undefined : initialView.bounds)
+  const saved = cameras.get(panel)
+  if (saved?.version === version && saved.transitioning === transitioning) {
+    cameras.delete(panel)
+    frameCamera(saved.camera)
+  } else if (transition?.from) {
+    frameCamera(fitCamera(transition.from))
+  } else if (!transitioning && scene.fitOnMount) {
+    frameCamera(fitCamera())
+  } else {
+    resetView()
+  }
+
+  if (transition === null) return
+
+  const reveal = (progress: number) => viewport.style.setProperty("--graph-enter", String(ease(progress)))
+  const fade = (progress: number) => viewport.style.setProperty("--graph-exit", String(1 - ease(progress)))
+  const target = fitCamera(transition.to ?? transition.from ?? undefined)
+  const complete = () => {
+    if ((cameras.get(panel)?.version ?? version) > version) return
+    cameras.set(panel, { version, transitioning: false, camera: readCamera() })
+  }
+
+  if (reducedMotion.matches) {
+    reveal(1)
+    fade(1)
+    frameCamera(target)
+    complete()
+    return
+  }
+
+  return (async () => {
+    const animationSignal = startMotion()
+    if (transition.from !== null && transition.to !== null) {
+      if (!(await travel(fitCamera(), 340, animationSignal, reveal))) return
+      if (!(await animate(animationSignal, 90, () => {}))) return
+    }
+    const opacity = transition.to === null ? reveal : fade
+    if (await travel(target, 490, animationSignal, opacity)) complete()
+  })()
 }
 
 export const EnableGraphNavigation = Mount.define("EnableGraphNavigation", {
-  args: { initialView: InitialView },
-  messages: [Message.EnabledGraphNavigation],
-  execute: ({ element, initialView }) => Effect.acquireRelease(
-    Effect.sync(() => {
-      const listeners = new AbortController()
-      if (element instanceof HTMLElement) setupNavigation(element, listeners.signal, initialView)
-      return listeners
-    }),
-    (listeners) => Effect.sync(() => listeners.abort()),
-  ).pipe(Effect.as(Message.EnabledGraphNavigation({ focusedRootId: typeof initialView === "object" ? initialView.rootId : null }))),
+  args: Scene.fields,
+  messages: [Message.FinishedGraphTransition],
+  execute: ({ element, ...scene }) => Effect.gen(function*() {
+    const navigation = yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const listeners = new AbortController()
+        const animation = element instanceof HTMLElement ? setupNavigation(element, listeners.signal, scene) : undefined
+        return { listeners, animation }
+      }),
+      ({ listeners }) => Effect.sync(() => listeners.abort()),
+    )
+    const { animation } = navigation
+    if (animation) yield* Effect.promise(() => animation)
+    return Message.FinishedGraphTransition({ version: scene.version })
+  }),
 })
