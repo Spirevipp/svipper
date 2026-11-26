@@ -62,6 +62,16 @@
   --error-text: #922d52;
 }
 
+.app--graph {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
+.app--graph .app__header { flex: none; }
+
 .app__header-inner, .workspace, .panel, .panel__heading, .button, .task-node, .task-field__control {
   box-sizing: border-box;
 }
@@ -129,6 +139,16 @@
   margin: 0 auto;
 }
 
+.workspace--graph {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  padding: 0.75rem;
+}
+
 .workspace__heading, .panel__heading, .task-editor__actions {
   display: flex;
   align-items: center;
@@ -193,9 +213,10 @@
 
 .workspace__grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
-  gap: 1rem;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) clamp(18rem, 22vw, 22rem);
+  flex: 1;
+  min-height: 0;
+  gap: 0.75rem;
 }
 
 .panel {
@@ -213,10 +234,12 @@
 }
 
 .panel__title { margin: 0; font-size: 0.875rem; font-weight: 620; }
+.graph { display: flex; flex-direction: column; min-height: 0; }
 .graph__count { margin: 0; color: var(--muted); font: 0.73rem var(--font-mono); }
 
 .graph__scrollport, .graph__empty {
-  min-height: min(29rem, 60vh);
+  flex: 1;
+  min-height: 0;
   border-radius: 0 0 0.35rem 0.35rem;
   background-color: var(--inset);
   background-image:
@@ -228,7 +251,6 @@
 
 .graph__scrollport {
   container-type: size;
-  max-height: max(29rem, 68vh);
   overflow: auto;
   overflow-anchor: none;
   cursor: grab;
@@ -250,6 +272,7 @@
 .graph__empty-hint { margin: 0.35rem 0 0; color: var(--muted); }
 .graph__toolbar {
   display: flex;
+  flex: none;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem 0.75rem;
@@ -343,6 +366,8 @@
 }
 
 .task-node__tags { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+
+.task-editor { min-height: 0; overflow: auto; }
 
 .task-editor__hint, .task-editor__form {
   margin: 0;
@@ -451,9 +476,9 @@
 .settings__notice { color: var(--done); font-size: 0.9rem; }
 
 @media (max-width: 50rem) {
+  .app--graph { height: auto; min-height: 100vh; min-height: 100dvh; }
   .workspace__grid, .improve__grid, .settings__grid { grid-template-columns: minmax(0, 1fr); }
-  .graph__empty, .graph__scrollport { min-height: 17rem; }
-  .graph__scrollport { max-height: 25rem; }
+  .graph { height: max(24rem, 62vh); height: max(24rem, 62dvh); }
 }
 
 @media (max-width: 32rem) {

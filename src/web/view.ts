@@ -135,7 +135,6 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
   return h.div([
     h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation()),
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
-    h.Style({ height: `${height}px` }),
   ], [h.div([h.Class("graph__stage")], [canvas])])
 }
 
@@ -283,7 +282,7 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const layout = layoutGraph(model.tasks, model.graphRootId)
 
-  return h.main([h.Class("workspace"), h.AriaLabel("Task graph")], [
+  return h.main([h.Class("workspace workspace--graph"), h.AriaLabel("Task graph")], [
     ...(model.loadState === "failed"
       ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
       : []),
@@ -332,7 +331,7 @@ const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: `${pages[model.page]} · Svipper`,
-  body: h.div([h.Class(model.theme === "light" ? "app app--light" : "app")], [
+  body: h.div([h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" ? " app--graph" : ""}`)], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),
