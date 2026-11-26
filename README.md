@@ -108,7 +108,7 @@ The graph opens in dark mode by default. The header's appearance toggle saves yo
 
 To delete an existing task, choose **Remove** in its details and confirm. Any links to that task disappear from the graph.
 
-Drag the graph to pan. Use **−** and **+** to zoom or hold Ctrl or Command while scrolling to zoom around the pointer. Select the zoom percentage to reset the view.
+Drag the graph to pan. Scroll over the graph to zoom around the pointer, or use **−** and **+**. On touchscreens, drag with one finger to pan and pinch with two to zoom. Select the zoom percentage to reset the view.
 
 Use **Graph root** to show a root task and all tasks that depend on it. Choose **All trees** to restore the full graph.
 

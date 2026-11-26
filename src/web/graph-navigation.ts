@@ -7,6 +7,22 @@ const minZoom = 0.25
 const maxZoom = 2.5
 const zoomStep = 1.25
 const dragThreshold = 4
+const touchDragThreshold = 8
+
+type Point = { x: number; y: number }
+
+const pointerPosition = (event: PointerEvent): Point => ({ x: event.clientX, y: event.clientY })
+
+const touchFrame = (touches: ReadonlyMap<number, Point>) => {
+  const [first, second] = touches.values()
+  if (!first) return null
+  if (!second) return { ...first, distance: 0 }
+  return {
+    x: (first.x + second.x) / 2,
+    y: (first.y + second.y) / 2,
+    distance: Math.hypot(second.x - first.x, second.y - first.y),
+  }
+}
 
 const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
   const canvas = viewport.querySelector<HTMLElement>(".graph__canvas")
@@ -28,20 +44,25 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
     zoomIn.disabled = zoom === maxZoom
   }
 
-  const zoomAt = (value: number, clientX: number, clientY: number) => {
+  const zoomAt = (value: number, from: Point, to = from) => {
     const next = Math.max(minZoom, Math.min(maxZoom, value))
-    if (next === zoom) return
+    if (next === zoom) {
+      viewport.scrollBy(from.x - to.x, from.y - to.y)
+      return
+    }
     const ratio = next / zoom
     const before = canvas.getBoundingClientRect()
     setZoom(next)
     const after = canvas.getBoundingClientRect()
-    viewport.scrollBy(after.left + (clientX - before.left) * ratio - clientX,
-      after.top + (clientY - before.top) * ratio - clientY)
+    viewport.scrollBy(
+      after.left + (from.x - before.left) * ratio - to.x,
+      after.top + (from.y - before.top) * ratio - to.y,
+    )
   }
 
   const zoomFromCenter = (value: number) => {
     const bounds = viewport.getBoundingClientRect()
-    zoomAt(value, bounds.left + viewport.clientWidth / 2, bounds.top + viewport.clientHeight / 2)
+    zoomAt(value, { x: bounds.left + viewport.clientWidth / 2, y: bounds.top + viewport.clientHeight / 2 })
   }
 
   const resetView = () => {
@@ -52,16 +73,20 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
   zoomOut.addEventListener("click", () => zoomFromCenter(zoom / zoomStep), { signal })
   zoomIn.addEventListener("click", () => zoomFromCenter(zoom * zoomStep), { signal })
   reset.addEventListener("click", resetView, { signal })
-  viewport.addEventListener("wheel", (event) => {
-    if (!event.ctrlKey && !event.metaKey) return
-    event.preventDefault()
-    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.clientHeight : 1
-    zoomAt(zoom * Math.exp(-event.deltaY * unit / 400), event.clientX, event.clientY)
-  }, { passive: false, signal })
 
+  const touches = new Map<number, Point>()
+  let tapOrigin: Point | null = null
   let drag: { id: number; x: number; y: number; left: number; top: number; active: boolean } | null = null
   let suppressClick = false
+
+  viewport.addEventListener("wheel", (event) => {
+    event.preventDefault()
+    if (touches.size > 0 || drag !== null) return
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.clientHeight : 1
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+    zoomAt(zoom * Math.exp(-delta * unit / 400), { x: event.clientX, y: event.clientY })
+  }, { passive: false, signal })
 
   const endDrag = (event?: PointerEvent) => {
     if (drag === null || (event && event.pointerId !== drag.id)) return
@@ -72,17 +97,49 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
   }
 
   viewport.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0) return
+    if (event.pointerType === "touch") {
+      const point = pointerPosition(event)
+      if (touches.size === 0) {
+        endDrag()
+        tapOrigin = point
+        suppressClick = false
+      } else {
+        tapOrigin = null
+        suppressClick = true
+      }
+      touches.set(event.pointerId, point)
+      return
+    }
+    if (touches.size > 0 || !event.isPrimary || event.button !== 0) return
     suppressClick = false
-    // Touch already pans the native scrollport. Leave scrollbar drags to the browser too.
-    if (event.pointerType === "touch" || event.target === viewport) return
     drag = {
       id: event.pointerId, x: event.clientX, y: event.clientY,
       left: viewport.scrollLeft, top: viewport.scrollTop, active: false,
     }
   }, { signal })
 
+  const moveTouch = (event: PointerEvent) => {
+    if (!touches.has(event.pointerId)) return
+    const before = touchFrame(touches)
+    const point = pointerPosition(event)
+    touches.set(event.pointerId, point)
+
+    if (tapOrigin !== null) {
+      if (Math.hypot(point.x - tapOrigin.x, point.y - tapOrigin.y) < touchDragThreshold) return
+      zoomAt(zoom, tapOrigin, point)
+      tapOrigin = null
+      suppressClick = true
+      return
+    }
+
+    const after = touchFrame(touches)
+    if (before === null || after === null) return
+    const ratio = before.distance > 0 && after.distance > 0 ? after.distance / before.distance : 1
+    zoomAt(zoom * ratio, before, after)
+  }
+
   window.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return moveTouch(event)
     if (drag === null || event.pointerId !== drag.id) return
     if ((event.buttons & 1) === 0) return endDrag(event)
     const dx = event.clientX - drag.x
@@ -97,13 +154,24 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
     viewport.scrollTo(drag.left - dx, drag.top - dy)
   }, { signal })
 
-  window.addEventListener("pointerup", endDrag, { signal })
-  window.addEventListener("pointercancel", endDrag, { signal })
-  window.addEventListener("blur", () => endDrag(), { signal })
+  const endPointer = (event: PointerEvent) => {
+    if (event.pointerType === "touch") {
+      if (touches.delete(event.pointerId) && touches.size === 0) tapOrigin = null
+    } else {
+      endDrag(event)
+    }
+  }
+
+  window.addEventListener("pointerup", endPointer, { signal })
+  window.addEventListener("pointercancel", endPointer, { signal })
+  window.addEventListener("blur", () => {
+    touches.clear()
+    tapOrigin = null
+    endDrag()
+  }, { signal })
   viewport.addEventListener("lostpointercapture", endDrag, { signal })
   viewport.addEventListener("click", (event) => {
     if (!suppressClick || event.detail === 0) return
-    suppressClick = false
     event.preventDefault()
     event.stopPropagation()
   }, { capture: true, signal })
