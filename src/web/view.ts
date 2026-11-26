@@ -26,7 +26,6 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
   const roots = graphRoots(model.tasks)
   const rootCount = model.graphRootId === null ? roots.length : 1
   return h.div([h.Class("graph__toolbar")], [
-    h.h2([h.Class("panel__title")], ["Dependencies"]),
     ...(taskCount > 0 ? [h.label([h.Class("graph__root-filter")], [
       h.span([h.Class("graph__root-label")], ["Graph root"]),
       h.select([
