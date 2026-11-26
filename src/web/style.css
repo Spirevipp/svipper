@@ -129,7 +129,7 @@
   margin: 0 auto;
 }
 
-.workspace__heading, .panel__heading, .workspace__actions, .task-editor__actions {
+.workspace__heading, .panel__heading, .task-editor__actions {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -257,11 +257,18 @@
   border-bottom: 1px solid var(--line);
 }
 
-.graph__toolbar-end { display: flex; align-items: center; gap: 0.75rem; margin-inline-start: auto; }
+.graph__toolbar-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  margin-inline-start: auto;
+}
 .graph__root-filter { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.83rem; }
 .graph__root-label { white-space: nowrap; }
 .graph__root-filter .graph__root-select { width: 13rem; min-width: 0; min-height: 2rem; padding-block: 0.25rem; }
-.graph__zoom { display: flex; gap: 0.3rem; }
+.graph__zoom, .graph__actions { display: flex; gap: 0.3rem; }
 .graph__zoom-button { min-width: 2rem; padding-inline: 0.35rem; }
 .graph__zoom-reset { min-width: 3.55rem; padding-inline: 0.35rem; font-variant-numeric: tabular-nums; }
 

@@ -59,6 +59,20 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
           h.AriaLabel("Zoom in"), h.Title("Zoom in"),
         ], ["+"]),
       ])] : []),
+      h.div([h.Class("graph__actions")], [
+        h.button([
+          h.Class("button button--compact"),
+          h.Type("button"),
+          h.Disabled(model.loadState === "loading" || model.taskAction !== "idle"),
+          h.OnClick(Message.ClickedRefresh()),
+        ], ["Refresh"]),
+        h.button([
+          h.Class("button button--compact button--primary"),
+          h.Type("button"),
+          h.Disabled(model.taskAction !== "idle"),
+          h.OnClick(Message.ClickedNewTask()),
+        ], ["New task"]),
+      ]),
     ]),
   ])
 }
@@ -269,27 +283,7 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const layout = layoutGraph(model.tasks, model.graphRootId)
 
-  return h.main([h.Class("workspace")], [
-    h.div([h.Class("workspace__heading")], [
-      h.div([], [
-        h.h1([h.Class("workspace__title")], ["Task graph"]),
-        h.p([h.Class("workspace__description")], ["Arrows point from prerequisites to the tasks that depend on them."]),
-      ]),
-      h.div([h.Class("workspace__actions")], [
-        h.button([
-          h.Class("button"),
-          h.Type("button"),
-          h.Disabled(model.loadState === "loading" || model.taskAction !== "idle"),
-          h.OnClick(Message.ClickedRefresh()),
-        ], ["Refresh"]),
-        h.button([
-          h.Class("button button--primary"),
-          h.Type("button"),
-          h.Disabled(model.taskAction !== "idle"),
-          h.OnClick(Message.ClickedNewTask()),
-        ], ["New task"]),
-      ]),
-    ]),
+  return h.main([h.Class("workspace"), h.AriaLabel("Task graph")], [
     ...(model.loadState === "failed"
       ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
       : []),
