@@ -233,8 +233,10 @@
   overflow-anchor: none;
   cursor: grab;
   user-select: none;
+  scrollbar-width: none;
 }
 
+.graph__scrollport::-webkit-scrollbar { display: none; }
 .graph__scrollport--panning, .graph__scrollport--panning .task-node:enabled { cursor: grabbing; }
 
 .graph__empty {
