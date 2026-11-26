@@ -269,6 +269,7 @@ export const update = (model: Model, message: Message) =>
       return { model: { ...model, theme }, commands: [StoreTheme({ theme })] }
     },
     StoredTheme: () => ({ model }),
+    EnabledGraphNavigation: () => ({ model }),
     ClickedRefresh: () => model.taskAction !== "idle" || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },

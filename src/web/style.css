@@ -227,9 +227,15 @@
 }
 
 .graph__scrollport {
+  container-type: size;
   max-height: max(29rem, 68vh);
   overflow: auto;
+  overflow-anchor: none;
+  cursor: grab;
+  user-select: none;
 }
+
+.graph__scrollport--panning, .graph__scrollport--panning .task-node:enabled { cursor: grabbing; }
 
 .graph__empty {
   display: grid;
@@ -240,7 +246,20 @@
 
 .graph__empty-title { font-size: 1.05rem; }
 .graph__empty-hint { margin: 0.35rem 0 0; color: var(--muted); }
-.graph__canvas { position: relative; margin-inline: auto; }
+.graph__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  padding: 0.4rem 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.graph__zoom-button { min-width: 2rem; padding-inline: 0.35rem; }
+.graph__zoom-reset { min-width: 3.55rem; padding-inline: 0.35rem; font-variant-numeric: tabular-nums; }
+
+/* Space around the canvas lets the viewport move even when the graph fits. */
+.graph__stage { width: max-content; min-height: 75cqh; padding: 50cqh 50cqw; }
+.graph__canvas { position: relative; zoom: var(--graph-zoom, 1); }
 
 .graph__edges {
   position: absolute;

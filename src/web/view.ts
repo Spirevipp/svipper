@@ -2,6 +2,7 @@ import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority, TaskStatus } from "../api"
 import { layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { EnableGraphNavigation } from "./graph-navigation"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
@@ -33,54 +34,69 @@ const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
 
   const { nodes, edges, width, height } = layoutGraph(model.tasks)
   const selected = model.draft?.id
-  return h.div(
-    [h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph")],
-    [
-      h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
-        h.svg(
-          [
-            h.Class("graph__edges"),
-            h.AriaHidden(true),
-            h.Xmlns("http://www.w3.org/2000/svg"),
-            h.ViewBox(`0 0 ${width} ${height}`),
-          ],
-          edges.map((edge) => h.path([
-            h.Key(`${edge.from}:${edge.to}`),
-            h.Class(edge.from === selected || edge.to === selected ? "graph__edge graph__edge--selected" : "graph__edge"),
-            h.D(edge.path),
-          ])),
-        ),
-        ...nodes.map(({ task, x, y, waiting }) => {
-          const active = task.id === selected
-          const tone = task.status.replaceAll("_", "-")
-          return h.button(
-            [
-              h.Key(task.id),
-              h.Type("button"),
-              h.Class("task-node"),
-              h.Title(task.title),
-              h.AriaPressed(String(active)),
-              h.Style({ left: `${x}px`, top: `${y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
-              h.OnClick(Message.SelectedTask({ id: task.id })),
-            ],
-            [
-              h.strong([h.Class("task-node__title")], [task.title]),
-              h.span([h.Class("task-node__meta")], [
-                h.span([h.Class(`task-node__status task-node__status--${tone}`)], [statusLabels[task.status]]),
-                ...(task.status === "todo" ? [h.span([
-                  h.Class(waiting ? "task-node__readiness task-node__readiness--waiting" : "task-node__readiness"),
-                ], [waiting ? "Waiting" : "Ready"])] : []),
-              ]),
-              ...(task.priority === "high" || task.tags.length > 0 ? [h.span([h.Class("task-node__meta")], [
-                ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
-                ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
-              ])] : []),
-            ],
-          )
-        }),
-      ]),
-    ],
-  )
+  const canvas = h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
+    h.svg(
+      [
+        h.Class("graph__edges"),
+        h.AriaHidden(true),
+        h.Xmlns("http://www.w3.org/2000/svg"),
+        h.ViewBox(`0 0 ${width} ${height}`),
+      ],
+      edges.map((edge) => h.path([
+        h.Key(`${edge.from}:${edge.to}`),
+        h.Class(edge.from === selected || edge.to === selected ? "graph__edge graph__edge--selected" : "graph__edge"),
+        h.D(edge.path),
+      ])),
+    ),
+    ...nodes.map(({ task, x, y, waiting }) => {
+      const active = task.id === selected
+      const tone = task.status.replaceAll("_", "-")
+      return h.button(
+        [
+          h.Key(task.id),
+          h.Type("button"),
+          h.Class("task-node"),
+          h.Title(task.title),
+          h.AriaPressed(String(active)),
+          h.Style({ left: `${x}px`, top: `${y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
+          h.OnClick(Message.SelectedTask({ id: task.id })),
+        ],
+        [
+          h.strong([h.Class("task-node__title")], [task.title]),
+          h.span([h.Class("task-node__meta")], [
+            h.span([h.Class(`task-node__status task-node__status--${tone}`)], [statusLabels[task.status]]),
+            ...(task.status === "todo" ? [h.span([
+              h.Class(waiting ? "task-node__readiness task-node__readiness--waiting" : "task-node__readiness"),
+            ], [waiting ? "Waiting" : "Ready"])] : []),
+          ]),
+          ...(task.priority === "high" || task.tags.length > 0 ? [h.span([h.Class("task-node__meta")], [
+            ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
+            ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
+          ])] : []),
+        ],
+      )
+    }),
+  ])
+  return h.div([h.Key("graph-navigation"), h.OnMount(EnableGraphNavigation())], [
+    h.div([h.Class("graph__toolbar"), h.Role("group"), h.AriaLabel("Graph zoom")], [
+      h.button([
+        h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
+        h.AriaLabel("Zoom out"), h.Title("Zoom out"),
+      ], ["−"]),
+      h.button([
+        h.Class("button button--compact graph__zoom-reset"), h.Type("button"), h.DataAttribute("graph-zoom", "reset"),
+        h.AriaLabel("Reset graph view (currently 100%)"), h.Title("Reset zoom and pan"),
+      ], ["100%"]),
+      h.button([
+        h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "in"),
+        h.AriaLabel("Zoom in"), h.Title("Zoom in"),
+      ], ["+"]),
+    ]),
+    h.div([
+      h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
+      h.Style({ height: `${height}px` }),
+    ], [h.div([h.Class("graph__stage")], [canvas])]),
+  ])
 }
 
 const titleInput = (draft: Draft, h: HtmlBuilder<Message>) => h.label([h.Class("task-field")], [

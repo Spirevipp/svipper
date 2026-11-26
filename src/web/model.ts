@@ -86,6 +86,7 @@ export const Message = defineMessageUnion({
   FailedToChangeImprovementQueue: { error: Schema.String },
   ClickedTheme: {},
   StoredTheme: {},
+  EnabledGraphNavigation: {},
   ClickedRefresh: {},
   ClickedNewTask: {},
   SelectedTask: { id: TaskId },
