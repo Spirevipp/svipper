@@ -35,6 +35,7 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
       .handle("update", ({ params, payload }) =>
         tasks.update(payload, { id: params.id, revision: payload.revision }).pipe(handleTaskStorage))
+      .handle("remove", ({ params, query }) => tasks.remove(params.id, query.revision).pipe(handleTaskStorage))
   }),
 )
 

@@ -57,7 +57,7 @@ export const Model = Schema.Struct({
   loadState: Schema.Literals(["loading", "ready", "failed"]),
   draft: Schema.NullOr(Draft),
   dirty: Schema.Boolean,
-  saving: Schema.Boolean,
+  taskAction: Schema.Literals(["idle", "saving", "confirmingRemoval", "removing"]),
   error: Schema.NullOr(Schema.String),
 })
 export type Model = typeof Model.Type
@@ -95,9 +95,13 @@ export const Message = defineMessageUnion({
   ChangedPriority: { value: TaskPriority },
   ToggledPrerequisite: { id: TaskId },
   SubmittedTask: {},
+  ClickedRemoveTask: {},
+  CancelledTaskRemoval: {},
+  ConfirmedTaskRemoval: {},
   ReceivedTasks: { tasks: Schema.Array(Task) },
   FailedToLoadTasks: {},
   SavedTask: { task: Task },
-  FailedToSaveTask: { message: Schema.String },
+  RemovedTask: { id: TaskId },
+  FailedTaskAction: { message: Schema.String },
 })
 export type Message = typeof Message.Type

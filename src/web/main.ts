@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
-import { InvalidPrerequisites, TaskConflict, TaskInput, TaskNotFound } from "../api"
+import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound } from "../api"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
@@ -50,7 +50,7 @@ const FetchTasks = Command.define("FetchTasks", {
 
 const SaveTask = Command.define("SaveTask", {
   args: { draft: Draft },
-  messages: [Message.SavedTask, Message.FailedToSaveTask],
+  messages: [Message.SavedTask, Message.FailedTaskAction],
   execute: ({ draft }) => Effect.gen(function*() {
     const payload = yield* Schema.decodeUnknownEffect(TaskInput)({
       title: draft.title,
@@ -83,14 +83,33 @@ const SaveTask = Command.define("SaveTask", {
       } else if (Schema.isSchemaError(error)) {
         message = error.message
       }
-      return Effect.succeed(Message.FailedToSaveTask({ message }))
+      return Effect.succeed(Message.FailedTaskAction({ message }))
     }),
+  ),
+})
+
+const RemoveTask = Command.define("RemoveTask", {
+  args: { id: TaskId, revision: Schema.Int },
+  messages: [Message.RemovedTask, Message.FailedTaskAction],
+  execute: ({ id, revision }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    yield* client.tasks.remove({ params: { id }, query: { revision } }).pipe(
+      Effect.catchTag("TaskNotFound", () => Effect.void),
+    )
+    return Message.RemovedTask({ id })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => Effect.succeed(Message.FailedTaskAction({
+      message: error instanceof TaskConflict
+        ? "This task changed elsewhere. Close the editor and refresh before removing it."
+        : "Could not confirm the removal. Refresh the graph to check the server state.",
+    }))),
   ),
 })
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
-    theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, saving: false, error: null,
+    theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, taskAction: "idle", error: null,
     settings: initialSettings,
     improve: {
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
@@ -102,7 +121,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
 })
 
 const openEditor = (model: Model, draft: Draft) => {
-  if (model.saving) return { model }
+  if (model.taskAction !== "idle") return { model }
   if (model.dirty) {
     return { model: { ...model, error: "Save or discard your changes before opening another task." } }
   }
@@ -110,7 +129,7 @@ const openEditor = (model: Model, draft: Draft) => {
 }
 
 const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
-  model.draft === null || model.saving
+  model.draft === null || model.taskAction !== "idle"
     ? { model }
     : { model: { ...model, draft: edit(model.draft), dirty: true, error: null } }
 
@@ -250,7 +269,7 @@ export const update = (model: Model, message: Message) =>
       return { model: { ...model, theme }, commands: [StoreTheme({ theme })] }
     },
     StoredTheme: () => ({ model }),
-    ClickedRefresh: () => model.saving || model.loadState === "loading"
+    ClickedRefresh: () => model.taskAction !== "idle" || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
     ClickedNewTask: () => openEditor(model, taskDraft()),
@@ -259,7 +278,7 @@ export const update = (model: Model, message: Message) =>
       const task = model.tasks.find((entry) => entry.id === id)
       return task === undefined ? { model } : openEditor(model, taskDraft(task))
     },
-    ClosedEditor: () => model.saving
+    ClosedEditor: () => model.taskAction !== "idle"
       ? { model }
       : { model: { ...model, draft: null, dirty: false, error: null } },
     ChangedText: ({ field, value }) => editDraft(model, (draft) => ({ ...draft, [field]: value })),
@@ -271,9 +290,23 @@ export const update = (model: Model, message: Message) =>
         ? draft.prerequisiteIds.filter((prerequisite) => prerequisite !== id)
         : [...draft.prerequisiteIds, id],
     })),
-    SubmittedTask: () => model.draft === null || model.saving || !model.dirty || model.loadState === "loading"
+    SubmittedTask: () => model.draft === null || model.taskAction !== "idle" || !model.dirty || model.loadState === "loading"
       ? { model }
-      : { model: { ...model, saving: true, error: null }, commands: [SaveTask({ draft: model.draft })] },
+      : { model: { ...model, taskAction: "saving", error: null }, commands: [SaveTask({ draft: model.draft })] },
+    ClickedRemoveTask: () => model.draft?.id == null || model.taskAction !== "idle" || model.loadState === "loading"
+      ? { model }
+      : { model: { ...model, taskAction: "confirmingRemoval", error: null } },
+    CancelledTaskRemoval: () => model.taskAction === "confirmingRemoval"
+      ? { model: { ...model, taskAction: "idle" } }
+      : { model },
+    ConfirmedTaskRemoval: () => {
+      const draft = model.draft
+      if (draft?.id == null || model.taskAction !== "confirmingRemoval") return { model }
+      return {
+        model: { ...model, taskAction: "removing" },
+        commands: [RemoveTask({ id: draft.id, revision: draft.revision })],
+      }
+    },
     ReceivedTasks: ({ tasks }) => {
       const current = tasks.find((task) => task.id === model.draft?.id)
       const draft = model.draft?.id != null && !model.dirty
@@ -290,9 +323,24 @@ export const update = (model: Model, message: Message) =>
           : [...model.tasks, task],
         draft: taskDraft(task),
         dirty: false,
-        saving: false,
+        taskAction: "idle",
         error: null,
       },
     }),
-    FailedToSaveTask: ({ message }) => ({ model: { ...model, saving: false, error: message } }),
+    RemovedTask: ({ id }) => ({
+      model: {
+        ...model,
+        tasks: model.tasks.filter((task) => task.id !== id).map((task) => ({
+          ...task,
+          prerequisiteIds: task.prerequisiteIds.filter((prerequisite) => prerequisite !== id),
+        })),
+        loadState: "loading",
+        draft: null,
+        dirty: false,
+        taskAction: "idle",
+        error: null,
+      },
+      commands: [FetchTasks()],
+    }),
+    FailedTaskAction: ({ message }) => ({ model: { ...model, taskAction: "idle", error: message } }),
   })

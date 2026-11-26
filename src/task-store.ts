@@ -104,6 +104,21 @@ const saveTask = (
   return toTask(row, tags, prerequisites)
 }))
 
+const removeTask = (db: EffectSQLiteBunDatabase, id: string, revision: number) =>
+  db.transaction((tx) => Effect.gen(function*() {
+    const task = yield* tx.select({ revision: tasks.revision }).from(tasks).where(eq(tasks.id, id)).get()
+    if (task === undefined) return yield* new TaskNotFound({ id })
+    if (task.revision !== revision) return yield* new TaskConflict({ reason: "stale" })
+
+    const incomingLink = eq(taskDependencies.prerequisiteId, id)
+    const dependentIds = tx.select({ id: taskDependencies.taskId }).from(taskDependencies).where(incomingLink)
+    const now = yield* Clock.currentTimeMillis
+    yield* tx.update(tasks).set({ revision: sql`${tasks.revision} + 1`, updatedAt: now })
+      .where(inArray(tasks.id, dependentIds))
+    yield* tx.delete(taskDependencies).where(incomingLink)
+    yield* tx.delete(tasks).where(eq(tasks.id, id))
+  }))
+
 export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
   const db = yield* Database
   const random = yield* SecureRandom.SecureRandom
@@ -113,5 +128,6 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     get: (id) => mapStorageError(getTask(db, id)),
     create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(Effect.catchTag("TaskNotFound", Effect.die)),
     update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)),
+    remove: (id, revision) => mapStorageError(removeTask(db, id, revision)),
   })
 }))

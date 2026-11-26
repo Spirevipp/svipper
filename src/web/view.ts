@@ -9,7 +9,7 @@ import { settingsView } from "./settings-view"
 const statusLabels = {
   todo: "Not Started",
   pending: "Pending",
-  in_progress: "In progress",
+  in_progress: "In Progress",
   blocked: "Blocked",
   waiting_on_input: "Waiting on Input",
   done: "Complete",
@@ -106,10 +106,13 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
   }
 
   const prerequisites = model.tasks.filter((task) => task.id !== draft.id)
+  const busy = model.taskAction !== "idle"
+  const removing = model.taskAction === "removing"
+  const showConfirmation = model.taskAction === "confirmingRemoval" || removing
   return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
     h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], [draft.id === null ? "New task" : "Task details"])]),
     h.form([h.Class("task-editor__form"), h.Key(draft.id ?? "new"), h.OnSubmit(Message.SubmittedTask())], [
-      h.fieldset([h.Class("task-editor__fields"), h.Disabled(model.saving)], [
+      h.fieldset([h.Class("task-editor__fields"), h.Disabled(busy)], [
         titleInput(draft, h),
         h.label([h.Class("task-field")], [
           h.span([], ["Description"]),
@@ -178,18 +181,44 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
         ]),
       ]),
       ...(model.error === null ? [] : [h.p([h.Class("task-editor__error"), h.Role("alert")], [model.error])]),
-      h.div([h.Class("task-editor__actions")], [
+      ...(showConfirmation ? [h.p([
+        h.Id("task-removal-confirmation"), h.Class("task-editor__confirmation"), h.Role("alert"),
+      ], ["Remove this task and its prerequisite links?", ...(model.dirty ? [" Unsaved changes will be discarded."] : [])])] : []),
+      h.div([h.Class("task-editor__actions")], showConfirmation ? [
+        h.button([
+          h.Key("cancel-removal"),
+          h.Type("button"),
+          h.Class("button"),
+          h.Autofocus(true),
+          h.Disabled(removing),
+          h.OnClick(Message.CancelledTaskRemoval()),
+        ], ["Cancel"]),
+        h.button([
+          h.Key("confirm-removal"),
+          h.Type("button"),
+          h.Class("button button--danger"),
+          h.AriaDescribedBy("task-removal-confirmation"),
+          h.Disabled(removing),
+          h.OnClick(Message.ConfirmedTaskRemoval()),
+        ], [removing ? "Removing…" : "Remove task"]),
+      ] : [
         h.button([
           h.Type("submit"),
           h.Class("button button--primary"),
-          h.Disabled(!model.dirty || model.saving || model.loadState === "loading"),
-        ], [model.saving ? "Saving…" : "Save task"]),
+          h.Disabled(!model.dirty || busy || model.loadState === "loading"),
+        ], [model.taskAction === "saving" ? "Saving…" : "Save task"]),
         h.button([
           h.Type("button"),
           h.Class("button"),
-          h.Disabled(model.saving),
+          h.Disabled(busy),
           h.OnClick(Message.ClosedEditor()),
         ], [model.dirty ? "Discard changes" : "Close"]),
+        ...(draft.id === null ? [] : [h.button([
+          h.Type("button"),
+          h.Class("button button--danger"),
+          h.Disabled(busy || model.loadState === "loading"),
+          h.OnClick(Message.ClickedRemoveTask()),
+        ], ["Remove"])]),
       ]),
     ]),
   ])
@@ -209,13 +238,13 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
         h.button([
           h.Class("button"),
           h.Type("button"),
-          h.Disabled(model.loadState === "loading" || model.saving),
+          h.Disabled(model.loadState === "loading" || model.taskAction !== "idle"),
           h.OnClick(Message.ClickedRefresh()),
         ], ["Refresh"]),
         h.button([
           h.Class("button button--primary"),
           h.Type("button"),
-          h.Disabled(model.saving),
+          h.Disabled(model.taskAction !== "idle"),
           h.OnClick(Message.ClickedNewTask()),
         ], ["New task"]),
       ]),

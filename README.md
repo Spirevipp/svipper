@@ -81,8 +81,9 @@ Use the OpenAPI document at `/api/openapi.json` for the request and response sch
 | GET | `/api/tasks/{id}` | Read one task |
 | POST | `/api/tasks` | Create a task |
 | PUT | `/api/tasks/{id}` | Replace editable fields using the last read `revision` |
+| DELETE | `/api/tasks/{id}?revision={revision}` | Remove a task and its links using the last read revision |
 
-Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creation and update times in Unix milliseconds. Status values are `todo` (Not Started), `pending` (Pending), `in_progress` (In progress), `blocked` (Blocked), `waiting_on_input` (Waiting on Input), and `done` (Complete). Priority is `low`, `normal`, or `high`. For example, POST this body to create a task without prerequisites:
+Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creation and update times in Unix milliseconds. Status values are `todo` (Not Started), `pending` (Pending), `in_progress` (In Progress), `blocked` (Blocked), `waiting_on_input` (Waiting on Input), and `done` (Complete). Priority is `low`, `normal`, or `high`. For example, POST this body to create a task without prerequisites:
 
 ```json
 {
@@ -95,13 +96,17 @@ Tasks have stable UUIDs, titles, descriptions, status, priority, tags, and creat
 }
 ```
 
-`prerequisiteIds` identifies the tasks that this task depends on. Self-links and cycles return `409`. Unknown prerequisite IDs return `422`. A stale revision returns `409` with reason `stale`. Read the current task before deciding whether to retry an update.
+`prerequisiteIds` identifies the tasks that this task depends on. Self-links and cycles return `409`. Unknown prerequisite IDs return `422`. A stale revision returns `409` with reason `stale`. Read the current task before retrying a change.
+
+Removal returns `204` on success or `404` if the task is absent. It removes the task's tags and links and increments the revision of each task that depended on it.
 
 ## Task graph
 
 Use **New task** to create a task, or select a task in the graph to edit it. Check its prerequisites in the editor. Arrows run from a prerequisite to its dependent. A card marked **Not Started** also shows **Waiting** if any of its direct prerequisites are unfinished or **Ready** if all are complete. Status remains editable, and dependency changes leave existing statuses in place. Use **Refresh** to load changes made by a separate API client.
 
 The graph opens in dark mode by default. The header's appearance toggle saves your choice in the browser.
+
+To delete an existing task, choose **Remove** in its details and confirm. Any links to that task disappear from the graph.
 
 ## SQLite migrations
 

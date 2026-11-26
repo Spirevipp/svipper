@@ -6,7 +6,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { InvalidPrerequisites, TaskConflict, type TaskInput } from "./api"
+import { InvalidPrerequisites, TaskConflict, TaskNotFound, type TaskInput } from "./api"
 import { databaseLayer } from "./db"
 import { TaskStore } from "./services"
 import { taskStoreLayer } from "./task-store"
@@ -88,6 +88,29 @@ test("invalid links roll back the whole edit", async () => {
     const missing = yield* Effect.flip(store.update(task("Changed", [crypto.randomUUID()]), edit))
     expect(missing).toBeInstanceOf(InvalidPrerequisites)
     expect(yield* store.get(first.id)).toEqual(first)
+  }))
+})
+
+test("removing a task unlinks its dependents and preserves other tasks", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* TaskStore
+    const first = yield* store.create(task("Collect evidence"))
+    const target = yield* store.create({ ...task("Review evidence", [first.id]), tags: ["Research"] })
+    const dependent = yield* store.create({ ...task("Write report", [first.id, target.id]), status: "blocked" })
+    const revised = yield* store.update({ ...target, title: "Review new evidence" }, target)
+
+    const stale = yield* Effect.flip(store.remove(target.id, target.revision))
+    expect(stale).toMatchObject({ reason: "stale" })
+    expect(yield* store.get(dependent.id)).toEqual(dependent)
+
+    yield* store.remove(revised.id, revised.revision)
+    expect(yield* Effect.flip(store.get(revised.id))).toBeInstanceOf(TaskNotFound)
+    expect(yield* Effect.flip(store.remove(revised.id, revised.revision))).toBeInstanceOf(TaskNotFound)
+    expect(yield* store.get(first.id)).toEqual(first)
+    expect(yield* store.get(dependent.id)).toMatchObject({
+      status: "blocked", revision: dependent.revision + 1, prerequisiteIds: [first.id],
+    })
+    expect(yield* Effect.flip(store.update(dependent, dependent))).toMatchObject({ reason: "stale" })
   }))
 })
 

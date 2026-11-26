@@ -21,6 +21,7 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly create: (input: TaskInput) => Effect.Effect<Task, StorageError | InvalidPrerequisites | TaskConflict>
   readonly update: (input: TaskInput, edit: { readonly id: string; readonly revision: number }) =>
     Effect.Effect<Task, StorageError | InvalidPrerequisites | TaskConflict | TaskNotFound>
+  readonly remove: (id: string, revision: number) => Effect.Effect<void, StorageError | TaskConflict | TaskNotFound>
 }>()("svipper/TaskStore") {}
 
 type AgentRunInfo = typeof AgentRun.Type

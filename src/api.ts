@@ -192,6 +192,12 @@ export const Api = HttpApi.make("Svipper").add(
       success: Task,
       error: [TaskNotFound, InvalidPrerequisites, TaskConflict, Unavailable],
     }),
+    HttpApiEndpoint.delete("remove", "/api/tasks/:id", {
+      params: TaskPath,
+      query: { revision: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
+      success: HttpApiSchema.NoContent,
+      error: [TaskNotFound, TaskConflict, Unavailable],
+    }),
   ),
   HttpApiGroup.make("agentRuns").add(
     HttpApiEndpoint.get("list", "/api/agent-runs", { success: Schema.Array(AgentRun), error: Unavailable }),
