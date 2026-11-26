@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Mount } from "foldkit"
 
+import { graphMargin } from "./graph"
 import { Message } from "./model"
 
 const minZoom = 0.25
@@ -154,10 +155,11 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
   const fitCamera = (bounds: FitBounds = { ...canvasOrigin(), width: canvas.offsetWidth, height: canvas.offsetHeight }): Camera => {
     const width = Math.max(1, viewport.clientWidth - 2 * fitPadding)
     const height = Math.max(1, viewport.clientHeight - 2 * fitPadding)
+    const scale = Math.min(maxZoom, width / bounds.width, height / bounds.height)
     return {
       x: bounds.x + bounds.width / 2,
-      y: bounds.y + bounds.height / 2,
-      zoom: Math.min(maxZoom, width / bounds.width, height / bounds.height),
+      y: bounds.y + graphMargin + (viewport.clientHeight / 2 - fitPadding) / scale,
+      zoom: scale,
     }
   }
 

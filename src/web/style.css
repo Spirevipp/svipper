@@ -298,8 +298,8 @@
 .graph__zoom-button { min-width: 2rem; padding-inline: 0.35rem; }
 .graph__zoom-reset { min-width: 3.55rem; padding-inline: 0.35rem; font-variant-numeric: tabular-nums; }
 
-/* Space around the canvas lets the viewport move even when the graph fits. */
-.graph__stage { width: max-content; min-height: 75cqh; padding: 50cqh 50cqw; }
+/* Extra space below the graph lets Fit to view align even the lowest roots at the top. */
+.graph__stage { width: max-content; min-height: 75cqh; padding: 50cqh 50cqw 100cqh; }
 .graph__canvas { position: relative; zoom: var(--graph-zoom, 1); }
 .graph__item { opacity: calc(var(--enter-opacity, 1) * var(--exit-opacity, 1)); }
 .graph__item--entering { --enter-opacity: var(--graph-enter, 0); }

@@ -4,11 +4,11 @@ import type { Task } from "../api"
 // Gansner et al. in https://graphviz.org/documentation/TSE93.pdf.
 export const nodeWidth = 208
 export const nodeHeight = 92
+export const graphMargin = 32
 const rowGap = 64
 const nodeGap = 26
 const edgeGap = 16
 const componentGap = 52
-const margin = 32
 
 type Vertex = {
   rank: number
@@ -339,7 +339,7 @@ const assignPorts = (entry: Vertex) => {
   outgoing.forEach((segment, index) => { segment.upperOffset = offset(index, outgoing.length) })
 }
 
-const rowY = (rank: number) => margin + rank * (nodeHeight + rowGap)
+const rowY = (rank: number) => graphMargin + rank * (nodeHeight + rowGap)
 
 const edgePath = ({ from, to, reversed, segments }: Link) => {
   const arrowGap = 4
@@ -396,7 +396,7 @@ const computeLayout = (tasks: readonly Task[]) => {
       for (const entry of layer) left = Math.min(left, Math.round(entry.x) - entry.width / 2)
     }
 
-    const offset = (right === 0 ? margin : right + componentGap) - left
+    const offset = (right === 0 ? graphMargin : right + componentGap) - left
     for (const layer of layers) {
       for (const entry of layer) {
         entry.x = Math.round(entry.x) + offset
@@ -416,18 +416,18 @@ const computeLayout = (tasks: readonly Task[]) => {
 
   if (isolated.length > 0) {
     const columns = Math.min(isolated.length, 4, Math.max(2, Math.round(Math.sqrt(isolated.length))))
-    const left = right === 0 ? margin : right + componentGap
+    const left = right === 0 ? graphMargin : right + componentGap
     for (const [index, node] of isolated.entries()) {
       const rank = Math.floor(index / columns)
       const x = left + (index % columns) * (nodeWidth + nodeGap)
-      const y = margin + rank * (nodeHeight + nodeGap)
+      const y = graphMargin + rank * (nodeHeight + nodeGap)
       nodes.push(card(node, rank, x, y))
       right = Math.max(right, x + nodeWidth)
       bottom = Math.max(bottom, y + nodeHeight)
     }
   }
 
-  return { nodes, edges, width: right > 0 ? right + margin : 0, height: bottom > 0 ? bottom + margin : 0 }
+  return { nodes, edges, width: right > 0 ? right + graphMargin : 0, height: bottom > 0 ? bottom + graphMargin : 0 }
 }
 
 // Keep card and edge positions consistent across the overview and filtered trees.
@@ -467,6 +467,9 @@ export const graphTree = (layout: ReturnType<typeof layoutGraph>, rootId: string
     right = Math.max(right, edge.right)
   }
 
-  const bounds = { x: left - margin, y: top - margin, width: right - left + 2 * margin, height: bottom - top + 2 * margin }
+  const bounds = {
+    x: left - graphMargin, y: top - graphMargin,
+    width: right - left + 2 * graphMargin, height: bottom - top + 2 * graphMargin,
+  }
   return { nodes, edges, taskIds, bounds }
 }
