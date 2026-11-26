@@ -23,7 +23,8 @@
   --action-hover: #ced5ff;
   --selection: #bb9af7;
   --graph-line: #2a2c43;
-  --task-shadow-color: rgb(0 0 0 / 32%);
+  --task-backdrop-center: rgb(0 0 0 / 19%);
+  --task-backdrop-outer: rgb(0 0 0 / 11%);
   --edge: #747da9;
   --edge-selected: #7dcfff;
   --warning: #f5a6c7;
@@ -53,7 +54,8 @@
   --action-hover: #59349e;
   --selection: #7435b0;
   --graph-line: #dbdff0;
-  --task-shadow-color: rgb(48 50 71 / 14%);
+  --task-backdrop-center: rgb(48 50 71 / 10%);
+  --task-backdrop-outer: rgb(48 50 71 / 6%);
   --edge: #6c7397;
   --edge-selected: #275ea8;
   --warning: #8c3068;
@@ -307,6 +309,15 @@
 .graph__item--entering { --enter-opacity: var(--graph-enter, 0); }
 .graph__item--exiting { --exit-opacity: var(--graph-exit, 1); }
 
+.graph__task-backdrop {
+  position: absolute;
+  pointer-events: none;
+  transform: scale(1.65, 2.5);
+  background: radial-gradient(
+    ellipse 50% 46% at 50% 54%, var(--task-backdrop-center) 20%, var(--task-backdrop-outer) 60%, transparent 98%
+  );
+}
+
 .graph__edges {
   position: absolute;
   inset: 0;
@@ -328,7 +339,6 @@
   border-radius: 0.35rem;
   text-align: left;
   background: var(--surface);
-  box-shadow: 0 2px 5px var(--task-shadow-color);
   color: inherit;
 }
 

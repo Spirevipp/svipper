@@ -105,11 +105,18 @@ const graphView = (
     return ` graph__item${entering}${exiting}`
   }
   const selected = model.draft?.id
+  const taskCards = nodes.map(({ task, x, y, waiting }) => ({
+    task, waiting, fade: fadeClasses(task.id),
+    position: h.Style({ left: `${x - bounds.x}px`, top: `${y - bounds.y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
+  }))
   const canvas = h.div([
     h.Class("graph__canvas"), h.Inert(active),
     h.DataAttribute("graph-x", String(bounds.x)), h.DataAttribute("graph-y", String(bounds.y)),
     h.Style({ width: `${bounds.width}px`, height: `${bounds.height}px` }),
   ], [
+    ...taskCards.map(({ task, position, fade }) => h.div([
+      h.Key(`backdrop:${task.id}`), h.Class(`graph__task-backdrop${fade}`), h.AriaHidden(true), position,
+    ], [])),
     h.svg(
       [
         h.Class("graph__edges"),
@@ -123,17 +130,17 @@ const graphView = (
         h.D(edge.path),
       ])),
     ),
-    ...nodes.map(({ task, x, y, waiting }) => {
+    ...taskCards.map(({ task, waiting, position, fade }) => {
       const active = task.id === selected
       const tone = task.status.replaceAll("_", "-")
       return h.button(
         [
           h.Key(task.id),
           h.Type("button"),
-          h.Class(`task-node${fadeClasses(task.id)}`),
+          h.Class(`task-node${fade}`),
           h.Title(task.title),
           h.AriaPressed(String(active)),
-          h.Style({ left: `${x - bounds.x}px`, top: `${y - bounds.y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
+          position,
           h.OnClick(Message.SelectedTask({ id: task.id })),
         ],
         [
