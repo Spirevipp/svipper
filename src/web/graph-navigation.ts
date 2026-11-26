@@ -314,9 +314,20 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
 
   if (transition === null) return
 
+  const { from, to } = transition
   const reveal = (progress: number) => viewport.style.setProperty("--graph-enter", String(ease(progress)))
   const fade = (progress: number) => viewport.style.setProperty("--graph-exit", String(1 - ease(progress)))
-  const target = fitCamera(transition.to ?? transition.from ?? undefined)
+  const overview = fitCamera()
+  let target = to === null ? overview : fitCamera(to)
+  if (to === null && from !== null) {
+    const treeFit = fitCamera(from)
+    target = {
+      x: treeFit.x,
+      y: from.y + from.height / 2,
+      // The geometric mean is halfway on the same zoom scale as the animation.
+      zoom: Math.sqrt(treeFit.zoom * overview.zoom),
+    }
+  }
   const complete = () => {
     if ((cameras.get(panel)?.version ?? version) > version) return
     cameras.set(panel, { version, transitioning: false, camera: readCamera() })
@@ -332,11 +343,11 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
 
   return (async () => {
     const animationSignal = startMotion()
-    if (transition.from !== null && transition.to !== null) {
-      if (!(await travel(fitCamera(), 340, animationSignal, reveal))) return
+    if (from !== null && to !== null) {
+      if (!(await travel(overview, 340, animationSignal, reveal))) return
       if (!(await animate(animationSignal, 90, () => {}))) return
     }
-    const opacity = transition.to === null ? reveal : fade
+    const opacity = to === null ? reveal : fade
     if (await travel(target, 490, animationSignal, opacity)) complete()
   })()
 }
