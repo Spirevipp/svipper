@@ -335,23 +335,23 @@ const assignPorts = (entry: Vertex) => {
   outgoing.forEach((segment, index) => { segment.upperOffset = offset(index, outgoing.length) })
 }
 
-const rowY = (rank: number, top: number) => top + rank * (nodeHeight + rowGap)
+const rowY = (rank: number) => margin + rank * (nodeHeight + rowGap)
 
-const edgePath = ({ from, to, reversed, segments }: Link, top: number) => {
+const edgePath = ({ from, to, reversed, segments }: Link) => {
   const arrowGap = 4
   const first = segments[0]!
   const last = segments[segments.length - 1]!
   const startX = first.upper.x + first.upperOffset
   const endX = last.lower.x + last.lowerOffset
-  const startY = rowY(first.upper.rank, top) + nodeHeight + (reversed ? arrowGap : 0)
-  const endY = rowY(last.lower.rank, top) - (reversed ? 0 : arrowGap)
+  const startY = rowY(first.upper.rank) + nodeHeight + (reversed ? arrowGap : 0)
+  const endY = rowY(last.lower.rank) - (reversed ? 0 : arrowGap)
   const path = [`M ${startX} ${startY}`]
   for (const segment of segments) {
     const { upper, lower, upperOffset, lowerOffset } = segment
     const x1 = upper.x + upperOffset
     const x2 = lower.x + lowerOffset
-    const y1 = segment === first ? startY : rowY(upper.rank, top) + nodeHeight
-    const y2 = segment === last ? endY : rowY(lower.rank, top)
+    const y1 = segment === first ? startY : rowY(upper.rank) + nodeHeight
+    const y2 = segment === last ? endY : rowY(lower.rank)
     if (segment !== first) path.push(`V ${y1}`)
     if (x1 === x2) {
       path.push(`V ${y2}`)
@@ -388,31 +388,31 @@ const computeLayout = (tasks: readonly Task[]) => {
       for (const entry of layer) left = Math.min(left, Math.round(entry.x) - entry.width / 2)
     }
 
-    const top = nodes.length === 0 ? margin : bottom + componentGap
+    const offset = (right === 0 ? margin : right + componentGap) - left
     for (const layer of layers) {
       for (const entry of layer) {
-        entry.x = Math.round(entry.x) + margin - left
+        entry.x = Math.round(entry.x) + offset
         right = Math.max(right, entry.x + entry.width / 2)
         if (entry.width > 0) assignPorts(entry)
       }
     }
 
-    bottom = rowY(layers.length - 1, top) + nodeHeight
+    bottom = Math.max(bottom, rowY(layers.length - 1) + nodeHeight)
     component.sort((a, b) => a.vertex.rank - b.vertex.rank || a.vertex.order - b.vertex.order)
     for (const node of component) {
       const { rank, x } = node.vertex
-      nodes.push(card(node, rank, x - nodeWidth / 2, rowY(rank, top)))
+      nodes.push(card(node, rank, x - nodeWidth / 2, rowY(rank)))
     }
-    for (const link of links) edges.push(edgePath(link, top))
+    for (const link of links) edges.push(edgePath(link))
   }
 
   if (isolated.length > 0) {
     const columns = Math.min(isolated.length, 4, Math.max(2, Math.round(Math.sqrt(isolated.length))))
-    const top = nodes.length === 0 ? margin : bottom + componentGap
+    const left = right === 0 ? margin : right + componentGap
     for (const [index, node] of isolated.entries()) {
       const rank = Math.floor(index / columns)
-      const x = margin + (index % columns) * (nodeWidth + nodeGap)
-      const y = top + rank * (nodeHeight + nodeGap)
+      const x = left + (index % columns) * (nodeWidth + nodeGap)
+      const y = margin + rank * (nodeHeight + nodeGap)
       nodes.push(card(node, rank, x, y))
       right = Math.max(right, x + nodeWidth)
       bottom = Math.max(bottom, y + nodeHeight)

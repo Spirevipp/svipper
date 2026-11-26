@@ -56,27 +56,32 @@ test("routes dependencies through clear space in every skipped row", () => {
   }
 })
 
-test("keeps components separate and stabilizes layout independently of API order", () => {
+test("places disconnected trees side by side in stable order", () => {
   const input = tasks([
-    ["start"], ["finish", "start"], ["b"], ["c", "b"], ["loose 1"], ["loose 2"], ["loose 3"],
+    ["start"], ["middle", "start"], ["finish", "middle"],
+    ["b"], ["c", "b"], ["d", "b"], ["loose 1"], ["loose 2"], ["loose 3"],
   ])
   const layout = layoutGraph(input)
   expect(layoutGraph(input.toReversed())).toEqual(layout)
-  const [start, finish, b, c, loose1, loose2, loose3] = layout.nodes
+  const [start, middle, finish, b, c, d, loose1, loose2, loose3] = layout.nodes
 
   expect(start!.x).toBe(finish!.x)
-  expect(b!.x).toBe(c!.x)
-  expect(b!.y).toBeGreaterThan(finish!.y + nodeHeight)
-  expect(loose1!.y).toBeGreaterThan(c!.y + nodeHeight)
+  expect(b!.y).toBe(start!.y)
+  expect(c!.y).toBe(middle!.y)
+  expect(Math.min(b!.x, c!.x, d!.x)).toBeGreaterThan(finish!.x + nodeWidth)
+  expect(loose1!.x).toBeGreaterThan(Math.max(b!.x, c!.x, d!.x) + nodeWidth)
+  expect(loose1!.y).toBe(start!.y)
   expect(loose1!.y).toBe(loose2!.y)
   expect(loose3!.y).toBeGreaterThan(loose1!.y)
-  expect(layout.edges.map(({ from, to }) => [from, to])).toEqual([["start", "finish"], ["b", "c"]])
+  expect(layout.height).toBe(finish!.y + nodeHeight + start!.y)
+  expect(layout.width).toBe(loose2!.x + nodeWidth + start!.x)
+  expect(layout.edges.map(({ from, to }) => [from, to])).toEqual([
+    ["start", "middle"], ["middle", "finish"], ["b", "c"], ["b", "d"],
+  ])
 
-  const centerX = finish!.x + nodeWidth / 2
-  const arrowTip = finish!.y - 4
-  expect(layout.edges[0]!.path).toBe(
-    `M ${centerX} ${start!.y + nodeHeight} V ${arrowTip} M ${centerX - 4} ${arrowTip - 7} L ${centerX} ${arrowTip} L ${centerX + 4} ${arrowTip - 7}`,
-  )
+  const centerX = c!.x + nodeWidth / 2
+  const arrowTip = c!.y - 4
+  expect(layout.edges[2]!.path).toEndWith(`L ${centerX} ${arrowTip} L ${centerX + 4} ${arrowTip - 7}`)
 })
 
 test("preserves the direction of a feedback edge and handles missing references", () => {
