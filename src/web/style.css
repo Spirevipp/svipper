@@ -23,7 +23,7 @@
   --action-hover: #ced5ff;
   --selection: #bb9af7;
   --graph-line: #2a2c43;
-  --task-backdrop-color: color-mix(in srgb, var(--muted) 26%, transparent);
+  --task-backdrop-color: color-mix(in srgb, var(--muted) 16%, transparent);
   --edge: #747da9;
   --edge-selected: #7dcfff;
   --warning: #f5a6c7;
