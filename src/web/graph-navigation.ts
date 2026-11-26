@@ -152,10 +152,13 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
     )
   }
 
-  const fitCamera = (bounds: FitBounds = { ...canvasOrigin(), width: canvas.offsetWidth, height: canvas.offsetHeight }): Camera => {
+  const fitCamera = (
+    bounds: FitBounds = { ...canvasOrigin(), width: canvas.offsetWidth, height: canvas.offsetHeight },
+    zoomLimit = maxZoom,
+  ): Camera => {
     const width = Math.max(1, viewport.clientWidth - 2 * fitPadding)
     const height = Math.max(1, viewport.clientHeight - 2 * fitPadding)
-    const scale = Math.min(maxZoom, width / bounds.width, height / bounds.height)
+    const scale = Math.min(zoomLimit, width / bounds.width, height / bounds.height)
     return {
       x: bounds.x + bounds.width / 2,
       y: bounds.y + graphMargin + (viewport.clientHeight / 2 - fitPadding) / scale,
@@ -320,13 +323,9 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
   const overview = fitCamera()
   let target = to === null ? overview : fitCamera(to)
   if (to === null && from !== null) {
-    const treeFit = fitCamera(from)
-    target = {
-      x: treeFit.x,
-      y: from.y + from.height / 2,
-      // The geometric mean is halfway on the same zoom scale as the animation.
-      zoom: Math.sqrt(treeFit.zoom * overview.zoom),
-    }
+    // The geometric mean is halfway on the same zoom scale as the animation.
+    const partialZoom = Math.sqrt(fitCamera(from).zoom * overview.zoom)
+    target = fitCamera(from, partialZoom)
   }
   const complete = () => {
     if ((cameras.get(panel)?.version ?? version) > version) return
