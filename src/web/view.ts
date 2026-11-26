@@ -22,6 +22,47 @@ const priorityLabels = {
   high: "High",
 }
 
+const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>): Html => {
+  const roots = graphRoots(model.tasks)
+  const rootCount = model.graphRootId === null ? roots.length : 1
+  return h.div([h.Class("graph__toolbar")], [
+    h.h2([h.Class("panel__title")], ["Dependencies"]),
+    ...(taskCount > 0 ? [h.label([h.Class("graph__root-filter")], [
+      h.span([h.Class("graph__root-label")], ["Graph root"]),
+      h.select([
+        h.Class("task-field__control graph__root-select"),
+        h.Value(model.graphRootId ?? ""),
+        h.Disabled(roots.length === 0),
+        h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
+      ], [
+        h.option([h.Value(""), h.Selected(model.graphRootId === null)], ["All trees"]),
+        ...roots.map(({ id, title }) => h.option([
+          h.Key(id), h.Value(id), h.Selected(id === model.graphRootId),
+        ], [title])),
+      ]),
+    ])] : []),
+    h.div([h.Class("graph__toolbar-end")], [
+      h.p([h.Class("graph__count"), h.Role("status")], [
+        `${rootCount} ${rootCount === 1 ? "root" : "roots"} · ${taskCount} ${taskCount === 1 ? "task" : "tasks"}`,
+      ]),
+      ...(taskCount > 0 ? [h.div([h.Class("graph__zoom"), h.Role("group"), h.AriaLabel("Graph zoom")], [
+        h.button([
+          h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
+          h.AriaLabel("Zoom out"), h.Title("Zoom out"),
+        ], ["−"]),
+        h.button([
+          h.Class("button button--compact graph__zoom-reset"), h.Type("button"), h.DataAttribute("graph-zoom", "reset"),
+          h.AriaLabel("Reset graph view (currently 100%)"), h.Title("Reset zoom and pan"),
+        ], ["100%"]),
+        h.button([
+          h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "in"),
+          h.AriaLabel("Zoom in"), h.Title("Zoom in"),
+        ], ["+"]),
+      ])] : []),
+    ]),
+  ])
+}
+
 const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: HtmlBuilder<Message>): Html => {
   if (model.tasks.length === 0) {
     const loaded = model.loadState === "ready"
@@ -33,7 +74,6 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
   }
 
   const { nodes, edges, width, height } = layout
-  const roots = graphRoots(model.tasks)
   const selected = model.draft?.id
   const canvas = h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
     h.svg(
@@ -78,43 +118,11 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
       )
     }),
   ])
-  return h.div([h.Key("graph-navigation")], [
-    h.div([h.Class("graph__toolbar")], [
-      h.label([h.Class("graph__root-filter")], [
-        h.span([h.Class("graph__root-label")], ["Graph root"]),
-        h.select([
-          h.Class("task-field__control graph__root-select"),
-          h.Value(model.graphRootId ?? ""),
-          h.Disabled(roots.length === 0),
-          h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
-        ], [
-          h.option([h.Value(""), h.Selected(model.graphRootId === null)], ["All trees"]),
-          ...roots.map(({ id, title }) => h.option([
-            h.Key(id), h.Value(id), h.Selected(id === model.graphRootId),
-          ], [title])),
-        ]),
-      ]),
-      h.div([h.Class("graph__zoom"), h.Role("group"), h.AriaLabel("Graph zoom")], [
-        h.button([
-          h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
-          h.AriaLabel("Zoom out"), h.Title("Zoom out"),
-        ], ["−"]),
-        h.button([
-          h.Class("button button--compact graph__zoom-reset"), h.Type("button"), h.DataAttribute("graph-zoom", "reset"),
-          h.AriaLabel("Reset graph view (currently 100%)"), h.Title("Reset zoom and pan"),
-        ], ["100%"]),
-        h.button([
-          h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "in"),
-          h.AriaLabel("Zoom in"), h.Title("Zoom in"),
-        ], ["+"]),
-      ]),
-    ]),
-    h.div([
-      h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation()),
-      h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
-      h.Style({ height: `${height}px` }),
-    ], [h.div([h.Class("graph__stage")], [canvas])]),
-  ])
+  return h.div([
+    h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation()),
+    h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
+    h.Style({ height: `${height}px` }),
+  ], [h.div([h.Class("graph__stage")], [canvas])])
 }
 
 const titleInput = (draft: Draft, h: HtmlBuilder<Message>) => h.label([h.Class("task-field")], [
@@ -260,8 +268,6 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const layout = layoutGraph(model.tasks, model.graphRootId)
-  const taskCount = layout.nodes.length
-  const dependencyCount = layout.edges.length
 
   return h.main([h.Class("workspace")], [
     h.div([h.Class("workspace__heading")], [
@@ -289,12 +295,7 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
       : []),
     h.div([h.Class("workspace__grid")], [
       h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
-        h.div([h.Class("panel__heading")], [
-          h.h2([h.Class("panel__title")], ["Dependencies"]),
-          h.p([h.Class("graph__count"), h.Role("status")], [
-            `${taskCount} ${taskCount === 1 ? "task" : "tasks"} · ${dependencyCount} ${dependencyCount === 1 ? "link" : "links"}`,
-          ]),
-        ]),
+        graphToolbar(model, layout.nodes.length, h),
         graphView(model, layout, h),
       ]),
       taskEditor(model, h),
