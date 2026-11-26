@@ -1,6 +1,7 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { Mount } from "foldkit"
 
+import { TaskId } from "../api"
 import { Message } from "./model"
 
 const minZoom = 0.25
@@ -11,6 +12,15 @@ const dragThreshold = 4
 const touchDragThreshold = 8
 
 type Point = { x: number; y: number }
+
+const FitBounds = Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number })
+type FitBounds = typeof FitBounds.Type
+
+const InitialView = Schema.Union([
+  Schema.Literals(["reset", "fit"]),
+  Schema.Struct({ rootId: TaskId, bounds: FitBounds }),
+])
+type InitialView = typeof InitialView.Type
 
 const pointerPosition = (event: PointerEvent): Point => ({ x: event.clientX, y: event.clientY })
 
@@ -25,7 +35,7 @@ const touchFrame = (touches: ReadonlyMap<number, Point>) => {
   }
 }
 
-const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
+const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, initialView: InitialView) => {
   const canvas = viewport.querySelector<HTMLElement>(".graph__canvas")
   const toolbar = viewport.parentElement?.querySelector(".graph__toolbar")
   const zoomOut = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="out"]')
@@ -74,22 +84,25 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
     viewport.scrollTo(Math.min(viewport.clientWidth, canvas.offsetWidth) / 2, viewport.clientHeight / 2)
   }
 
-  const fitView = () => {
+  const fitView = (bounds: FitBounds = { x: 0, y: 0, width: canvas.offsetWidth, height: canvas.offsetHeight }) => {
     const width = Math.max(1, viewport.clientWidth - 2 * fitPadding)
     const height = Math.max(1, viewport.clientHeight - 2 * fitPadding)
-    const scale = Math.min(maxZoom, width / canvas.offsetWidth, height / canvas.offsetHeight)
+    const scale = Math.min(maxZoom, width / bounds.width, height / bounds.height)
     minimumZoom = Math.min(minZoom, scale)
     setZoom(scale)
 
-    const bounds = canvas.getBoundingClientRect()
+    const origin = canvas.getBoundingClientRect()
     const center = viewportCenter()
-    viewport.scrollBy(bounds.left + bounds.width / 2 - center.x, bounds.top + bounds.height / 2 - center.y)
+    viewport.scrollBy(
+      origin.left + (bounds.x + bounds.width / 2) * scale - center.x,
+      origin.top + (bounds.y + bounds.height / 2) * scale - center.y,
+    )
   }
 
   zoomOut.addEventListener("click", () => zoomAt(zoom / zoomStep, viewportCenter()), { signal })
   zoomIn.addEventListener("click", () => zoomAt(zoom * zoomStep, viewportCenter()), { signal })
   reset.addEventListener("click", resetView, { signal })
-  fit.addEventListener("click", fitView, { signal })
+  fit.addEventListener("click", () => fitView(), { signal })
 
   const touches = new Map<number, Point>()
   let tapOrigin: Point | null = null
@@ -193,17 +206,19 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
     event.stopPropagation()
   }, { capture: true, signal })
 
-  resetView()
+  if (initialView === "reset") resetView()
+  else fitView(initialView === "fit" ? undefined : initialView.bounds)
 }
 
 export const EnableGraphNavigation = Mount.define("EnableGraphNavigation", {
+  args: { initialView: InitialView },
   messages: [Message.EnabledGraphNavigation],
-  execute: ({ element }) => Effect.acquireRelease(
+  execute: ({ element, initialView }) => Effect.acquireRelease(
     Effect.sync(() => {
       const listeners = new AbortController()
-      if (element instanceof HTMLElement) setupNavigation(element, listeners.signal)
+      if (element instanceof HTMLElement) setupNavigation(element, listeners.signal, initialView)
       return listeners
     }),
     (listeners) => Effect.sync(() => listeners.abort()),
-  ).pipe(Effect.as(Message.EnabledGraphNavigation())),
+  ).pipe(Effect.as(Message.EnabledGraphNavigation({ focusedRootId: typeof initialView === "object" ? initialView.rootId : null }))),
 })

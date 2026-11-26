@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { Task } from "../api"
-import { graphRoots, layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRoots, graphTreeBounds, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 
 const tasks = (rows: readonly (readonly [string, ...string[]])[]): Task[] =>
   rows.map(([id, ...prerequisiteIds], createdAt) => ({
@@ -82,6 +82,12 @@ test("places disconnected trees side by side in stable order", () => {
   const centerX = c!.x + nodeWidth / 2
   const arrowTip = c!.y - 4
   expect(layout.edges[2]!.path).toEndWith(`L ${centerX} ${arrowTip} L ${centerX + 4} ${arrowTip - 7}`)
+
+  const tree = layoutGraph(input, "b")
+  const bounds = graphTreeBounds(layout, "b")!
+  expect(bounds).toMatchObject({ y: 0, width: tree.width, height: tree.height })
+  expect(bounds.x).toBeGreaterThan(finish!.x + nodeWidth)
+  expect(bounds.x + bounds.width).toBeLessThan(loose1!.x)
 })
 
 test("preserves the direction of a feedback edge and handles missing references", () => {

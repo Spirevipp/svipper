@@ -110,7 +110,7 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
-    theme, page: "graph", tasks: [], graphRootId: null, loadState: "loading", draft: null,
+    theme, page: "graph", tasks: [], graphRootId: null, graphFocusRootId: null, loadState: "loading", draft: null,
     dirty: false, taskAction: "idle", error: null,
     settings: initialSettings,
     improve: {
@@ -126,7 +126,9 @@ const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
   id !== null && tasks.some((task) => task.id === id && isGraphRoot(task)) ? id : null
 
 const withTasks = (model: Model, tasks: Model["tasks"]) => ({
-  ...model, tasks, graphRootId: validGraphRoot(tasks, model.graphRootId),
+  ...model, tasks,
+  graphRootId: validGraphRoot(tasks, model.graphRootId),
+  graphFocusRootId: validGraphRoot(tasks, model.graphFocusRootId),
 })
 
 const openEditor = (model: Model, draft: Draft) => {
@@ -278,8 +280,15 @@ export const update = (model: Model, message: Message) =>
       return { model: { ...model, theme }, commands: [StoreTheme({ theme })] }
     },
     StoredTheme: () => ({ model }),
-    EnabledGraphNavigation: () => ({ model }),
-    SelectedGraphRoot: ({ id }) => ({ model: { ...model, graphRootId: validGraphRoot(model.tasks, id) } }),
+    EnabledGraphNavigation: ({ focusedRootId }) => focusedRootId !== null && focusedRootId === model.graphFocusRootId
+      ? { model: { ...model, graphFocusRootId: null } }
+      : { model },
+    SelectedGraphRoot: ({ id }) => {
+      const graphRootId = validGraphRoot(model.tasks, id)
+      if (graphRootId === model.graphRootId) return { model }
+      const graphFocusRootId = graphRootId === null ? model.graphRootId : null
+      return { model: { ...model, graphRootId, graphFocusRootId } }
+    },
     ClickedRefresh: () => model.taskAction !== "idle" || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },

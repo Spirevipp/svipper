@@ -55,6 +55,14 @@ export const isGraphRoot = (task: Task) => task.prerequisiteIds.length === 0
 
 export const graphRoots = (tasks: readonly Task[]) => tasks.filter(isGraphRoot).sort(compareTasks)
 
+const reachableFrom = <Node>(root: Node, dependents: (node: Node) => Iterable<Node>) => {
+  const visible = new Set([root])
+  for (const node of visible) {
+    for (const dependent of dependents(node)) visible.add(dependent)
+  }
+  return visible
+}
+
 const taskNodes = (tasks: readonly Task[], rootId: string | null) => {
   const sorted = tasks.toSorted(compareTasks)
   const byId = new Map<string, TaskNode>()
@@ -76,10 +84,7 @@ const taskNodes = (tasks: readonly Task[], rootId: string | null) => {
   if (root === undefined || !isGraphRoot(root.task)) return byId.values()
 
   // Keep readiness from the full graph, including prerequisites outside the selected tree.
-  const visible = new Set([root])
-  for (const node of visible) {
-    for (const dependent of node.dependents) visible.add(dependent)
-  }
+  const visible = reachableFrom(root, (node) => node.dependents)
   for (const node of visible) {
     node.prerequisites = node.prerequisites.filter((prerequisite) => visible.has(prerequisite))
   }
@@ -446,4 +451,25 @@ export const layoutGraph = (tasks: readonly Task[], rootId: string | null = null
   const layout = computeLayout(tasks, rootId)
   layouts.set(tasks, { rootId, layout })
   return layout
+}
+
+export const graphTreeBounds = (layout: ReturnType<typeof layoutGraph>, rootId: string) => {
+  const root = layout.nodes.find(({ task }) => task.id === rootId)
+  if (root === undefined) return null
+
+  const outgoing = Map.groupBy(layout.edges, (edge) => edge.from)
+  const tree = reachableFrom(rootId, (id) => outgoing.get(id)?.map((edge) => edge.to) ?? [])
+  let left = root.x
+  let top = root.y
+  let right = root.x + nodeWidth
+  let bottom = root.y + nodeHeight
+  for (const { task, x, y } of layout.nodes) {
+    if (!tree.has(task.id)) continue
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x + nodeWidth)
+    bottom = Math.max(bottom, y + nodeHeight)
+  }
+
+  return { x: left - margin, y: top - margin, width: right - left + 2 * margin, height: bottom - top + 2 * margin }
 }

@@ -1,7 +1,7 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority, TaskStatus } from "../api"
-import { graphRoots, layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRoots, graphTreeBounds, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
@@ -91,6 +91,11 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
   }
 
   const { nodes, edges, width, height } = layout
+  const focusedRootId = model.graphFocusRootId
+  const focusedBounds = focusedRootId === null ? null : graphTreeBounds(layout, focusedRootId)
+  const initialView = focusedRootId !== null && focusedBounds !== null
+    ? { rootId: focusedRootId, bounds: focusedBounds }
+    : model.graphRootId === null ? "reset" : "fit"
   const selected = model.draft?.id
   const canvas = h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
     h.svg(
@@ -136,7 +141,7 @@ const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: Html
     }),
   ])
   return h.div([
-    h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation()),
+    h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation({ initialView })),
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
   ], [h.div([h.Class("graph__stage")], [canvas])])
 }
