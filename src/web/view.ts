@@ -231,7 +231,7 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-const pages = { graph: "Task graph", chats: "Chats", improve: "Improve", settings: "Settings" } as const
+const pages = { graph: "Graph", chats: "Chats", improve: "Improve", settings: "Settings" } as const
 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
