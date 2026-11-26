@@ -51,7 +51,11 @@ const compareTasks = (a: Task, b: Task) => {
   return a.id < b.id ? -1 : 1
 }
 
-const taskNodes = (tasks: readonly Task[]) => {
+export const isGraphRoot = (task: Task) => task.prerequisiteIds.length === 0
+
+export const graphRoots = (tasks: readonly Task[]) => tasks.filter(isGraphRoot).sort(compareTasks)
+
+const taskNodes = (tasks: readonly Task[], rootId: string | null) => {
   const sorted = tasks.toSorted(compareTasks)
   const byId = new Map<string, TaskNode>()
   for (const task of sorted) {
@@ -68,7 +72,18 @@ const taskNodes = (tasks: readonly Task[]) => {
     }
   }
 
-  return byId.values()
+  const root = rootId === null ? undefined : byId.get(rootId)
+  if (root === undefined || !isGraphRoot(root.task)) return byId.values()
+
+  // Keep readiness from the full graph, including prerequisites outside the selected tree.
+  const visible = new Set([root])
+  for (const node of visible) {
+    for (const dependent of node.dependents) visible.add(dependent)
+  }
+  for (const node of visible) {
+    node.prerequisites = node.prerequisites.filter((prerequisite) => visible.has(prerequisite))
+  }
+  return visible
 }
 
 const connectedComponents = (nodes: Iterable<TaskNode>) => {
@@ -371,8 +386,8 @@ const card = ({ task, waiting }: TaskNode, rank: number, x: number, y: number) =
   task, waiting, rank, x, y,
 })
 
-const computeLayout = (tasks: readonly Task[]) => {
-  const { components, isolated } = connectedComponents(taskNodes(tasks))
+const computeLayout = (tasks: readonly Task[], rootId: string | null) => {
+  const { components, isolated } = connectedComponents(taskNodes(tasks, rootId))
   const nodes: ReturnType<typeof card>[] = []
   const edges: ReturnType<typeof edgePath>[] = []
   let bottom = 0
@@ -422,13 +437,13 @@ const computeLayout = (tasks: readonly Task[]) => {
   return { nodes, edges, width: right > 0 ? right + margin : 0, height: bottom > 0 ? bottom + margin : 0 }
 }
 
-// Foldkit preserves the immutable task array while selection or draft fields change.
-const layouts = new WeakMap<readonly Task[], ReturnType<typeof computeLayout>>()
+// Reuse the current layout while a task selection or draft changes.
+const layouts = new WeakMap<readonly Task[], { rootId: string | null; layout: ReturnType<typeof computeLayout> }>()
 
-export const layoutGraph = (tasks: readonly Task[]) => {
+export const layoutGraph = (tasks: readonly Task[], rootId: string | null = null) => {
   const cached = layouts.get(tasks)
-  if (cached !== undefined) return cached
-  const layout = computeLayout(tasks)
-  layouts.set(tasks, layout)
+  if (cached?.rootId === rootId) return cached.layout
+  const layout = computeLayout(tasks, rootId)
+  layouts.set(tasks, { rootId, layout })
   return layout
 }

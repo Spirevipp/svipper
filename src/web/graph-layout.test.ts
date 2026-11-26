@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { Task } from "../api"
-import { layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRoots, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 
 const tasks = (rows: readonly (readonly [string, ...string[]])[]): Task[] =>
   rows.map(([id, ...prerequisiteIds], createdAt) => ({
@@ -97,4 +97,24 @@ test("preserves the direction of a feedback edge and handles missing references"
   expect(Number(arrow.split(" L ")[1]!.split(" ").at(-1))).toBe(arrowTip)
   expect(Number(arrow.split(" ").at(-1))).toBeGreaterThan(arrowTip)
   expect(graph.nodes.find(({ task }) => task.id === "orphan")?.waiting).toBe(true)
+})
+
+test("shows only the selected root and its dependents with full prerequisite readiness", () => {
+  const input = tasks([
+    ["root"], ["other-complete"], ["other-pending"], ["standalone"],
+    ["shared", "root", "other-complete"], ["waiting", "root", "other-pending"],
+    ["finish", "shared"], ["other-branch", "other-complete"],
+  ]).map((task): Task => task.id === "root" || task.id === "other-complete" ? { ...task, status: "done" } : task)
+
+  expect(graphRoots(input.toReversed()).map(({ id }) => id)).toEqual(["root", "other-complete", "other-pending", "standalone"])
+  const tree = layoutGraph(input, "root")
+  expect(tree.nodes.map(({ task }) => task.id).sort()).toEqual(["finish", "root", "shared", "waiting"])
+  expect(tree.edges.map(({ from, to }) => [from, to])).toEqual([
+    ["root", "shared"], ["root", "waiting"], ["shared", "finish"],
+  ])
+  expect(tree.nodes.find(({ task }) => task.id === "shared")?.waiting).toBe(false)
+  expect(tree.nodes.find(({ task }) => task.id === "waiting")?.waiting).toBe(true)
+
+  expect(layoutGraph(input, "standalone").nodes.map(({ task }) => task.id)).toEqual(["standalone"])
+  expect(layoutGraph(input, "missing")).toEqual(layoutGraph(input))
 })

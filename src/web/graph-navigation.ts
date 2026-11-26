@@ -8,13 +8,13 @@ const maxZoom = 2.5
 const zoomStep = 1.25
 const dragThreshold = 4
 
-const setupNavigation = (element: Element, signal: AbortSignal) => {
-  const viewport = element.querySelector<HTMLElement>(".graph__scrollport")
-  const canvas = element.querySelector<HTMLElement>(".graph__canvas")
-  const zoomOut = element.querySelector<HTMLButtonElement>('[data-graph-zoom="out"]')
-  const reset = element.querySelector<HTMLButtonElement>('[data-graph-zoom="reset"]')
-  const zoomIn = element.querySelector<HTMLButtonElement>('[data-graph-zoom="in"]')
-  if (!viewport || !canvas || !zoomOut || !reset || !zoomIn) return
+const setupNavigation = (viewport: HTMLElement, signal: AbortSignal) => {
+  const canvas = viewport.querySelector<HTMLElement>(".graph__canvas")
+  const toolbar = viewport.parentElement?.querySelector(".graph__toolbar")
+  const zoomOut = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="out"]')
+  const reset = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="reset"]')
+  const zoomIn = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="in"]')
+  if (!canvas || !zoomOut || !reset || !zoomIn) return
 
   // Keep viewport gestures local so pointer moves do not re-render the graph.
   let zoom = 1
@@ -116,7 +116,7 @@ export const EnableGraphNavigation = Mount.define("EnableGraphNavigation", {
   execute: ({ element }) => Effect.acquireRelease(
     Effect.sync(() => {
       const listeners = new AbortController()
-      setupNavigation(element, listeners.signal)
+      if (element instanceof HTMLElement) setupNavigation(element, listeners.signal)
       return listeners
     }),
     (listeners) => Effect.sync(() => listeners.abort()),

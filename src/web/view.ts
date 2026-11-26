@@ -1,7 +1,7 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority, TaskStatus } from "../api"
-import { layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRoots, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
@@ -22,7 +22,7 @@ const priorityLabels = {
   high: "High",
 }
 
-const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
+const graphView = (model: Model, layout: ReturnType<typeof layoutGraph>, h: HtmlBuilder<Message>): Html => {
   if (model.tasks.length === 0) {
     const loaded = model.loadState === "ready"
     const message = loaded ? "No tasks yet" : model.loadState === "loading" ? "Loading tasks…" : "Tasks unavailable"
@@ -32,7 +32,8 @@ const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
     ])
   }
 
-  const { nodes, edges, width, height } = layoutGraph(model.tasks)
+  const { nodes, edges, width, height } = layout
+  const roots = graphRoots(model.tasks)
   const selected = model.draft?.id
   const canvas = h.div([h.Class("graph__canvas"), h.Style({ width: `${width}px`, height: `${height}px` })], [
     h.svg(
@@ -77,22 +78,39 @@ const graphView = (model: Model, h: HtmlBuilder<Message>): Html => {
       )
     }),
   ])
-  return h.div([h.Key("graph-navigation"), h.OnMount(EnableGraphNavigation())], [
-    h.div([h.Class("graph__toolbar"), h.Role("group"), h.AriaLabel("Graph zoom")], [
-      h.button([
-        h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
-        h.AriaLabel("Zoom out"), h.Title("Zoom out"),
-      ], ["−"]),
-      h.button([
-        h.Class("button button--compact graph__zoom-reset"), h.Type("button"), h.DataAttribute("graph-zoom", "reset"),
-        h.AriaLabel("Reset graph view (currently 100%)"), h.Title("Reset zoom and pan"),
-      ], ["100%"]),
-      h.button([
-        h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "in"),
-        h.AriaLabel("Zoom in"), h.Title("Zoom in"),
-      ], ["+"]),
+  return h.div([h.Key("graph-navigation")], [
+    h.div([h.Class("graph__toolbar")], [
+      h.label([h.Class("graph__root-filter")], [
+        h.span([h.Class("graph__root-label")], ["Graph root"]),
+        h.select([
+          h.Class("task-field__control graph__root-select"),
+          h.Value(model.graphRootId ?? ""),
+          h.Disabled(roots.length === 0),
+          h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
+        ], [
+          h.option([h.Value(""), h.Selected(model.graphRootId === null)], ["All trees"]),
+          ...roots.map(({ id, title }) => h.option([
+            h.Key(id), h.Value(id), h.Selected(id === model.graphRootId),
+          ], [title])),
+        ]),
+      ]),
+      h.div([h.Class("graph__zoom"), h.Role("group"), h.AriaLabel("Graph zoom")], [
+        h.button([
+          h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
+          h.AriaLabel("Zoom out"), h.Title("Zoom out"),
+        ], ["−"]),
+        h.button([
+          h.Class("button button--compact graph__zoom-reset"), h.Type("button"), h.DataAttribute("graph-zoom", "reset"),
+          h.AriaLabel("Reset graph view (currently 100%)"), h.Title("Reset zoom and pan"),
+        ], ["100%"]),
+        h.button([
+          h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "in"),
+          h.AriaLabel("Zoom in"), h.Title("Zoom in"),
+        ], ["+"]),
+      ]),
     ]),
     h.div([
+      h.Key(model.graphRootId ?? "all-trees"), h.OnMount(EnableGraphNavigation()),
       h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
       h.Style({ height: `${height}px` }),
     ], [h.div([h.Class("graph__stage")], [canvas])]),
@@ -241,8 +259,9 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
 }
 
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const taskCount = model.tasks.length
-  const dependencyCount = model.tasks.reduce((count, task) => count + task.prerequisiteIds.length, 0)
+  const layout = layoutGraph(model.tasks, model.graphRootId)
+  const taskCount = layout.nodes.length
+  const dependencyCount = layout.edges.length
 
   return h.main([h.Class("workspace")], [
     h.div([h.Class("workspace__heading")], [
@@ -276,7 +295,7 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
             `${taskCount} ${taskCount === 1 ? "task" : "tasks"} · ${dependencyCount} ${dependencyCount === 1 ? "link" : "links"}`,
           ]),
         ]),
-        graphView(model, h),
+        graphView(model, layout, h),
       ]),
       taskEditor(model, h),
     ]),

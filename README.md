@@ -110,6 +110,8 @@ To delete an existing task, choose **Remove** in its details and confirm. Any li
 
 Drag the graph to pan. Use **−** and **+** to zoom or hold Ctrl or Command while scrolling to zoom around the pointer. Select the zoom percentage to reset the view.
 
+Use **Graph root** to show a root task and all tasks that depend on it. Choose **All trees** to restore the full graph.
+
 ## SQLite migrations
 
 Both launch modes apply pending migrations from `drizzle/` before handling requests. Edit `src/schema.ts`, run `bun run db:generate --name=change_name`, inspect the generated SQL and snapshot, then run `bun run db:check`. Commit the schema and generated migration together. Restart the server to apply new migrations. Run `bun run test` for persistence, dependency, and concurrent edit checks.

@@ -3,6 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
 import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound } from "../api"
+import { isGraphRoot } from "./graph"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
@@ -109,7 +110,8 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
-    theme, page: "graph", tasks: [], loadState: "loading", draft: null, dirty: false, taskAction: "idle", error: null,
+    theme, page: "graph", tasks: [], graphRootId: null, loadState: "loading", draft: null,
+    dirty: false, taskAction: "idle", error: null,
     settings: initialSettings,
     improve: {
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
@@ -118,6 +120,13 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     },
   },
   commands: [FetchTasks()],
+})
+
+const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
+  id !== null && tasks.some((task) => task.id === id && isGraphRoot(task)) ? id : null
+
+const withTasks = (model: Model, tasks: Model["tasks"]) => ({
+  ...model, tasks, graphRootId: validGraphRoot(tasks, model.graphRootId),
 })
 
 const openEditor = (model: Model, draft: Draft) => {
@@ -270,6 +279,7 @@ export const update = (model: Model, message: Message) =>
     },
     StoredTheme: () => ({ model }),
     EnabledGraphNavigation: () => ({ model }),
+    SelectedGraphRoot: ({ id }) => ({ model: { ...model, graphRootId: validGraphRoot(model.tasks, id) } }),
     ClickedRefresh: () => model.taskAction !== "idle" || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
@@ -313,35 +323,24 @@ export const update = (model: Model, message: Message) =>
       const draft = model.draft?.id != null && !model.dirty
         ? current === undefined ? null : taskDraft(current)
         : model.draft
-      return { model: { ...model, tasks, loadState: "ready", draft } }
+      return { model: { ...withTasks(model, tasks), loadState: "ready", draft } }
     },
     FailedToLoadTasks: () => ({ model: { ...model, loadState: "failed" } }),
-    SavedTask: ({ task }) => ({
-      model: {
-        ...model,
-        tasks: model.tasks.some((entry) => entry.id === task.id)
-          ? model.tasks.map((entry) => entry.id === task.id ? task : entry)
-          : [...model.tasks, task],
-        draft: taskDraft(task),
-        dirty: false,
-        taskAction: "idle",
-        error: null,
-      },
-    }),
-    RemovedTask: ({ id }) => ({
-      model: {
-        ...model,
-        tasks: model.tasks.filter((task) => task.id !== id).map((task) => ({
-          ...task,
-          prerequisiteIds: task.prerequisiteIds.filter((prerequisite) => prerequisite !== id),
-        })),
-        loadState: "loading",
-        draft: null,
-        dirty: false,
-        taskAction: "idle",
-        error: null,
-      },
-      commands: [FetchTasks()],
-    }),
+    SavedTask: ({ task }) => {
+      const tasks = model.tasks.some((entry) => entry.id === task.id)
+        ? model.tasks.map((entry) => entry.id === task.id ? task : entry)
+        : [...model.tasks, task]
+      return { model: { ...withTasks(model, tasks), draft: taskDraft(task), dirty: false, taskAction: "idle", error: null } }
+    },
+    RemovedTask: ({ id }) => {
+      const tasks = model.tasks.filter((task) => task.id !== id).map((task) => ({
+        ...task,
+        prerequisiteIds: task.prerequisiteIds.filter((prerequisite) => prerequisite !== id),
+      }))
+      return {
+        model: { ...withTasks(model, tasks), loadState: "loading", draft: null, dirty: false, taskAction: "idle", error: null },
+        commands: [FetchTasks()],
+      }
+    },
     FailedTaskAction: ({ message }) => ({ model: { ...model, taskAction: "idle", error: message } }),
   })

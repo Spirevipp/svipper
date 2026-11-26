@@ -248,12 +248,17 @@
 .graph__empty-hint { margin: 0.35rem 0 0; color: var(--muted); }
 .graph__toolbar {
   display: flex;
-  justify-content: flex-end;
-  gap: 0.3rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
   padding: 0.4rem 0.65rem;
   border-bottom: 1px solid var(--line);
 }
 
+.graph__root-filter { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.83rem; }
+.graph__root-label { white-space: nowrap; }
+.graph__root-filter .graph__root-select { width: 13rem; min-width: 0; min-height: 2rem; padding-block: 0.25rem; }
+.graph__zoom { display: flex; gap: 0.3rem; margin-inline-start: auto; }
 .graph__zoom-button { min-width: 2rem; padding-inline: 0.35rem; }
 .graph__zoom-reset { min-width: 3.55rem; padding-inline: 0.35rem; font-variant-numeric: tabular-nums; }
 
