@@ -334,7 +334,7 @@ export const update = (model: Model, message: Message) =>
     ClickedRefresh: () => hasActiveTaskAction(model) || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
-    ClickedGraphCanvas: () => model.graphTaskId === null
+    DeselectedGraphTask: () => model.graphTaskId === null
       ? { model }
       : { model: { ...model, graphTaskId: null, graphPreviewTaskId: null } },
     ClickedGraphTask: ({ id }) => {

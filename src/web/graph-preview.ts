@@ -1,13 +1,33 @@
-import { Effect, Queue, Stream } from "effect"
-import { Mount } from "foldkit"
+import { Effect, Queue, Schema, Stream } from "effect"
+import { Dom, Mount, Subscription } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskId, type Task } from "../api"
-import { Message } from "./model"
+import { Message, type Model } from "./model"
 import { priorityLabels, statusLabels } from "./task-status"
 
 export const graphTaskPreviewId = "graph-task-preview"
 export const graphTaskCardId = (id: string) => `graph-task-${id}`
+
+const restoreCardFocus = (preview: Element, card: HTMLElement | null) => {
+  if (preview.contains(document.activeElement)) card?.focus({ preventScroll: true })
+}
+
+export const graphSubscriptions = Subscription.make<Model, Message>()((entry) => ({
+  graphEscape: entry({ id: Schema.NullOr(TaskId) }, {
+    modelToDependencies: (model) => ({ id: model.page === "graph" ? model.graphTaskId : null }),
+    dependenciesToStream: ({ id }) => id === null ? Stream.empty : Dom.streamFromKeyBindings({
+      bindings: [{
+        keys: "Escape",
+        mapEvent: () => {
+          const preview = document.getElementById(graphTaskPreviewId)
+          if (preview !== null) restoreCardFocus(preview, document.getElementById(graphTaskCardId(id)))
+          return Message.DeselectedGraphTask()
+        },
+      }],
+    }),
+  }),
+}))
 
 const positionPreview = (preview: HTMLElement, card: HTMLElement, viewport: HTMLElement, panel: HTMLElement) => {
   const area = viewport.getBoundingClientRect()
@@ -54,7 +74,7 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
   const listeners = new AbortController()
   const { signal } = listeners
   const close = () => {
-    if (element.contains(document.activeElement)) card.focus({ preventScroll: true })
+    restoreCardFocus(element, card)
     dismiss()
   }
   let frame = 0
@@ -78,11 +98,6 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
       dismiss()
     }
   }, { capture: true, signal })
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return
-    event.preventDefault()
-    close()
-  }, { signal })
   element.querySelector(".graph-preview__close")?.addEventListener("click", close, { signal })
   place()
   if (document.activeElement === card && element.style.visibility === "visible") {

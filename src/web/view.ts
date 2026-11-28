@@ -155,7 +155,7 @@ const graphView = (
     })),
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
     h.AriaBusy(active),
-    h.OnClick(Message.ClickedGraphCanvas()),
+    h.OnClick(Message.DeselectedGraphTask()),
   ], [h.div([h.Class("graph__stage")], [canvas])])
 }
 
