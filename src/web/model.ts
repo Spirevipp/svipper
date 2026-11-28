@@ -117,6 +117,7 @@ export const Message = defineMessageUnion({
   FinishedGraphTransition: { version: Schema.Int },
   SelectedGraphRoot: { id: Schema.NullOr(TaskId) },
   ClickedRefresh: {},
+  ClickedGraphCanvas: {},
   ClickedGraphTask: { id: TaskId },
   DismissedGraphTaskPreview: { id: TaskId },
   SelectedTask: { id: TaskId },

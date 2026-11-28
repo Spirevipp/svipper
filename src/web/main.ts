@@ -334,6 +334,9 @@ export const update = (model: Model, message: Message) =>
     ClickedRefresh: () => hasActiveTaskAction(model) || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
+    ClickedGraphCanvas: () => model.graphTaskId === null
+      ? { model }
+      : { model: { ...model, graphTaskId: null, graphPreviewTaskId: null } },
     ClickedGraphTask: ({ id }) => {
       if (model.page !== "graph" || model.graphTransition.active || !model.tasks.some((task) => task.id === id)) return { model }
       if (model.graphPreviewTaskId === id) return openThread(model, id)

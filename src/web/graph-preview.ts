@@ -74,7 +74,7 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
   window.addEventListener("resize", schedule, { signal })
   document.addEventListener("click", (event) => {
     const target = event.target
-    if (target instanceof Element && !element.contains(target) && !viewport.contains(target.closest(".task-node"))) {
+    if (target instanceof Element && !element.contains(target) && !viewport.contains(target)) {
       dismiss()
     }
   }, { capture: true, signal })

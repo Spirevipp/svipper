@@ -131,7 +131,7 @@ const graphView = (
           h.AriaExpanded(expanded),
           ...(expanded ? [h.AriaControls(graphTaskPreviewId)] : []),
           position,
-          h.OnClick(Message.ClickedGraphTask({ id: task.id })),
+          h.OnClick(Message.ClickedGraphTask({ id: task.id }), { propagation: "Stop" }),
         ],
         [
           h.strong([h.Class("task-node__title")], [task.title]),
@@ -155,6 +155,7 @@ const graphView = (
     })),
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
     h.AriaBusy(active),
+    h.OnClick(Message.ClickedGraphCanvas()),
   ], [h.div([h.Class("graph__stage")], [canvas])])
 }
 
