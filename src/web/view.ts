@@ -3,12 +3,13 @@ import type { Document, Html, HtmlBuilder } from "foldkit/html"
 import { TaskPriority } from "../api"
 import { chatsView } from "./chats-view"
 import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
-import { graphTaskCardId, graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
+import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
-import { priorityLabels, statusLabels, taskStatus } from "./task-status"
+import { priorityLabels, taskStatus } from "./task-status"
 import { newThreadView } from "./thread-view"
 
 const graphToolbar = (
@@ -118,7 +119,6 @@ const graphView = (
       const active = task.id === selected
       const expanded = task.id === model.graphPreviewTaskId
       const status = taskStatus(task, waiting)
-      const tone = status.replaceAll("_", "-")
       return h.button(
         [
           h.Key(task.id),
@@ -133,17 +133,7 @@ const graphView = (
           position,
           h.OnClick(Message.ClickedGraphTask({ id: task.id }), { propagation: "Stop" }),
         ],
-        [
-          h.strong([h.Class("task-node__title")], [task.title]),
-          h.span([h.Class("task-node__meta")], [
-            h.span([h.Class(`task-status task-status--${tone}`)], [statusLabels[status]]),
-            ...(status === "todo" ? [h.span([h.Class("task-node__readiness")], ["Ready"])] : []),
-          ]),
-          ...(task.priority === "high" || task.tags.length > 0 ? [h.span([h.Class("task-node__meta")], [
-            ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
-            ...(task.tags.length > 0 ? [h.span([h.Class("task-node__tags")], [task.tags.join(" · ")])] : []),
-          ])] : []),
-        ],
+        graphTaskCardContents(task, status, h),
       )
     }),
   ])

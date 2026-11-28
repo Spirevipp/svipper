@@ -3,11 +3,11 @@ import { Dom, Mount, Subscription } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskId, type Task } from "../api"
+import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
 import { priorityLabels, statusLabels } from "./task-status"
 
 export const graphTaskPreviewId = "graph-task-preview"
-export const graphTaskCardId = (id: string) => `graph-task-${id}`
 
 const restoreCardFocus = (preview: Element, card: HTMLElement | null) => {
   if (preview.contains(document.activeElement)) card?.focus({ preventScroll: true })

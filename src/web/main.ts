@@ -4,6 +4,7 @@ import { Command, type Runtime, type Update } from "foldkit"
 
 import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
+import { MeasureGraphChatOrigin } from "./graph-chat-transition"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
@@ -151,7 +152,9 @@ const unsavedTask = (model: Model) => ({
 
 const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.id)
 
-const openThread = (model: Model, id: string) => {
+const openThread = (
+  model: Model, id: string, entrance: NonNullable<Model["thread"]>["entrance"] = model.thread === null ? "slide" : "none",
+) => {
   const version = model.threadVersion + 1
   return {
     model: {
@@ -159,7 +162,8 @@ const openThread = (model: Model, id: string) => {
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
-        id, listOpen: false, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
+        id, listOpen: false, entrance, messages: [], loadState: "loading" as const,
+        reply: "", requestId: null, sending: false, error: null,
       },
     },
     commands: [FetchThreadMessages({ id, version })],
@@ -339,7 +343,7 @@ export const update = (model: Model, message: Message) =>
       : { model: { ...model, graphTaskId: null, graphPreviewTaskId: null } },
     ClickedGraphTask: ({ id }) => {
       if (model.page !== "graph" || model.graphTransition.active || !model.tasks.some((task) => task.id === id)) return { model }
-      if (model.graphPreviewTaskId === id) return openThread(model, id)
+      if (model.graphPreviewTaskId === id) return { model, commands: [MeasureGraphChatOrigin({ id })] }
       return { model: { ...model, graphTaskId: id, graphPreviewTaskId: id } }
     },
     DismissedGraphTaskPreview: ({ id }) => model.graphPreviewTaskId === id
@@ -350,7 +354,19 @@ export const update = (model: Model, message: Message) =>
         return model.thread.listOpen ? { model: { ...model, thread: { ...model.thread, listOpen: false } } } : { model }
       }
       if (!model.tasks.some((task) => task.id === id)) return { model }
-      return openThread(model, id)
+      return model.page === "graph"
+        ? { model, commands: [MeasureGraphChatOrigin({ id })] }
+        : openThread(model, id)
+    },
+    MeasuredGraphChatOrigin: ({ id, origin }) =>
+      model.page === "graph" && model.graphPreviewTaskId === id && !model.graphTransition.active
+        ? openThread(model, id, origin ?? "none")
+        : { model },
+    FinishedGraphChatEntrance: ({ version }) => {
+      const { thread } = model
+      return thread === null || typeof thread.entrance === "string" || version !== model.threadVersion
+        ? { model }
+        : { model: { ...model, thread: { ...thread, entrance: "none" } } }
     },
     ToggledChatList: () => model.thread === null ? { model } : {
       model: { ...model, thread: { ...model.thread, listOpen: !model.thread.listOpen } },

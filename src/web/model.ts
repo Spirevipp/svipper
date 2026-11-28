@@ -22,9 +22,18 @@ export type Draft = typeof Draft.Type
 export const Theme = Schema.Literals(["dark", "light"])
 export const Page = Schema.Literals(["new", "chats", "graph", "improve", "settings"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
+export const GraphChatOrigin = Schema.Struct({
+  left: Schema.Number,
+  top: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+  zoom: Schema.Number,
+})
+
 const ThreadState = Schema.Struct({
   id: TaskId,
   listOpen: Schema.Boolean,
+  entrance: Schema.Union([Schema.Literals(["slide", "none"]), GraphChatOrigin]),
   messages: Schema.Array(ThreadMessage),
   loadState: LoadState,
   reply: Schema.String,
@@ -122,6 +131,8 @@ export const Message = defineMessageUnion({
   ClickedGraphTask: { id: TaskId },
   DismissedGraphTaskPreview: { id: TaskId },
   SelectedTask: { id: TaskId },
+  MeasuredGraphChatOrigin: { id: TaskId, origin: Schema.NullOr(GraphChatOrigin) },
+  FinishedGraphChatEntrance: { version: Schema.Int },
   ToggledChatList: {},
   ClosedThread: {},
   ViewedThreadGraph: {},

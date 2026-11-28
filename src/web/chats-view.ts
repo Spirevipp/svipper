@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task } from "../api"
+import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { threadView } from "./thread-view"
@@ -29,7 +30,10 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
   const showSections = model.loadState === "ready" || model.tasks.length > 0
   const { thread } = model
   const layoutClass = thread === null ? "" : thread.listOpen ? " chats--open chats--list-open" : " chats--open"
-  return h.main([h.Class(`workspace chats${layoutClass}`), h.AriaLabel("Chats")], [
+  const activeTask = thread === null ? undefined : byId.get(thread.id)
+  const origin = thread !== null && typeof thread.entrance !== "string" && activeTask !== undefined ? thread.entrance : null
+  const entranceClass = origin === null ? "" : " chats--expanding"
+  return h.main([h.Class(`workspace chats${layoutClass}${entranceClass}`), h.AriaLabel("Chats")], [
     h.section([h.Class("chats__sidebar"), h.Id("chats-list"), h.AriaLabel("Chat list")], [
       ...(thread === null ? [] : [
         h.div([h.Class("chats__sidebar-heading")], [
@@ -78,9 +82,14 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
       ]),
     ]),
     ...(thread === null ? [] : [
-      h.div([h.Class(`chats__conversation${editor === null ? "" : " chats__conversation--with-details"}`)], [
+      h.div([h.Class(`chats__conversation${editor === null ? "" : " chats__conversation--with-details"}${thread.entrance === "slide" ? " chats__conversation--slide-in" : ""}`)], [
         threadView(model, thread, h),
         ...(editor === null ? [] : [editor]),
+        ...(origin === null || activeTask === undefined ? [] : [
+          graphChatExpansion(
+            origin, activeTask, taskStatus(activeTask, unmetPrerequisites(activeTask, byId).length > 0), model.threadVersion, h,
+          ),
+        ]),
       ]),
     ]),
   ])
