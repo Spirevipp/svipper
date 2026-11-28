@@ -141,6 +141,8 @@
   margin: 0 auto;
 }
 
+.workspace--new { max-width: 48rem; }
+
 .workspace--graph {
   display: flex;
   flex: 1;

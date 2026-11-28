@@ -334,7 +334,14 @@ const pages = { new: "New", chats: "Chats", graph: "Graph", improve: "Improve", 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
     case "graph": return taskGraphView(model, h)
-    case "new": return h.main([h.Class("workspace"), h.AriaLabel("New")], [])
+    case "new": return h.main([h.Class("workspace workspace--new"), h.AriaLabel("New")], [
+      h.textarea([
+        h.Class("task-field__control task-field__control--multiline"),
+        h.AriaLabel("Prompt"),
+        h.Placeholder("What would you like to do?"),
+        h.Rows(7),
+      ]),
+    ])
     case "chats": return h.main([h.Class("workspace"), h.AriaLabel("Chats")], [])
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
