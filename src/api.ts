@@ -56,7 +56,7 @@ export const ThreadMessage = Schema.Struct({
 })
 export type ThreadMessage = typeof ThreadMessage.Type
 
-export const TaskChat = Schema.Struct({ id: TaskId, createdAt: Schema.Int })
+export const TaskChat = Schema.Struct({ id: TaskId, createdAt: Schema.Int, title: Schema.NullOr(Schema.String) })
 export type TaskChat = typeof TaskChat.Type
 export const TaskChatActivity = Schema.Struct({
   ...TaskChat.fields,

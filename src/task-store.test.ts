@@ -201,7 +201,8 @@ test("migrates original chats and snapshots only saved summaries from the same t
 
     const original = await withDatabase(TaskStore.use((store) => store.taskChat(id)), filename)
     expect(original).toEqual({
-      chats: [{ id, createdAt: 1 }], chatId: id, context: { description: "Keep keyboard navigation accessible.", summaries: [] },
+      chats: [{ id, createdAt: 1, title: null }], chatId: id,
+      context: { description: "Keep keyboard navigation accessible.", summaries: [] },
       messages: [{ id: 7, role: "assistant", text: "Original transcript", createdAt: 2 }],
     })
     {
@@ -209,12 +210,14 @@ test("migrates original chats and snapshots only saved summaries from the same t
       const saveSummary = db.query("UPDATE task_chats SET summary = ? WHERE id = ?")
       saveSummary.run("Discussed accessible navigation.", id)
       saveSummary.run("Belongs to another task.", otherId)
+      db.query("UPDATE task_chats SET title = ? WHERE id = ?").run("Navigation brief", id)
     }
 
     await withDatabase(Effect.gen(function*() {
       const store = yield* TaskStore
       const secondId = crypto.randomUUID()
       const second = yield* store.createTaskChat(id, secondId)
+      expect(second.chats.map(({ title }) => title)).toEqual(["Navigation brief", null])
       expect(second.context).toEqual({
         description: "Keep keyboard navigation accessible.",
         summaries: [{ chatId: id, summary: "Discussed accessible navigation." }],
@@ -237,6 +240,7 @@ test("migrates original chats and snapshots only saved summaries from the same t
       const resumed = yield* store.sendThreadMessage(id, { requestId: crypto.randomUUID(), text: "Resume the original chat." })
       const activity = (yield* store.chatActivity).filter((chat) => chat.taskId === id)
       expect(activity.map((chat) => chat.id)).toEqual([id, secondId, third.chatId])
+      expect(activity.map(({ title }) => title)).toEqual(["Navigation brief", null, null])
       expect(activity[0]!.lastActivityAt).toBe(resumed.createdAt)
       expect(activity[2]!.lastActivityAt).toBe(activity[2]!.createdAt)
       yield* store.remove(id, updated.revision)

@@ -84,14 +84,15 @@ const requireChat = Effect.fn("requireChat")(function*(db: TaskReader, taskId: s
   return chat
 })
 
+const chatFields = { id: taskChats.id, createdAt: taskChats.createdAt, title: taskChats.title }
+
 const listTaskChats = (db: TaskReader, id: string) =>
-  db.select({ id: taskChats.id, createdAt: taskChats.createdAt }).from(taskChats)
+  db.select(chatFields).from(taskChats)
     .where(eq(taskChats.taskId, id)).orderBy(asc(taskChats.createdAt), asc(taskChats.id))
 
 const readChatActivity = (db: TaskReader) => db.select({
-  id: taskChats.id,
+  ...chatFields,
   taskId: taskChats.taskId,
-  createdAt: taskChats.createdAt,
   lastActivityAt: sql`max(${taskChats.createdAt}, coalesce(max(${threadMessages.createdAt}), ${taskChats.createdAt}))`.mapWith(Number),
 }).from(taskChats)
   .leftJoin(threadMessages, eq(taskChats.id, threadMessages.chatId))

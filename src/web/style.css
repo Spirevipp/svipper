@@ -606,12 +606,12 @@
 .chats__expander[aria-expanded="true"] .chats__expander-icon { transform: rotate(90deg); }
 .chats__task-button--overview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(3.5rem, 14vw, 7rem) clamp(6.75rem, 18vw, 8rem);
+  grid-template-columns: minmax(0, 1fr) clamp(6rem, 27vw, 14rem) clamp(6.75rem, 18vw, 8rem);
   align-items: center;
   padding-inline-start: 0.45rem;
 }
-.chats__task-button--overview .chats__task-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chats__last-chat { color: var(--muted); white-space: nowrap; }
+.chats__task-button--overview .chats__task-title, .chats__last-chat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chats__last-chat { color: var(--muted); }
 .chats__task-button--overview .status-tag { justify-self: end; }
 .chats__sub-chats {
   margin: 0 0.65rem 0.6rem 2.4rem;
@@ -944,7 +944,7 @@
   .app__brand { padding-block: 0.55rem; }
   .app__nav { flex-wrap: wrap; }
   .chats__task-button--overview {
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto;
     gap: 0.5rem;
     padding-inline-end: 0.55rem;
   }

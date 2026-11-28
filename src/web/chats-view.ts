@@ -5,7 +5,7 @@ import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { threadView } from "./thread-view"
+import { chatLabel, threadView } from "./thread-view"
 
 const sections = [
   { id: "waiting", label: "Waiting on User" },
@@ -30,6 +30,7 @@ const taskOverview = (
   const lastActive = chats.reduce((active, chat, index) =>
     active < 0 || chat.lastActivityAt >= chats[active]!.lastActivityAt ? index : active, -1)
   const activeChat = chats[lastActive]
+  const activeLabel = activeChat === undefined ? "—" : chatLabel(activeChat, lastActive)
   const subChatsId = `task-chats-${task.id}`
   return h.li([h.Key(task.id), h.Class("chats__task")], [
     h.div([h.Class("chats__task-row")], [
@@ -44,16 +45,16 @@ const taskOverview = (
         h.OnClick(Message.SelectedTask(activeChat === undefined ? { id: task.id } : { id: task.id, chatId: activeChat.id })),
       ], [
         h.span([h.Class("chats__task-title")], [task.title]),
-        h.span([h.Class("chats__last-chat")], [lastActive < 0 ? "—" : `Chat ${lastActive + 1}`]),
+        h.span([h.Class("chats__last-chat"), h.Title(activeLabel)], [activeLabel]),
         taskStatusTag(status, h),
       ]),
     ]),
     ...(expanded ? [h.ul([h.Id(subChatsId), h.Class("chats__sub-chats"), h.Role("list"), h.AriaLabel(`Chats for ${task.title}`)],
-      chats.map(({ id }, index) => h.li([h.Key(id)], [
+      chats.map((chat, index) => h.li([h.Key(chat.id)], [
         h.button([
           h.Class("chats__task-button chats__task-button--sub-chat"), h.Type("button"),
-          h.OnClick(Message.SelectedTask({ id: task.id, chatId: id })),
-        ], [`Chat ${index + 1}`]),
+          h.OnClick(Message.SelectedTask({ id: task.id, chatId: chat.id })),
+        ], [chatLabel(chat, index)]),
       ])),
     )] : []),
   ])

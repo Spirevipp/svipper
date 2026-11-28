@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { ThreadRelation, ThreadTextLimit, type Task } from "../api"
+import { ThreadRelation, ThreadTextLimit, type Task, type TaskChat } from "../api"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
@@ -12,6 +12,8 @@ const relationLabels = {
   prerequisite: "Blocks the source task until complete",
   dependent: "Waits for the source task to complete",
 }
+
+export const chatLabel = (chat: TaskChat, index: number) => chat.title ?? `Chat ${index + 1}`
 
 const FollowNewMessages = Mount.define("FollowNewMessages", {
   messages: [Message.FollowingNewMessages],
@@ -124,7 +126,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
-  const chatLabels = new Map(thread.chats.map(({ id }, index) => [id, `Chat ${index + 1}`]))
+  const chatLabels = new Map(thread.chats.map((chat, index) => [chat.id, chatLabel(chat, index)]))
   const chatOptions = [...chatLabels]
   const { context } = thread
   const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0)

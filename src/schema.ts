@@ -43,6 +43,7 @@ export const taskChats = sqliteTable("task_chats", {
   createdAt: integer("created_at").notNull(),
   context: text({ mode: "json" }).$type<ChatContext>().notNull(),
   summary: text(),
+  title: text(),
 }, (chat) => [
   index("task_chats_by_task").on(chat.taskId, chat.createdAt),
 ])
