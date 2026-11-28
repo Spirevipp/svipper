@@ -2,8 +2,8 @@ import { Effect, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
-import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound } from "../api"
-import { isGraphRoot } from "./graph"
+import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
+import { graphRoots } from "./graph"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
@@ -11,6 +11,8 @@ import { Draft, Message, Model, taskDraft, Theme } from "./model"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
+import { taskStatus, unmetPrerequisites } from "./task-status"
+import { CreateThread, emptyNewThread, FetchThreadMessages, SendThreadReply } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -50,9 +52,9 @@ const FetchTasks = Command.define("FetchTasks", {
 })
 
 const SaveTask = Command.define("SaveTask", {
-  args: { draft: Draft },
+  args: { draft: Draft, keepEditor: Schema.Boolean },
   messages: [Message.SavedTask, Message.FailedTaskAction],
-  execute: ({ draft }) => Effect.gen(function*() {
+  execute: ({ draft, keepEditor }) => Effect.gen(function*() {
     const payload = yield* Schema.decodeUnknownEffect(TaskInput)({
       title: draft.title,
       description: draft.description,
@@ -62,13 +64,11 @@ const SaveTask = Command.define("SaveTask", {
       prerequisiteIds: draft.prerequisiteIds,
     })
     const client = yield* BrowserApi
-    const task = draft.id === null
-      ? yield* client.tasks.create({ payload })
-      : yield* client.tasks.update({
-        params: { id: draft.id },
-        payload: { ...payload, revision: draft.revision },
-      })
-    return Message.SavedTask({ task })
+    const task = yield* client.tasks.update({
+      params: { id: draft.id },
+      payload: { ...payload, revision: draft.revision },
+    })
+    return Message.SavedTask({ task, keepEditor })
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.catch((error) => {
@@ -113,6 +113,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     theme, page: "graph", tasks: [], graphRootId: null, loadState: "loading", draft: null,
     graphTransition: { version: 0, active: false, fromRootId: null },
     dirty: false, taskAction: "idle", error: null,
+    newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
     improve: {
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
@@ -124,7 +125,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
 })
 
 const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
-  id !== null && tasks.some((task) => task.id === id && isGraphRoot(task)) ? id : null
+  id !== null && graphRoots(tasks).some((task) => task.id === id) ? id : null
 
 const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   ...model, tasks,
@@ -132,18 +133,42 @@ const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
 })
 
-const openEditor = (model: Model, draft: Draft) => {
-  if (model.taskAction !== "idle") return { model }
-  if (model.dirty) {
-    return { model: { ...model, error: "Save or discard your changes before opening another task." } }
-  }
-  return { model: { ...model, draft, error: null } }
-}
-
 const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
   model.draft === null || model.taskAction !== "idle"
     ? { model }
     : { model: { ...model, draft: edit(model.draft), dirty: true, error: null } }
+
+const hasActiveTaskAction = (model: Model) =>
+  model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true
+
+const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(model)
+const unsavedTask = (model: Model) => ({
+  model: model.dirty ? { ...model, error: "Save or discard your changes before leaving task details." } : model,
+})
+
+const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.id)
+
+const openThread = (model: Model, id: string, from: NonNullable<Model["thread"]>["from"]) => {
+  const version = model.threadVersion + 1
+  return {
+    model: {
+      ...model, page: "chats" as const, draft: null, dirty: false, error: null, threadVersion: version,
+      graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
+      thread: {
+        id, from, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
+      },
+    },
+    commands: [FetchThreadMessages({ id, version })],
+  }
+}
+
+const mergeTasks = (tasks: Model["tasks"], ...updates: readonly Task[]) => {
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  for (const task of updates) byId.set(task.id, task)
+  return [...byId.values()]
+}
+
+const canSubmitText = (text: string) => text.trim().length > 0 && text.length <= ThreadTextLimit
 
 const refreshImprovements = (model: Model) =>
   model.improve.loading || model.improve.sending || model.improve.queueMutation || model.improve.draggedId !== null
@@ -185,8 +210,10 @@ export const update = (model: Model, message: Message) =>
       return { ...next, model: { ...model, settings: next.model } }
     },
     SelectedPage: ({ page }) => {
+      if (page === "graph" && model.page === "graph") return { model }
+      if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
-        ...model, page,
+        ...model, page, thread: null, draft: null, error: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
@@ -299,20 +326,114 @@ export const update = (model: Model, message: Message) =>
       }
       return { model: { ...model, graphRootId, graphTransition } }
     },
-    ClickedRefresh: () => model.taskAction !== "idle" || model.loadState === "loading"
+    ClickedRefresh: () => hasActiveTaskAction(model) || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
-    ClickedNewTask: () => openEditor(model, taskDraft()),
     SelectedTask: ({ id }) => {
-      if (model.draft?.id === id) return { model }
-      const task = model.tasks.find((entry) => entry.id === id)
-      return task === undefined ? { model } : openEditor(model, taskDraft(task))
+      if (!canLeaveTask(model)) return unsavedTask(model)
+      if (model.thread?.id === id || !model.tasks.some((task) => task.id === id)) return { model }
+      return openThread(model, id, model.thread?.from ?? (model.page === "graph" ? "graph" : "chats"))
+    },
+    ClosedThread: () => {
+      if (!canLeaveTask(model)) return unsavedTask(model)
+      if (model.thread === null) return { model }
+      const task = currentTask(model)
+      const draft = task !== undefined && model.thread.from === "graph" ? taskDraft(task) : null
+      return { model: { ...model, page: model.thread.from, thread: null, draft, error: null } }
+    },
+    ClickedThreadDetails: ({ id }) => {
+      const task = currentTask(model)
+      return task?.id === id && model.draft === null && !hasActiveTaskAction(model)
+        ? { model: { ...model, draft: taskDraft(task), error: null } } : { model }
+    },
+    ChangedThreadPrompt: ({ text }) => model.newThread.saving ? { model } : ({
+      model: { ...model, newThread: { ...model.newThread, text, requestId: null, error: null } },
+    }),
+    StartedFollowUp: ({ id }) => {
+      if (!canLeaveTask(model)) return unsavedTask(model)
+      if (currentTask(model)?.id !== id) return { model }
+      return { model: {
+        ...model, page: "new", thread: null, draft: null, error: null,
+        newThread: { ...emptyNewThread, source: { id, relation: "follow_up" } },
+      } }
+    },
+    ChangedThreadRelation: ({ relation }) => {
+      const { newThread } = model
+      if (newThread.saving || newThread.source === null) return { model }
+      return { model: {
+        ...model, newThread: { ...newThread, source: { ...newThread.source, relation }, requestId: null, error: null },
+      } }
+    },
+    ClearedThreadSource: () => model.newThread.saving ? { model } : ({
+      model: { ...model, newThread: { ...model.newThread, source: null, requestId: null, error: null } },
+    }),
+    SubmittedNewThread: () => {
+      const { newThread } = model
+      if (hasActiveTaskAction(model) || model.loadState === "loading" || !canSubmitText(newThread.text)) return { model }
+      const { text, source, requestId } = newThread
+      return {
+        model: { ...model, newThread: { ...newThread, saving: true, error: null } },
+        commands: [CreateThread({ text, source, requestId })],
+      }
+    },
+    CreatedThread: ({ result: { task, sourceTask } }) => {
+      const tasks = mergeTasks(model.tasks, ...(sourceTask === null ? [task] : [sourceTask, task]))
+      return openThread({ ...withTasks(model, tasks), newThread: emptyNewThread }, task.id, "chats")
+    },
+    FailedToCreateThread: ({ error, requestId }) => ({
+      model: { ...model, newThread: { ...model.newThread, saving: false, error, requestId } },
+    }),
+    RetryThreadMessages: () => model.thread?.loadState !== "failed" ? { model } : ({
+      model: { ...model, thread: { ...model.thread, loadState: "loading" } },
+      commands: [FetchThreadMessages({ id: model.thread.id, version: model.threadVersion })],
+    }),
+    ReceivedThreadMessages: ({ messages, version }) => model.thread === null || version !== model.threadVersion
+      ? { model } : { model: { ...model, thread: { ...model.thread, messages, loadState: "ready" } } },
+    FailedToLoadThreadMessages: ({ version }) => model.thread === null || version !== model.threadVersion
+      ? { model } : { model: { ...model, thread: { ...model.thread, loadState: "failed" } } },
+    ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending ? { model } : ({
+      model: { ...model, thread: { ...model.thread, reply: text, requestId: null, error: null } },
+    }),
+    SubmittedThreadReply: () => {
+      const { thread } = model
+      const task = currentTask(model)
+      if (thread === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
+        || model.dirty || !canSubmitText(thread.reply)) return { model }
+      const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
+      const status = taskStatus(task, waiting)
+      if (status === "blocked" || status === "done") return { model }
+      return {
+        model: { ...model, thread: { ...thread, sending: true, error: null } },
+        commands: [SendThreadReply({ id: thread.id, text: thread.reply, requestId: thread.requestId, version: model.threadVersion })],
+      }
+    },
+    SentThreadReply: ({ message, version }) => {
+      const { thread } = model
+      if (thread === null || version !== model.threadVersion) return { model }
+      const messages = thread.messages.some(({ id }) => id === message.id) ? thread.messages : [...thread.messages, message]
+      return { model: { ...model, thread: { ...thread, messages, reply: "", sending: false, requestId: null } } }
+    },
+    FailedToSendThreadReply: ({ error, requestId, version }) => model.thread === null || version !== model.threadVersion
+      ? { model } : { model: { ...model, thread: { ...model.thread, error, requestId, sending: false } } },
+    SubmittedThreadStatus: ({ status }) => {
+      const task = currentTask(model)
+      if (!canLeaveTask(model) || task === undefined || model.loadState === "loading" || status === task.status) return { model }
+      if (status === "pending" && task.status !== "done" && task.status !== "in_progress" && task.status !== "waiting_on_input") {
+        return { model }
+      }
+      if (status === "done" && unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0) {
+        return { model }
+      }
+      const draft = { ...taskDraft(task), status }
+      return {
+        model: { ...model, taskAction: "saving", error: null },
+        commands: [SaveTask({ draft, keepEditor: model.draft !== null })],
+      }
     },
     ClosedEditor: () => model.taskAction !== "idle"
       ? { model }
       : { model: { ...model, draft: null, dirty: false, error: null } },
     ChangedText: ({ field, value }) => editDraft(model, (draft) => ({ ...draft, [field]: value })),
-    ChangedStatus: ({ value }) => editDraft(model, (draft) => ({ ...draft, status: value })),
     ChangedPriority: ({ value }) => editDraft(model, (draft) => ({ ...draft, priority: value })),
     ToggledPrerequisite: ({ id }) => editDraft(model, (draft) => ({
       ...draft,
@@ -322,8 +443,8 @@ export const update = (model: Model, message: Message) =>
     })),
     SubmittedTask: () => model.draft === null || model.taskAction !== "idle" || !model.dirty || model.loadState === "loading"
       ? { model }
-      : { model: { ...model, taskAction: "saving", error: null }, commands: [SaveTask({ draft: model.draft })] },
-    ClickedRemoveTask: () => model.draft?.id == null || model.taskAction !== "idle" || model.loadState === "loading"
+      : { model: { ...model, taskAction: "saving", error: null }, commands: [SaveTask({ draft: model.draft, keepEditor: true })] },
+    ClickedRemoveTask: () => model.draft === null || model.taskAction !== "idle" || model.loadState === "loading"
       ? { model }
       : { model: { ...model, taskAction: "confirmingRemoval", error: null } },
     CancelledTaskRemoval: () => model.taskAction === "confirmingRemoval"
@@ -331,7 +452,7 @@ export const update = (model: Model, message: Message) =>
       : { model },
     ConfirmedTaskRemoval: () => {
       const draft = model.draft
-      if (draft?.id == null || model.taskAction !== "confirmingRemoval") return { model }
+      if (draft === null || model.taskAction !== "confirmingRemoval") return { model }
       return {
         model: { ...model, taskAction: "removing" },
         commands: [RemoveTask({ id: draft.id, revision: draft.revision })],
@@ -339,25 +460,30 @@ export const update = (model: Model, message: Message) =>
     },
     ReceivedTasks: ({ tasks }) => {
       const current = tasks.find((task) => task.id === model.draft?.id)
-      const draft = model.draft?.id != null && !model.dirty
+      const draft = model.draft !== null && !model.dirty
         ? current === undefined ? null : taskDraft(current)
         : model.draft
       return { model: { ...withTasks(model, tasks), loadState: "ready", draft } }
     },
     FailedToLoadTasks: () => ({ model: { ...model, loadState: "failed" } }),
-    SavedTask: ({ task }) => {
-      const tasks = model.tasks.some((entry) => entry.id === task.id)
-        ? model.tasks.map((entry) => entry.id === task.id ? task : entry)
-        : [...model.tasks, task]
-      return { model: { ...withTasks(model, tasks), draft: taskDraft(task), dirty: false, taskAction: "idle", error: null } }
+    SavedTask: ({ task, keepEditor }) => {
+      const tasks = mergeTasks(model.tasks, task)
+      return { model: {
+        ...withTasks(model, tasks), draft: keepEditor ? taskDraft(task) : null, dirty: false, taskAction: "idle", error: null,
+      } }
     },
     RemovedTask: ({ id }) => {
-      const tasks = model.tasks.filter((task) => task.id !== id).map((task) => ({
-        ...task,
-        prerequisiteIds: task.prerequisiteIds.filter((prerequisite) => prerequisite !== id),
-      }))
+      const tasks = model.tasks.filter((task) => task.id !== id).map((task) => {
+        if (task.sourceTaskId !== id && !task.prerequisiteIds.includes(id)) return task
+        return {
+          ...task, sourceTaskId: task.sourceTaskId === id ? null : task.sourceTaskId,
+          prerequisiteIds: task.prerequisiteIds.filter((prerequisite) => prerequisite !== id),
+        }
+      })
       return {
-        model: { ...withTasks(model, tasks), loadState: "loading", draft: null, dirty: false, taskAction: "idle", error: null },
+        model: {
+          ...withTasks(model, tasks), loadState: "loading", thread: null, draft: null, dirty: false, taskAction: "idle", error: null,
+        },
         commands: [FetchTasks()],
       }
     },

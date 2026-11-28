@@ -2,6 +2,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task } from "../api"
 import { Message, type Model } from "./model"
+import { taskStatus, unmetPrerequisites } from "./task-status"
 
 const sections = [
   { id: "waiting", label: "Waiting on User" },
@@ -21,7 +22,9 @@ const sectionByStatus = {
 } satisfies Record<Task["status"], (typeof sections)[number]["id"]>
 
 export const chatsView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const tasksBySection = Map.groupBy(model.tasks, (task) => sectionByStatus[task.status])
+  const byId = new Map(model.tasks.map((task) => [task.id, task]))
+  const tasksBySection = Map.groupBy(model.tasks, (task) =>
+    sectionByStatus[taskStatus(task, unmetPrerequisites(task, byId).length > 0)])
   const showSections = model.loadState === "ready" || model.tasks.length > 0
   return h.main([h.Class("workspace chats"), h.AriaLabel("Chats")], [
     ...(model.loadState === "loading" && !showSections
@@ -43,7 +46,14 @@ export const chatsView = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.span([h.Class("chats__count")], [`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`]),
         ]),
         ...(tasks.length > 0 ? [h.ul([h.Class("chats__list"), h.Role("list")], tasks.map((task) =>
-          h.li([h.Key(task.id), h.Class("chats__task")], [task.title]),
+          h.li([h.Key(task.id), h.Class("chats__task")], [
+            h.button([
+              h.Class("chats__task-button"), h.Type("button"), h.OnClick(Message.SelectedTask({ id: task.id })),
+            ], [
+              h.span([], [task.title]),
+              h.span([h.Class("chats__task-arrow"), h.AriaHidden(true)], ["›"]),
+            ]),
+          ]),
         ))] : []),
       ])
     }) : []),

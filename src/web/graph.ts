@@ -1,4 +1,5 @@
 import type { Task } from "../api"
+import { unmetPrerequisites } from "./task-status"
 
 // Layered layout with virtual vertices and crossing reduction as described by
 // Gansner et al. in https://graphviz.org/documentation/TSE93.pdf.
@@ -32,12 +33,14 @@ type TaskNode = {
   vertex: Vertex
   prerequisites: TaskNode[]
   dependents: TaskNode[]
+  followUps: Set<TaskNode>
 }
 
 type Link = {
   from: TaskNode
   to: TaskNode
   reversed: boolean
+  followUp: boolean
   segments: Segment[]
 }
 
@@ -51,28 +54,47 @@ const compareTasks = (a: Task, b: Task) => {
   return a.id < b.id ? -1 : 1
 }
 
-export const isGraphRoot = (task: Task) => task.prerequisiteIds.length === 0
+export const graphRoots = (tasks: readonly Task[]) => layoutGraph(tasks).roots
 
-export const graphRoots = (tasks: readonly Task[]) => tasks.filter(isGraphRoot).sort(compareTasks)
+const reaches = (start: TaskNode, target: TaskNode) => {
+  const visited = new Set([start])
+  for (const node of visited) {
+    if (node === target) return true
+    for (const child of node.dependents) visited.add(child)
+  }
+  return false
+}
 
 const taskNodes = (tasks: readonly Task[]) => {
   const sorted = tasks.toSorted(compareTasks)
   const byId = new Map<string, TaskNode>()
+  const tasksById = new Map(sorted.map((task) => [task.id, task]))
   for (const task of sorted) {
-    byId.set(task.id, { task, vertex: vertex(0, nodeWidth), waiting: false, prerequisites: [], dependents: [] })
+    byId.set(task.id, {
+      task, vertex: vertex(0, nodeWidth), waiting: unmetPrerequisites(task, tasksById).length > 0,
+      prerequisites: [], dependents: [], followUps: new Set(),
+    })
   }
 
   for (const node of byId.values()) {
     for (const id of new Set(node.task.prerequisiteIds.toSorted())) {
       const prerequisite = byId.get(id)
-      if (prerequisite?.task.status !== "done") node.waiting = true
       if (prerequisite === undefined || prerequisite === node) continue
       node.prerequisites.push(prerequisite)
       prerequisite.dependents.push(node)
     }
   }
 
-  return byId.values()
+  // A dependency takes precedence when the same tasks are linked in both ways.
+  for (const node of byId.values()) {
+    const source = node.task.sourceTaskId === null ? undefined : byId.get(node.task.sourceTaskId)
+    if (source === undefined || source.dependents.includes(node) || reaches(node, source)) continue
+    source.dependents.push(node)
+    source.followUps.add(node)
+    node.prerequisites.push(source)
+  }
+
+  return [...byId.values()]
 }
 
 const connectedComponents = (nodes: Iterable<TaskNode>) => {
@@ -129,7 +151,7 @@ const rankNodes = (nodes: readonly TaskNode[]) => {
     for (const to of from.dependents) {
       const reversed = positions.get(from)! > positions.get(to)!
       next.get(reversed ? to : from)!.push(reversed ? from : to)
-      links.push({ from, to, reversed, segments: [] })
+      links.push({ from, to, reversed, followUp: from.followUps.has(to), segments: [] })
     }
   }
 
@@ -341,7 +363,7 @@ const assignPorts = (entry: Vertex) => {
 
 const rowY = (rank: number) => graphMargin + rank * (nodeHeight + rowGap)
 
-const edgePath = ({ from, to, reversed, segments }: Link) => {
+const edgePath = ({ from, to, reversed, followUp, segments }: Link) => {
   const arrowGap = 4
   const first = segments[0]!
   const last = segments[segments.length - 1]!
@@ -372,7 +394,7 @@ const edgePath = ({ from, to, reversed, segments }: Link) => {
   const arrowY = reversed ? startY : endY
   const tailY = arrowY + (reversed ? 7 : -7)
   path.push(`M ${arrowX - 4} ${tailY} L ${arrowX} ${arrowY} L ${arrowX + 4} ${tailY}`)
-  return { from: from.task.id, to: to.task.id, path: path.join(" "), left, right }
+  return { from: from.task.id, to: to.task.id, followUp, path: path.join(" "), left, right }
 }
 
 const card = ({ task, waiting }: TaskNode, rank: number, x: number, y: number) => ({
@@ -380,7 +402,10 @@ const card = ({ task, waiting }: TaskNode, rank: number, x: number, y: number) =
 })
 
 const computeLayout = (tasks: readonly Task[]) => {
-  const { components, isolated } = connectedComponents(taskNodes(tasks))
+  const taskNodesByCreation = taskNodes(tasks)
+  const roots = taskNodesByCreation.filter(({ task, prerequisites }) =>
+    task.prerequisiteIds.length === 0 && prerequisites.length === 0).map(({ task }) => task)
+  const { components, isolated } = connectedComponents(taskNodesByCreation)
   const nodes: ReturnType<typeof card>[] = []
   const edges: ReturnType<typeof edgePath>[] = []
   let bottom = 0
@@ -427,7 +452,7 @@ const computeLayout = (tasks: readonly Task[]) => {
     }
   }
 
-  return { nodes, edges, width: right > 0 ? right + graphMargin : 0, height: bottom > 0 ? bottom + graphMargin : 0 }
+  return { nodes, edges, roots, width: right > 0 ? right + graphMargin : 0, height: bottom > 0 ? bottom + graphMargin : 0 }
 }
 
 // Keep card and edge positions consistent across the overview and filtered trees.
@@ -443,7 +468,7 @@ export const layoutGraph = (tasks: readonly Task[]) => {
 
 export const graphTree = (layout: ReturnType<typeof layoutGraph>, rootId: string) => {
   const root = layout.nodes.find(({ task }) => task.id === rootId)
-  if (root === undefined || !isGraphRoot(root.task)) return null
+  if (root === undefined || !layout.roots.some(({ id }) => id === rootId)) return null
 
   const outgoing = Map.groupBy(layout.edges, (edge) => edge.from)
   const taskIds = new Set([rootId])

@@ -127,3 +127,19 @@ test("shows only the selected root and its dependents with full prerequisite rea
   expect(graphTree(overview, "standalone")?.nodes.map(({ task }) => task.id)).toEqual(["standalone"])
   expect(graphTree(overview, "missing")).toBeNull()
 })
+
+test("shows follow-up provenance without changing dependency order or readiness", () => {
+  const input = tasks([
+    ["source", "prerequisite"], ["prerequisite"], ["independent"], ["dependent", "source"],
+  ]).map((task): Task => task.id === "source" ? task : { ...task, sourceTaskId: "source" })
+
+  const layout = layoutGraph(input)
+  expect(layout.roots.map(({ id }) => id)).toEqual(["prerequisite"])
+  expect(layout.edges.map(({ from, to, followUp }) => [from, to, followUp]).sort()).toEqual([
+    ["prerequisite", "source", false], ["source", "dependent", false], ["source", "independent", true],
+  ])
+  expect(graphTree(layout, "prerequisite")?.taskIds).toEqual(new Set(input.map(({ id }) => id)))
+  expect(layout.nodes.find(({ task }) => task.id === "independent")?.waiting).toBe(false)
+  expect(layout.nodes.find(({ task }) => task.id === "source")?.waiting).toBe(true)
+  expect(layout.nodes.find(({ task }) => task.id === "dependent")?.waiting).toBe(true)
+})

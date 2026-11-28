@@ -1,11 +1,14 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
-import { Improvement, ImprovementAction, Task, TaskId, TaskPriority, TaskStatus } from "../api"
+import {
+  CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskId, TaskPriority, TaskStatus,
+  ThreadMessage, ThreadRelation,
+} from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
 export const Draft = Schema.Struct({
-  id: Schema.NullOr(TaskId),
+  id: TaskId,
   revision: Schema.Int,
   title: Schema.String,
   description: Schema.String,
@@ -18,6 +21,25 @@ export type Draft = typeof Draft.Type
 
 export const Theme = Schema.Literals(["dark", "light"])
 export const Page = Schema.Literals(["new", "chats", "graph", "improve", "settings"])
+const LoadState = Schema.Literals(["loading", "ready", "failed"])
+const ThreadState = Schema.Struct({
+  id: TaskId,
+  from: Schema.Literals(["graph", "chats"]),
+  messages: Schema.Array(ThreadMessage),
+  loadState: LoadState,
+  reply: Schema.String,
+  requestId: Schema.NullOr(TaskId),
+  sending: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+})
+
+const NewThreadState = Schema.Struct({
+  text: Schema.String,
+  source: NewThread.fields.source,
+  requestId: Schema.NullOr(TaskId),
+  saving: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+})
 
 const ImproveModel = Schema.Struct({
   requests: Schema.Array(Improvement),
@@ -37,15 +59,15 @@ const ImproveModel = Schema.Struct({
   dropTarget: Schema.NullOr(Improvement.fields.id),
 })
 
-export const taskDraft = (task?: Task): Draft => ({
-  id: task?.id ?? null,
-  revision: task?.revision ?? 0,
-  title: task?.title ?? "",
-  description: task?.description ?? "",
-  status: task?.status ?? "todo",
-  priority: task?.priority ?? "normal",
-  tags: task?.tags.join(", ") ?? "",
-  prerequisiteIds: task?.prerequisiteIds ?? [],
+export const taskDraft = (task: Task): Draft => ({
+  id: task.id,
+  revision: task.revision,
+  title: task.title,
+  description: task.description,
+  status: task.status,
+  priority: task.priority,
+  tags: task.tags.join(", "),
+  prerequisiteIds: task.prerequisiteIds,
 })
 
 export const Model = Schema.Struct({
@@ -56,7 +78,10 @@ export const Model = Schema.Struct({
   tasks: Schema.Array(Task),
   graphRootId: Schema.NullOr(TaskId),
   graphTransition: Schema.Struct({ version: Schema.Int, active: Schema.Boolean, fromRootId: Schema.NullOr(TaskId) }),
-  loadState: Schema.Literals(["loading", "ready", "failed"]),
+  loadState: LoadState,
+  newThread: NewThreadState,
+  thread: Schema.NullOr(ThreadState),
+  threadVersion: Schema.Int,
   draft: Schema.NullOr(Draft),
   dirty: Schema.Boolean,
   taskAction: Schema.Literals(["idle", "saving", "confirmingRemoval", "removing"]),
@@ -91,11 +116,26 @@ export const Message = defineMessageUnion({
   FinishedGraphTransition: { version: Schema.Int },
   SelectedGraphRoot: { id: Schema.NullOr(TaskId) },
   ClickedRefresh: {},
-  ClickedNewTask: {},
   SelectedTask: { id: TaskId },
+  ClosedThread: {},
+  ClickedThreadDetails: { id: TaskId },
+  ChangedThreadPrompt: { text: Schema.String },
+  StartedFollowUp: { id: TaskId },
+  ChangedThreadRelation: { relation: ThreadRelation },
+  ClearedThreadSource: {},
+  SubmittedNewThread: {},
+  CreatedThread: { result: CreatedThread },
+  FailedToCreateThread: { error: Schema.String, requestId: TaskId },
+  RetryThreadMessages: {},
+  ReceivedThreadMessages: { messages: Schema.Array(ThreadMessage), version: Schema.Int },
+  FailedToLoadThreadMessages: { version: Schema.Int },
+  ChangedThreadReply: { text: Schema.String },
+  SubmittedThreadReply: {},
+  SentThreadReply: { message: ThreadMessage, version: Schema.Int },
+  FailedToSendThreadReply: { error: Schema.String, requestId: TaskId, version: Schema.Int },
+  SubmittedThreadStatus: { status: Schema.Literals(["pending", "done"]) },
   ClosedEditor: {},
   ChangedText: { field: Schema.Literals(["title", "description", "tags"]), value: Schema.String },
-  ChangedStatus: { value: TaskStatus },
   ChangedPriority: { value: TaskPriority },
   ToggledPrerequisite: { id: TaskId },
   SubmittedTask: {},
@@ -104,7 +144,7 @@ export const Message = defineMessageUnion({
   ConfirmedTaskRemoval: {},
   ReceivedTasks: { tasks: Schema.Array(Task) },
   FailedToLoadTasks: {},
-  SavedTask: { task: Task },
+  SavedTask: { task: Task, keepEditor: Schema.Boolean },
   RemovedTask: { id: TaskId },
   FailedTaskAction: { message: Schema.String },
 })

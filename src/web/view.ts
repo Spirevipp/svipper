@@ -1,21 +1,14 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
-import { TaskPriority, TaskStatus } from "../api"
+import { TaskPriority } from "../api"
 import { chatsView } from "./chats-view"
 import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
-
-const statusLabels = {
-  todo: "Not Started",
-  pending: "Pending",
-  in_progress: "In Progress",
-  blocked: "Blocked",
-  waiting_on_input: "Waiting on Input",
-  done: "Complete",
-}
+import { statusLabels, taskStatus } from "./task-status"
+import { newThreadView, threadView } from "./thread-view"
 
 const priorityLabels = {
   low: "Low",
@@ -23,7 +16,9 @@ const priorityLabels = {
   high: "High",
 }
 
-const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>): Html => {
+const graphToolbar = (
+  model: Model, taskCount: number, hasFollowUps: boolean, h: HtmlBuilder<Message>,
+): Html => {
   const roots = graphRoots(model.tasks)
   const taskSummary = `${taskCount} ${taskCount === 1 ? "task" : "tasks"}`
   const summary = model.graphRootId === null
@@ -46,6 +41,7 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
     ])] : []),
     h.div([h.Class("graph__toolbar-end")], [
       h.p([h.Class("graph__count"), h.Role("status")], [summary]),
+      ...(hasFollowUps ? [h.span([h.Class("graph__follow-up-legend")], ["Follow-up link"])] : []),
       ...(taskCount > 0 ? [h.div([h.Class("graph__zoom"), h.Role("group"), h.AriaLabel("Graph zoom")], [
         h.button([
           h.Class("button button--compact graph__zoom-button"), h.Type("button"), h.DataAttribute("graph-zoom", "out"),
@@ -74,7 +70,7 @@ const graphToolbar = (model: Model, taskCount: number, h: HtmlBuilder<Message>):
           h.Class("button button--compact button--primary"),
           h.Type("button"),
           h.Disabled(model.taskAction !== "idle"),
-          h.OnClick(Message.ClickedNewTask()),
+          h.OnClick(Message.SelectedPage({ page: "new" })),
         ], ["New task"]),
       ]),
     ]),
@@ -127,13 +123,14 @@ const graphView = (
       ],
       edges.map((edge) => h.path([
         h.Key(`${edge.from}:${edge.to}`),
-        h.Class(`graph__edge${edge.from === selected || edge.to === selected ? " graph__edge--selected" : ""}${fadeClasses(edge.from, edge.to)}`),
+        h.Class(`graph__edge${edge.followUp ? " graph__edge--follow-up" : ""}${edge.from === selected || edge.to === selected ? " graph__edge--selected" : ""}${fadeClasses(edge.from, edge.to)}`),
         h.D(edge.path),
       ])),
     ),
     ...taskCards.map(({ task, waiting, position, fade }) => {
       const active = task.id === selected
-      const tone = task.status.replaceAll("_", "-")
+      const status = taskStatus(task, waiting)
+      const tone = status.replaceAll("_", "-")
       return h.button(
         [
           h.Key(task.id),
@@ -147,10 +144,8 @@ const graphView = (
         [
           h.strong([h.Class("task-node__title")], [task.title]),
           h.span([h.Class("task-node__meta")], [
-            h.span([h.Class(`task-node__status task-node__status--${tone}`)], [statusLabels[task.status]]),
-            ...(task.status === "todo" ? [h.span([
-              h.Class(waiting ? "task-node__readiness task-node__readiness--waiting" : "task-node__readiness"),
-            ], [waiting ? "Waiting" : "Ready"])] : []),
+            h.span([h.Class(`task-status task-status--${tone}`)], [statusLabels[status]]),
+            ...(status === "todo" ? [h.span([h.Class("task-node__readiness")], ["Ready"])] : []),
           ]),
           ...(task.priority === "high" || task.tags.length > 0 ? [h.span([h.Class("task-node__meta")], [
             ...(task.priority === "high" ? [h.span([h.Class("task-node__priority")], ["High priority"])] : []),
@@ -189,7 +184,7 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
   if (draft === null) {
     return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
       h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
-      h.p([h.Class("task-editor__hint")], ["Select a task in the graph to view or edit it."]),
+      h.p([h.Class("task-editor__hint")], ["Open a task’s chat to view its details."]),
     ])
   }
 
@@ -198,8 +193,8 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
   const removing = model.taskAction === "removing"
   const showConfirmation = model.taskAction === "confirmingRemoval" || removing
   return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
-    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], [draft.id === null ? "New task" : "Task details"])]),
-    h.form([h.Class("task-editor__form"), h.Key(draft.id ?? "new"), h.OnSubmit(Message.SubmittedTask())], [
+    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
+    h.form([h.Class("task-editor__form"), h.Key(draft.id), h.OnSubmit(Message.SubmittedTask())], [
       h.fieldset([h.Class("task-editor__fields"), h.Disabled(busy)], [
         titleInput(draft, h),
         h.label([h.Class("task-field")], [
@@ -211,35 +206,19 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
             h.OnInput((value) => Message.ChangedText({ field: "description", value })),
           ]),
         ]),
-        h.div([h.Class("task-editor__field-pair")], [
-          h.label([h.Class("task-field")], [
-            h.span([], ["Status"]),
-            h.select(
-              [
-                h.Class("task-field__control"),
-                h.Value(draft.status),
-                h.OnChange((value) => Message.ChangedStatus({
-                  value: TaskStatus.literals.find((status) => status === value) ?? draft.status,
-                })),
-              ],
-              TaskStatus.literals.map((status) =>
-                h.option([h.Value(status), h.Selected(status === draft.status)], [statusLabels[status]])),
-            ),
-          ]),
-          h.label([h.Class("task-field")], [
-            h.span([], ["Priority"]),
-            h.select(
-              [
-                h.Class("task-field__control"),
-                h.Value(draft.priority),
-                h.OnChange((value) => Message.ChangedPriority({
-                  value: TaskPriority.literals.find((priority) => priority === value) ?? draft.priority,
-                })),
-              ],
-              TaskPriority.literals.map((priority) =>
-                h.option([h.Value(priority), h.Selected(priority === draft.priority)], [priorityLabels[priority]])),
-            ),
-          ]),
+        h.label([h.Class("task-field")], [
+          h.span([], ["Priority"]),
+          h.select(
+            [
+              h.Class("task-field__control"),
+              h.Value(draft.priority),
+              h.OnChange((value) => Message.ChangedPriority({
+                value: TaskPriority.literals.find((priority) => priority === value) ?? draft.priority,
+              })),
+            ],
+            TaskPriority.literals.map((priority) =>
+              h.option([h.Value(priority), h.Selected(priority === draft.priority)], [priorityLabels[priority]])),
+          ),
         ]),
         h.label([h.Class("task-field")], [
           h.span([], ["Tags"]),
@@ -271,7 +250,7 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
       ...(model.error === null ? [] : [h.p([h.Class("task-editor__error"), h.Role("alert")], [model.error])]),
       ...(showConfirmation ? [h.p([
         h.Id("task-removal-confirmation"), h.Class("task-editor__confirmation"), h.Role("alert"),
-      ], ["Remove this task and its prerequisite links?", ...(model.dirty ? [" Unsaved changes will be discarded."] : [])])] : []),
+      ], ["Remove this task, its chat messages, and its links?", ...(model.dirty ? [" Unsaved changes will be discarded."] : [])])] : []),
       h.div([h.Class("task-editor__actions")], showConfirmation ? [
         h.button([
           h.Key("cancel-removal"),
@@ -301,12 +280,12 @@ const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.Disabled(busy),
           h.OnClick(Message.ClosedEditor()),
         ], [model.dirty ? "Discard changes" : "Close"]),
-        ...(draft.id === null ? [] : [h.button([
+        h.button([
           h.Type("button"),
           h.Class("button button--danger"),
           h.Disabled(busy || model.loadState === "loading"),
           h.OnClick(Message.ClickedRemoveTask()),
-        ], ["Remove"])]),
+        ], ["Remove"]),
       ]),
     ]),
   ])
@@ -322,7 +301,7 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
       : []),
     h.div([h.Class("workspace__grid")], [
       h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
-        graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, h),
+        graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, (tree?.edges ?? layout.edges).some((edge) => edge.followUp), h),
         graphView(model, layout, tree, h),
       ]),
       taskEditor(model, h),
@@ -335,15 +314,10 @@ const pages = { new: "New", chats: "Chats", graph: "Graph", improve: "Improve", 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
     case "graph": return taskGraphView(model, h)
-    case "new": return h.main([h.Class("workspace workspace--new"), h.AriaLabel("New")], [
-      h.textarea([
-        h.Class("task-field__control task-field__control--multiline"),
-        h.AriaLabel("Prompt"),
-        h.Placeholder("What would you like to do?"),
-        h.Rows(7),
-      ]),
-    ])
-    case "chats": return chatsView(model, h)
+    case "new": return newThreadView(model, h)
+    case "chats": return model.thread === null
+      ? chatsView(model, h)
+      : threadView(model, model.thread, model.draft === null ? null : taskEditor(model, h), h)
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
   }
@@ -372,8 +346,8 @@ const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
 }
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
-  title: `${pages[model.page]} · Svipper`,
-  body: h.div([h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" ? " app--graph" : ""}`)], [
+  title: `${model.tasks.find(({ id }) => id === model.thread?.id)?.title ?? pages[model.page]} · Svipper`,
+  body: h.div([h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" ? " app--graph" : model.thread !== null ? " app--thread" : ""}`)], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),
