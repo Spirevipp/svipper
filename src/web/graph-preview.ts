@@ -5,7 +5,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { TaskId, type Task } from "../api"
 import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
-import { priorityLabels, statusLabels } from "./task-status"
+import { taskStatusTag } from "./status-tag"
+import { priorityLabels } from "./task-status"
 
 export const graphTaskPreviewId = "graph-task-preview"
 
@@ -144,7 +145,7 @@ export const graphTaskPreview = (
     ]),
     h.div([h.Class("graph-preview__summary")], [
       h.div([h.Class("graph-preview__meta")], [
-        h.span([h.Class(`task-status task-status--${status.replaceAll("_", "-")}`)], [statusLabels[status]]),
+        taskStatusTag(status, h),
         h.span([], [`${priorityLabels[task.priority]} priority`]),
       ]),
       ...(task.description ? [h.p([h.Class("graph-preview__description")], [task.description])] : []),

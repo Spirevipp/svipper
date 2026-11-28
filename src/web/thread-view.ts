@@ -2,7 +2,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ThreadRelation, ThreadTextLimit, type Task } from "../api"
 import { Message, type Model } from "./model"
-import { statusLabels, taskStatus, unmetPrerequisites } from "./task-status"
+import { taskStatusTag } from "./status-tag"
+import { taskStatus, unmetPrerequisites } from "./task-status"
 
 const relationLabels = {
   follow_up: "Independent follow-up",
@@ -86,7 +87,6 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const byId = new Map(model.tasks.map((entry) => [entry.id, entry]))
   const waiting = new Set(task.status === "done" ? [] : unmetPrerequisites(task, byId))
   const status = taskStatus(task, waiting.size > 0)
-  const tone = status.replaceAll("_", "-")
   const source = task.sourceTaskId === null ? undefined : byId.get(task.sourceTaskId)
   const followUps = model.tasks.filter(({ id, sourceTaskId }) => sourceTaskId === task.id && !waiting.has(id))
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
@@ -114,7 +114,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       ]),
       h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
       h.div([h.Class("thread__toolbar")], [
-        h.span([h.Class(`task-status task-status--${tone}`), h.Role("status")], [statusLabels[status]]),
+        taskStatusTag(status, h, true),
         h.div([h.Class("thread__actions")], [
           ...(canPause ? [h.button([
             h.Class("button button--compact"), h.Type("button"),

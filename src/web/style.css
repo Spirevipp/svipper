@@ -348,20 +348,22 @@
 }
 .task-node__meta { display: flex; align-self: stretch; align-items: center; gap: 0.45rem; }
 
-.task-status, .improve-run__status {
+.status-tag {
   display: inline-block;
   border: 1px solid color-mix(in srgb, currentColor 25%, var(--surface));
   border-radius: 0.2rem;
-  padding: 0.08rem 0.28rem;
+  padding: 0.16rem 0.38rem;
   background: color-mix(in srgb, currentColor 7%, var(--surface));
   color: var(--muted);
   font: 0.67rem/1.25 var(--font-mono);
+  white-space: nowrap;
 }
 
-.task-status--waiting-on-input { color: var(--warning); }
-.task-status--in-progress { color: var(--progress); }
-.task-status--blocked { color: var(--error-text); }
-.task-status--done { color: var(--done); }
+.status-tag--paused { color: var(--selection); }
+.status-tag--waiting { color: var(--warning); }
+.status-tag--active { color: var(--progress); }
+.status-tag--blocked { color: var(--error-text); }
+.status-tag--complete { color: var(--done); }
 .task-node__readiness, .task-node__priority { color: var(--muted); font-size: 0.7rem; white-space: nowrap; }
 
 .task-node__title, .task-node__tags {
@@ -601,8 +603,7 @@
 }
 .chats__task-button--overview .chats__task-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chats__last-chat { color: var(--muted); white-space: nowrap; }
-.chats__status { justify-self: end; padding: 0.16rem 0.38rem; white-space: nowrap; }
-.chats__status.task-status--pending { color: var(--selection); }
+.chats__task-button--overview .status-tag { justify-self: end; }
 .chats__sub-chats {
   margin: 0 0.65rem 0.6rem 2.4rem;
   padding: 0 0 0 0.45rem;
@@ -846,10 +847,7 @@
 
 .improve-run__summary:focus-visible { outline: 2px solid var(--selection); outline-offset: -3px; }
 .improve-run__prompt { font-weight: 650; }
-.improve-run__status { margin-left: 0.65rem; }
-.improve-run__status--running { color: var(--progress); }
-.improve-run__status--succeeded { color: var(--done); }
-.improve-run__status--failed, .improve-run__status--interrupted { color: var(--warning); }
+.improve-run__summary .status-tag { margin-inline-start: 0.65rem; }
 .improve-run__detail { padding: 0 1.1rem 0.9rem; font-size: 0.84rem; overflow-wrap: anywhere; }
 .improve-run__meta { color: var(--muted); font: 0.75rem/1.5 var(--font-mono); margin: 0 0 0.55rem; }
 .improve-run__text, .improve-run__result { white-space: pre-wrap; }

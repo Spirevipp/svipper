@@ -3,6 +3,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Improvement, ImprovementAction } from "../api"
 import { queuedImprovements } from "./improve"
 import { Message, type Model } from "./model"
+import { statusTag, type StatusTone } from "./status-tag"
 
 const labels = {
   queued: "Queued",
@@ -16,6 +17,19 @@ const labels = {
   stopping: "Stopping…",
   cancelling: "Cancelling…",
 }
+
+const tones = {
+  queued: "neutral",
+  running: "active",
+  succeeded: "complete",
+  failed: "blocked",
+  interrupted: "waiting",
+  skipped: "neutral",
+  stopped: "paused",
+  cancelled: "neutral",
+  stopping: "waiting",
+  cancelling: "waiting",
+} satisfies Record<keyof typeof labels, StatusTone>
 
 type QueueControls = {
   readonly busy: boolean
@@ -75,7 +89,7 @@ const runView = (
     h.details([h.Class("improve-run__details")], [
       h.summary([h.Class("improve-run__summary")], [
         h.span([h.Class("improve-run__prompt")], [run.prompt]),
-        h.span([h.Class(`improve-run__status improve-run__status--${status}`)], [labels[status]]),
+        statusTag(labels[status], tones[status], h),
       ]),
       h.div([h.Class("improve-run__detail")], [
         h.p([h.Class("improve-run__meta")], [

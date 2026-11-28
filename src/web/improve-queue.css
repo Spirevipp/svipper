@@ -15,8 +15,6 @@
   user-select: none;
 }
 .improve-run__grip:active { cursor: grabbing; }
-.improve-run__status--stopped, .improve-run__status--stopping, .improve-run__status--cancelling { color: var(--warning); }
-.improve-run__status--cancelled { color: var(--muted); }
 
 @media (max-width: 32rem) {
   .improve-run--active { grid-template-columns: minmax(0, 1fr); }

@@ -3,7 +3,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Task, TaskChatActivity } from "../api"
 import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
-import { statusLabels, taskStatus, unmetPrerequisites } from "./task-status"
+import { taskStatusTag } from "./status-tag"
+import { taskStatus, unmetPrerequisites } from "./task-status"
 import { threadView } from "./thread-view"
 
 const sections = [
@@ -44,7 +45,7 @@ const taskOverview = (
       ], [
         h.span([h.Class("chats__task-title")], [task.title]),
         h.span([h.Class("chats__last-chat")], [lastActive < 0 ? "—" : `Chat ${lastActive + 1}`]),
-        h.span([h.Class(`task-status task-status--${status.replaceAll("_", "-")} chats__status`)], [statusLabels[status]]),
+        taskStatusTag(status, h),
       ]),
     ]),
     ...(expanded ? [h.ul([h.Id(subChatsId), h.Class("chats__sub-chats"), h.Role("list"), h.AriaLabel(`Chats for ${task.title}`)],
