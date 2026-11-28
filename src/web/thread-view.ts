@@ -65,9 +65,9 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, e
   const busy = model.taskAction !== "idle" || thread.sending
   const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Chat navigation")], [
     h.button([
-      h.Class("button button--compact thread__back"), h.Type("button"),
+      h.Class("button button--compact"), h.Type("button"),
       h.Disabled(busy), h.OnClick(Message.ClosedThread()),
-    ], ["‹ Back to Chats"]),
+    ], ["Back"]),
     h.button([
       h.Class("button button--compact"), h.Type("button"),
       h.Disabled(busy || task === undefined), h.OnClick(Message.ViewedThreadGraph()),

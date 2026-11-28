@@ -521,7 +521,6 @@
 }
 .thread__actions { justify-content: flex-end; }
 .thread__actions--navigation { justify-content: flex-start; }
-.thread__back { white-space: nowrap; }
 .thread__title {
   margin: 0;
   font-size: clamp(1.15rem, 2.5vw, 1.5rem);
