@@ -132,14 +132,6 @@
   gap: 0.3rem;
 }
 
-.app__nav:has(.app__tab[aria-pressed="true"]:is(:hover, :focus-visible)) {
-  --tab-indicator-background: color-mix(in srgb, var(--selection) 21%, transparent);
-}
-.app__nav:has(.app__tab[aria-pressed="true"]:active) {
-  --tab-indicator-background: color-mix(in srgb, var(--selection) 30%, transparent);
-  --tab-indicator-background-duration: 0s;
-}
-
 .app__nav[data-tab-indicator]::after {
   position: absolute;
   z-index: -1;
@@ -150,15 +142,14 @@
   box-sizing: border-box;
   border-bottom: var(--tab-underline-height) solid var(--selection);
   border-radius: 0.35rem 0.35rem 0 0;
-  background-color: var(--tab-indicator-background, color-mix(in srgb, var(--selection) 14%, transparent));
+  background-color: color-mix(in srgb, var(--selection) 14%, transparent);
   translate: var(--tab-indicator-x) calc(var(--tab-indicator-bottom) - 100%);
   content: "";
   pointer-events: none;
   transition:
     translate var(--tab-transition-duration) var(--tab-transition-easing),
     width var(--tab-transition-duration) var(--tab-transition-easing),
-    height var(--tab-transition-duration) var(--tab-transition-easing),
-    background-color var(--tab-indicator-background-duration, 150ms) ease;
+    height var(--tab-transition-duration) var(--tab-transition-easing);
 }
 
 .app__tab {
@@ -180,21 +171,28 @@
 .app__tab::before {
   position: absolute;
   z-index: -1;
-  inset: var(--tab-highlight-inset) 0 0;
-  border-radius: 0.35rem 0.35rem 0 0;
+  inset: var(--tab-highlight-inset) 0.2rem 0.45rem;
+  border-radius: 0.35rem;
   background-color: var(--tab-background, transparent);
   content: "";
   transition: background-color 150ms ease;
 }
 
-.app__tab[aria-pressed="false"]:is(:hover, :focus-visible) {
+.app__tab:is(:hover, :focus-visible) {
   --tab-background: var(--hover);
   color: var(--text);
 }
 .app__tab[aria-pressed="true"] { color: var(--selection); }
-.app__tab[aria-pressed="false"]:active { --tab-background: color-mix(in srgb, var(--selection) 30%, transparent); }
-.app__tab:active { transition-duration: 0s; }
-.app__tab[aria-pressed="true"]::before,
+.app__tab[aria-pressed="true"]:is(:hover, :focus-visible) {
+  --tab-background: color-mix(in srgb, var(--selection) 8%, transparent);
+}
+.app__tab:active {
+  --tab-background: color-mix(in srgb, var(--selection) 30%, transparent);
+  transition-duration: 0s;
+}
+.app__tab[aria-pressed="true"]:active {
+  --tab-background: color-mix(in srgb, var(--selection) 19%, transparent);
+}
 .app__tab:active::before { transition-duration: 0s; }
 
 .app--from-left, .app--from-right { overflow-x: clip; }
