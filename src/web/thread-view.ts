@@ -60,7 +60,7 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
     ]))),
   ])
 
-export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, editor: Html | null, h: HtmlBuilder<Message>): Html => {
+export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h: HtmlBuilder<Message>): Html => {
   const task = model.tasks.find(({ id }) => id === thread.id)
   const busy = model.taskAction !== "idle" || thread.sending
   const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Chat navigation")], [
@@ -69,13 +69,18 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, e
       h.Disabled(busy), h.OnClick(Message.ClosedThread()),
     ], ["Back"]),
     h.button([
+      h.Class("button button--compact chats__toggle-list"), h.Type("button"),
+      h.AriaExpanded(thread.listOpen), h.AriaControls("chats-list"),
+      h.OnClick(Message.ToggledChatList()),
+    ], ["Chats"]),
+    h.button([
       h.Class("button button--compact"), h.Type("button"),
       h.Disabled(busy || task === undefined), h.OnClick(Message.ViewedThreadGraph()),
     ], ["View Graph"]),
   ])
-  if (task === undefined) return h.main([h.Class("workspace workspace--thread"), h.AriaLabel("Chat")], [
-    navigation,
-    h.p([h.Role("status")], ["This task is no longer available."]),
+  if (task === undefined) return h.section([h.Class("panel thread"), h.AriaLabel("Chat")], [
+    h.header([h.Class("thread__header")], [navigation]),
+    h.p([h.Class("thread__empty"), h.Role("status")], ["This task is no longer available."]),
   ])
 
   const byId = new Map(model.tasks.map((entry) => [entry.id, entry]))
@@ -87,88 +92,83 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, e
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
   const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
-  const error = thread.error ?? (editor === null ? model.error : null)
-  return h.main([
-    h.Class(`workspace workspace--thread${editor === null ? "" : " workspace--thread-with-details"}`), h.AriaLabel("Chat"),
-  ], [
-    h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
-      h.header([h.Class("thread__header")], [
-        h.div([h.Class("thread__toolbar")], [
-          navigation,
-          h.div([h.Class("thread__actions")], [
-            h.button([
-              h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || editor !== null),
-              h.OnClick(Message.ClickedThreadDetails({ id: task.id })),
-            ], ["Task details"]),
-            h.button([
-              h.Class("button button--compact"), h.Type("button"), h.Disabled(busy),
-              h.OnClick(Message.StartedFollowUp({ id: task.id })),
-            ], ["New follow-up"]),
-          ]),
-        ]),
-        h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
-        h.div([h.Class("thread__toolbar")], [
-          h.span([h.Class(`task-status task-status--${tone}`), h.Role("status")], [statusLabels[status]]),
-          h.div([h.Class("thread__actions")], [
-            ...(canPause ? [h.button([
-              h.Class("button button--compact"), h.Type("button"),
-              h.Disabled(busy || model.dirty || model.loadState === "loading"),
-              h.OnClick(Message.SubmittedThreadStatus({ status: "pending" })),
-            ], ["Pause"])] : []),
-            h.button([
-              h.Class("button button--compact"), h.Type("button"),
-              h.Disabled(busy || model.dirty || model.loadState === "loading" || waiting.size > 0),
-              h.OnClick(Message.SubmittedThreadStatus({ status: status === "done" ? "pending" : "done" })),
-            ], [status === "done" ? "Reopen" : "Mark complete"]),
-          ]),
-        ]),
-        ...(source !== undefined || blocking.length > 0 || followUps.length > 0 ? [
-          h.div([h.Class("thread__relations"), h.Inert(busy)], [
-            ...(source === undefined ? [] : [relatedTasks(waiting.has(source.id) ? "Waiting for source" : "Source", [source], h)]),
-            ...(blocking.length === 0 ? [] : [relatedTasks("Waiting for", blocking, h)]),
-            ...(followUps.length === 0 ? [] : [relatedTasks("Follow-ups", followUps, h)]),
-          ]),
-        ] : []),
-      ]),
-      h.div([h.Class("thread__history"), h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0)], [
-        ...(thread.loadState === "ready" && thread.messages.length > 0 ? [
-          h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
-            thread.messages.map((message) => h.li([
-              h.Key(String(message.id)), h.Class(`thread__message thread__message--${message.role}`),
-            ], [
-              h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
-              h.p([h.Class("thread__text")], [message.text]),
-            ]))),
-        ] : [
-          h.div([h.Class("thread__empty")], [
-            h.p([h.Role(thread.loadState === "failed" ? "alert" : "status")], [
-              thread.loadState === "loading" ? "Loading messages…"
-                : thread.loadState === "failed" ? "Could not load messages." : "No messages yet.",
-            ]),
-            ...(thread.loadState === "failed" ? [h.button([
-              h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryThreadMessages()),
-            ], ["Retry"])] : []),
-          ]),
-        ]),
-      ]),
-      h.form([h.Class("thread__composer"), h.OnSubmit(Message.SubmittedThreadReply())], [
-        ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
-        h.textarea([
-          h.Class("task-field__control thread__reply"), h.AriaLabel("Message"), h.Rows(3), h.Maxlength(ThreadTextLimit),
-          h.Placeholder(status === "done" ? "Reopen this task to send a message."
-            : status === "blocked" ? "This task is blocked." : "Write a message…"),
-          h.Value(thread.reply), h.Disabled(!canSend || busy), h.Required(true),
-          h.OnInput((text) => Message.ChangedThreadReply({ text })),
-        ]),
-        h.div([h.Class("thread__actions thread__actions--composer")], [
-          h.p([h.Class("thread__hint")], ["Messages are saved locally."]),
+  const error = thread.error ?? (model.draft === null ? model.error : null)
+  return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
+    h.header([h.Class("thread__header")], [
+      h.div([h.Class("thread__toolbar")], [
+        navigation,
+        h.div([h.Class("thread__actions")], [
           h.button([
-            h.Class("button button--primary"), h.Type("submit"),
-            h.Disabled(!canSend || busy || model.dirty || thread.reply.trim() === ""),
-          ], [thread.sending ? "Sending…" : "Send"]),
+            h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || model.draft !== null),
+            h.OnClick(Message.ClickedThreadDetails({ id: task.id })),
+          ], ["Task details"]),
+          h.button([
+            h.Class("button button--compact"), h.Type("button"), h.Disabled(busy),
+            h.OnClick(Message.StartedFollowUp({ id: task.id })),
+          ], ["New follow-up"]),
+        ]),
+      ]),
+      h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
+      h.div([h.Class("thread__toolbar")], [
+        h.span([h.Class(`task-status task-status--${tone}`), h.Role("status")], [statusLabels[status]]),
+        h.div([h.Class("thread__actions")], [
+          ...(canPause ? [h.button([
+            h.Class("button button--compact"), h.Type("button"),
+            h.Disabled(busy || model.dirty || model.loadState === "loading"),
+            h.OnClick(Message.SubmittedThreadStatus({ status: "pending" })),
+          ], ["Pause"])] : []),
+          h.button([
+            h.Class("button button--compact"), h.Type("button"),
+            h.Disabled(busy || model.dirty || model.loadState === "loading" || waiting.size > 0),
+            h.OnClick(Message.SubmittedThreadStatus({ status: status === "done" ? "pending" : "done" })),
+          ], [status === "done" ? "Reopen" : "Mark complete"]),
+        ]),
+      ]),
+      ...(source !== undefined || blocking.length > 0 || followUps.length > 0 ? [
+        h.div([h.Class("thread__relations"), h.Inert(busy)], [
+          ...(source === undefined ? [] : [relatedTasks(waiting.has(source.id) ? "Waiting for source" : "Source", [source], h)]),
+          ...(blocking.length === 0 ? [] : [relatedTasks("Waiting for", blocking, h)]),
+          ...(followUps.length === 0 ? [] : [relatedTasks("Follow-ups", followUps, h)]),
+        ]),
+      ] : []),
+    ]),
+    h.div([h.Class("thread__history"), h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0)], [
+      ...(thread.loadState === "ready" && thread.messages.length > 0 ? [
+        h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
+          thread.messages.map((message) => h.li([
+            h.Key(String(message.id)), h.Class(`thread__message thread__message--${message.role}`),
+          ], [
+            h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
+            h.p([h.Class("thread__text")], [message.text]),
+          ]))),
+      ] : [
+        h.div([h.Class("thread__empty")], [
+          h.p([h.Role(thread.loadState === "failed" ? "alert" : "status")], [
+            thread.loadState === "loading" ? "Loading messages…"
+              : thread.loadState === "failed" ? "Could not load messages." : "No messages yet.",
+          ]),
+          ...(thread.loadState === "failed" ? [h.button([
+            h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryThreadMessages()),
+          ], ["Retry"])] : []),
         ]),
       ]),
     ]),
-    ...(editor === null ? [] : [editor]),
+    h.form([h.Class("thread__composer"), h.OnSubmit(Message.SubmittedThreadReply())], [
+      ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
+      h.textarea([
+        h.Class("task-field__control thread__reply"), h.AriaLabel("Message"), h.Rows(3), h.Maxlength(ThreadTextLimit),
+        h.Placeholder(status === "done" ? "Reopen this task to send a message."
+          : status === "blocked" ? "This task is blocked." : "Write a message…"),
+        h.Value(thread.reply), h.Disabled(!canSend || busy), h.Required(true),
+        h.OnInput((text) => Message.ChangedThreadReply({ text })),
+      ]),
+      h.div([h.Class("thread__actions thread__actions--composer")], [
+        h.p([h.Class("thread__hint")], ["Messages are saved locally."]),
+        h.button([
+          h.Class("button button--primary"), h.Type("submit"),
+          h.Disabled(!canSend || busy || model.dirty || thread.reply.trim() === ""),
+        ], [thread.sending ? "Sending…" : "Send"]),
+      ]),
+    ]),
   ])
 }

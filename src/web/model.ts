@@ -24,6 +24,7 @@ export const Page = Schema.Literals(["new", "chats", "graph", "improve", "settin
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 const ThreadState = Schema.Struct({
   id: TaskId,
+  listOpen: Schema.Boolean,
   messages: Schema.Array(ThreadMessage),
   loadState: LoadState,
   reply: Schema.String,
@@ -121,6 +122,7 @@ export const Message = defineMessageUnion({
   ClickedGraphTask: { id: TaskId },
   DismissedGraphTaskPreview: { id: TaskId },
   SelectedTask: { id: TaskId },
+  ToggledChatList: {},
   ClosedThread: {},
   ViewedThreadGraph: {},
   ClickedThreadDetails: { id: TaskId },

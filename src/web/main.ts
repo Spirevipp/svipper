@@ -159,7 +159,7 @@ const openThread = (model: Model, id: string) => {
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
-        id, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
+        id, listOpen: false, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
       },
     },
     commands: [FetchThreadMessages({ id, version })],
@@ -346,8 +346,14 @@ export const update = (model: Model, message: Message) =>
       ? { model: { ...model, graphPreviewTaskId: null } } : { model },
     SelectedTask: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
-      if (model.thread?.id === id || !model.tasks.some((task) => task.id === id)) return { model }
+      if (model.thread?.id === id) {
+        return model.thread.listOpen ? { model: { ...model, thread: { ...model.thread, listOpen: false } } } : { model }
+      }
+      if (!model.tasks.some((task) => task.id === id)) return { model }
       return openThread(model, id)
+    },
+    ToggledChatList: () => model.thread === null ? { model } : {
+      model: { ...model, thread: { ...model.thread, listOpen: !model.thread.listOpen } },
     },
     ClosedThread: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)

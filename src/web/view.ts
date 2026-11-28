@@ -9,7 +9,7 @@ import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
 import { priorityLabels, statusLabels, taskStatus } from "./task-status"
-import { newThreadView, threadView } from "./thread-view"
+import { newThreadView } from "./thread-view"
 
 const graphToolbar = (
   model: Model, taskCount: number, hasFollowUps: boolean, h: HtmlBuilder<Message>,
@@ -301,9 +301,7 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
     case "graph": return taskGraphView(model, h)
     case "new": return newThreadView(model, h)
-    case "chats": return model.thread === null
-      ? chatsView(model, h)
-      : threadView(model, model.thread, model.draft === null ? null : taskEditor(model, model.draft, h), h)
+    case "chats": return chatsView(model, model.draft === null ? null : taskEditor(model, model.draft, h), h)
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
   }
@@ -333,7 +331,7 @@ const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: `${model.tasks.find(({ id }) => id === model.thread?.id)?.title ?? pages[model.page]} · Svipper`,
-  body: h.div([h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" ? " app--graph" : model.thread !== null ? " app--thread" : ""}`)], [
+  body: h.div([h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" || model.page === "chats" ? ` app--${model.page}` : ""}`)], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),
