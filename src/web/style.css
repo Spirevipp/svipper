@@ -453,6 +453,15 @@
   overflow-wrap: anywhere;
 }
 
+.chats { display: grid; gap: 1rem; max-width: 58rem; }
+.chats__heading { border-bottom: 0; }
+.chats__count, .chats__loading { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.chats__count { white-space: nowrap; }
+.chats__load-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0; }
+.chats__list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.chats__task { padding: 0.65rem 1rem; overflow-wrap: anywhere; font-size: 0.875rem; }
+.chats__task + .chats__task { border-top: 1px solid var(--line); }
+
 .improve__grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
 .improve__form, .improve__empty { padding: 1.1rem; }
 .improve__empty { margin: 0; color: var(--muted); font-size: 0.83rem; }

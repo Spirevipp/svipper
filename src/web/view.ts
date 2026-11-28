@@ -1,6 +1,7 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority, TaskStatus } from "../api"
+import { chatsView } from "./chats-view"
 import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { improveView } from "./improve-view"
@@ -342,7 +343,7 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
         h.Rows(7),
       ]),
     ])
-    case "chats": return h.main([h.Class("workspace"), h.AriaLabel("Chats")], [])
+    case "chats": return chatsView(model, h)
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
   }
