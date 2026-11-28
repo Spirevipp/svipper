@@ -17,7 +17,7 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type
 
 export const Theme = Schema.Literals(["dark", "light"])
-export const Page = Schema.Literals(["chats", "graph", "improve", "settings"])
+export const Page = Schema.Literals(["new", "chats", "graph", "improve", "settings"])
 
 const ImproveModel = Schema.Struct({
   requests: Schema.Array(Improvement),

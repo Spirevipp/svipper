@@ -329,11 +329,12 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-const pages = { graph: "Graph", chats: "Chats", improve: "Improve", settings: "Settings" } as const
+const pages = { new: "New", chats: "Chats", graph: "Graph", improve: "Improve", settings: "Settings" } as const
 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
     case "graph": return taskGraphView(model, h)
+    case "new": return h.main([h.Class("workspace"), h.AriaLabel("New")], [])
     case "chats": return h.main([h.Class("workspace"), h.AriaLabel("Chats")], [])
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
