@@ -136,6 +136,11 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ] : []),
       h.div([h.Class("thread__chat-controls")], [
+        h.button([
+          h.Class("button button--compact thread__new-chat"), h.Type("button"),
+          h.Disabled(busy || thread.loadState !== "ready"),
+          h.OnClick(Message.ClickedNewTaskChat()),
+        ], [thread.creatingChat ? "Opening…" : "New chat"]),
         ...(chatOptions.length > 1 ? [h.div([h.Class("button button--compact thread__chat-menu")], [
           h.span([h.AriaHidden(true)], ["▾"]),
           h.select([
@@ -153,11 +158,6 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
             h.OnClick(Message.SelectedTaskChat({ id })),
           ], [label]),
         )),
-        h.button([
-          h.Class("button button--compact thread__new-chat"), h.Type("button"),
-          h.Disabled(busy || thread.loadState !== "ready"),
-          h.OnClick(Message.ClickedNewTaskChat()),
-        ], [thread.creatingChat ? "Opening…" : "New chat"]),
         ...(hasContext ? [
           h.details([h.Key(thread.chatId ?? "context"), h.Class("thread__context")], [
             h.summary([h.Class("thread__context-toggle")], ["Chat context"]),
