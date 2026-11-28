@@ -13,7 +13,7 @@ import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { CreateTaskChat, CreateThread, emptyNewThread, FetchTaskChat, SendThreadReply } from "./threads"
+import { CreateTaskChat, CreateThread, emptyNewThread, FetchTaskChat, RevealTaskChat, SendThreadReply } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -455,12 +455,15 @@ export const update = (model: Model, message: Message) =>
     CreatedTaskChat: ({ conversation, version }) => {
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
-      return { model: {
-        ...model, threadVersion: version + 1, thread: {
-          ...thread, ...emptyChat, ...conversation,
-          entrance: "none", loadState: "ready", creatingChat: false, createChatRequestId: null,
+      return {
+        model: {
+          ...model, threadVersion: version + 1, thread: {
+            ...thread, ...emptyChat, ...conversation,
+            entrance: "none", loadState: "ready", creatingChat: false, createChatRequestId: null,
+          },
         },
-      } }
+        commands: [RevealTaskChat()],
+      }
     },
     FailedToCreateTaskChat: ({ error, requestId, version }) => model.thread === null || version !== model.threadVersion
       ? { model }
@@ -473,7 +476,11 @@ export const update = (model: Model, message: Message) =>
       }
     },
     ReceivedTaskChat: ({ conversation, version }) => model.thread === null || version !== model.threadVersion
-      ? { model } : { model: { ...model, thread: { ...model.thread, ...conversation, loadState: "ready" } } },
+      ? { model } : {
+        model: { ...model, thread: { ...model.thread, ...conversation, loadState: "ready" } },
+        commands: [RevealTaskChat()],
+      },
+    RevealedTaskChat: () => ({ model }),
     FailedToLoadTaskChat: ({ version }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, loadState: "failed" } } },
     ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending || model.thread.creatingChat ? { model } : ({

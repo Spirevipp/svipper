@@ -154,6 +154,7 @@ export const Message = defineMessageUnion({
   FailedToCreateTaskChat: { error: Schema.String, requestId: TaskId, version: Schema.Int },
   RetryTaskChat: {},
   ReceivedTaskChat: { conversation: TaskConversation, version: Schema.Int },
+  RevealedTaskChat: {},
   FailedToLoadTaskChat: { version: Schema.Int },
   ChangedThreadReply: { text: Schema.String },
   SubmittedThreadReply: {},

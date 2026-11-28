@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { SecureRandom } from "effect/crypto"
-import { Command } from "foldkit"
+import { Command, Render } from "foldkit"
 
 import { ChatNotFound, NewThread, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput } from "../api"
 import { Message, type Model } from "./model"
@@ -77,6 +77,22 @@ export const CreateTaskChat = Command.define("CreateTaskChat", {
         error: threadError(error, "Could not confirm the new chat. Try again to open it."),
       }))),
     )
+  }),
+})
+
+export const RevealTaskChat = Command.define("RevealTaskChat", {
+  messages: [Message.RevealedTaskChat],
+  execute: Effect.gen(function*() {
+    yield* Render.afterCommit
+    const strip = document.querySelector<HTMLElement>(".thread__chat-strip")
+    const selected = strip?.querySelector('[aria-current="true"]')
+    if (strip && selected) {
+      const viewport = strip.getBoundingClientRect()
+      const title = selected.getBoundingClientRect()
+      if (title.left < viewport.left) strip.scrollBy(title.left - viewport.left, 0)
+      else if (title.right > viewport.right) strip.scrollBy(title.right - viewport.right, 0)
+    }
+    return Message.RevealedTaskChat()
   }),
 })
 

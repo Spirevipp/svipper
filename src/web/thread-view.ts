@@ -94,6 +94,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
   const chatLabels = new Map(thread.chats.map(({ id }, index) => [id, `Chat ${index + 1}`]))
+  const chatOptions = [...chatLabels]
   const { context } = thread
   const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0)
   return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
@@ -135,18 +136,26 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ] : []),
       h.div([h.Class("thread__chat-controls")], [
-        ...(thread.chats.length === 1 ? [h.span([h.Class("thread__chat-label")], ["Chat 1"])] : []),
-        ...(thread.chats.length > 1 ? [
+        ...(chatOptions.length > 1 ? [h.div([h.Class("button button--compact thread__chat-menu")], [
+          h.span([h.AriaHidden(true)], ["▾"]),
           h.select([
-            h.Class("task-field__control thread__chat-select"), h.AriaLabel("Task chats"),
+            h.Class("thread__chat-menu-select"), h.AriaLabel("Task chats"),
             h.Value(thread.chatId ?? ""), h.Disabled(busy),
             h.OnChange((id) => Message.SelectedTaskChat({ id })),
-          ], thread.chats.map(({ id }, index) => h.option([
+          ], chatOptions.map(([id, label]) => h.option([
             h.Key(id), h.Value(id), h.Selected(id === thread.chatId),
-          ], [`Chat ${index + 1}`]))),
-        ] : []),
+          ], [label]))),
+        ])] : []),
+        h.div([h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles")], chatOptions.map(([id, label]) =>
+          h.button([
+            h.Key(id), h.Class("button button--compact thread__chat-title"), h.Type("button"), h.Disabled(busy),
+            ...(id === thread.chatId ? [h.AriaCurrent("true")] : []),
+            h.OnClick(Message.SelectedTaskChat({ id })),
+          ], [label]),
+        )),
         h.button([
-          h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || thread.loadState !== "ready"),
+          h.Class("button button--compact thread__new-chat"), h.Type("button"),
+          h.Disabled(busy || thread.loadState !== "ready"),
           h.OnClick(Message.ClickedNewTaskChat()),
         ], [thread.creatingChat ? "Opening…" : "New chat"]),
         ...(hasContext ? [
