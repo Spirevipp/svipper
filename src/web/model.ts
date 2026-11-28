@@ -86,6 +86,7 @@ export const taskDraft = (task: Task): Draft => ({
 export const Model = Schema.Struct({
   theme: Theme,
   page: Page,
+  pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
   settings: SettingsModel,
   tasks: Schema.Array(Task),

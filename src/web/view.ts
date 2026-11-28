@@ -336,7 +336,12 @@ const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page]} · Svipper`,
   body: h.div([
-    h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" || model.page === "chats" ? ` app--${model.page}` : ""}`),
+    h.Class([
+      "app",
+      model.theme === "light" ? "app--light" : "",
+      model.page === "graph" || model.page === "chats" ? `app--${model.page}` : "",
+      model.pageEntrance === "initial" ? "" : `app--from-${model.pageEntrance}`,
+    ].filter(Boolean).join(" ")),
   ], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [

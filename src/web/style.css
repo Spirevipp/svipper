@@ -23,6 +23,8 @@
   --action-text: #15161e;
   --action-hover: #ced5ff;
   --selection: #bb9af7;
+  --tab-transition-duration: 220ms;
+  --tab-transition-easing: cubic-bezier(0.22, 0.8, 0.25, 1);
   --graph-line: #2a2c43;
   --task-backdrop-color: rgb(143 153 193 / 16%);
   --edge: #747da9;
@@ -133,7 +135,9 @@
   translate: var(--tab-indicator-x) calc(var(--tab-indicator-bottom) - 100%);
   content: "";
   pointer-events: none;
-  transition: translate 220ms cubic-bezier(0.22, 0.8, 0.25, 1), width 220ms cubic-bezier(0.22, 0.8, 0.25, 1);
+  transition:
+    translate var(--tab-transition-duration) var(--tab-transition-easing),
+    width var(--tab-transition-duration) var(--tab-transition-easing);
 }
 
 .app__tab {
@@ -176,7 +180,11 @@
 }
 .app__tab:active::before { transition-duration: 0s; }
 
-.app__page { animation: 180ms cubic-bezier(0.22, 0.8, 0.25, 1) app-page-in; }
+.app--from-left, .app--from-right { overflow-x: clip; }
+.app--from-left { --page-entrance-shift: -1.125rem 0; }
+.app--from-right { --page-entrance-shift: 1.125rem 0; }
+
+.app__page { animation: var(--tab-transition-duration) var(--tab-transition-easing) app-page-in; }
 .app__page.chats--expanding { --page-entrance-opacity: 1; --page-entrance-shift: none; }
 
 @keyframes app-page-in {

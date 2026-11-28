@@ -8,7 +8,7 @@ import { MeasureGraphChatOrigin } from "./graph-chat-transition"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
-import { Draft, Message, Model, taskDraft, Theme } from "./model"
+import { Draft, Message, Model, Page, taskDraft, Theme } from "./model"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
@@ -111,7 +111,7 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
-    theme, page: "graph", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
+    theme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     chatList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
@@ -147,6 +147,12 @@ const hasActiveTaskAction = (model: Model) =>
   model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true || model.thread?.creatingChat === true
 
 const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(model)
+const navigateToPage = (model: Model, page: Model["page"]): Model => page === model.page ? model : {
+  ...model,
+  page,
+  pageEntrance: Page.literals.indexOf(page) > Page.literals.indexOf(model.page) ? "right" : "left",
+}
+
 const unsavedTask = (model: Model) => ({
   model: model.dirty ? { ...model, error: "Save or discard your changes before leaving task details." } : model,
 })
@@ -165,7 +171,7 @@ const openThread = (
   const version = model.threadVersion + 1
   return {
     model: {
-      ...model, page: "chats" as const, draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
+      ...navigateToPage(model, "chats"), draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
@@ -237,7 +243,7 @@ export const update = (model: Model, message: Message) =>
       if (page === "graph" && model.page === "graph") return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
-        ...model, page, thread: null, draft: null, error: null, graphTaskId: null,
+        ...navigateToPage(model, page), thread: null, draft: null, error: null, graphTaskId: null,
         graphPreviewTaskId: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },
@@ -406,14 +412,14 @@ export const update = (model: Model, message: Message) =>
     ClosedThread: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread === null) return { model }
-      return refreshChatActivity({ ...model, page: "chats", thread: null, draft: null, error: null })
+      return refreshChatActivity({ ...navigateToPage(model, "chats"), thread: null, draft: null, error: null })
     },
     ViewedThreadGraph: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       const task = currentTask(model)
       if (task === undefined) return { model }
       return { model: {
-        ...model, page: "graph", thread: null, draft: null, error: null, graphTaskId: task.id,
+        ...navigateToPage(model, "graph"), thread: null, draft: null, error: null, graphTaskId: task.id,
         graphRootId: graphRootForTask(layoutGraph(model.tasks), task.id, model.graphRootId),
       } }
     },
@@ -429,7 +435,7 @@ export const update = (model: Model, message: Message) =>
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (currentTask(model)?.id !== id) return { model }
       return { model: {
-        ...model, page: "new", thread: null, draft: null, error: null,
+        ...navigateToPage(model, "new"), thread: null, draft: null, error: null,
         newThread: { ...emptyNewThread, source: { id, relation: "follow_up" } },
       } }
     },
