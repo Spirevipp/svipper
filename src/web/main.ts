@@ -13,7 +13,7 @@ import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { CreateThread, emptyNewThread, FetchThreadMessages, SendThreadReply } from "./threads"
+import { CreateTaskChat, CreateThread, emptyNewThread, FetchTaskChat, SendThreadReply } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -143,14 +143,16 @@ const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
     : { model: { ...model, draft: edit(model.draft), dirty: true, error: null } }
 
 const hasActiveTaskAction = (model: Model) =>
-  model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true
+  model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true || model.thread?.creatingChat === true
 
 const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(model)
 const unsavedTask = (model: Model) => ({
   model: model.dirty ? { ...model, error: "Save or discard your changes before leaving task details." } : model,
 })
 
-const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.id)
+const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.taskId)
+
+const emptyChat = { messages: [], context: null, reply: "", requestId: null, error: null } as const
 
 const openThread = (
   model: Model, id: string, entrance: NonNullable<Model["thread"]>["entrance"] = model.thread === null ? "slide" : "none",
@@ -162,11 +164,11 @@ const openThread = (
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
-        id, listOpen: false, entrance, messages: [], loadState: "loading" as const,
-        reply: "", requestId: null, sending: false, error: null,
+        ...emptyChat, taskId: id, chatId: null, chats: [], listOpen: false, entrance,
+        loadState: "loading" as const, sending: false, creatingChat: false, createChatRequestId: null,
       },
     },
-    commands: [FetchThreadMessages({ id, version })],
+    commands: [FetchTaskChat({ taskId: id, chatId: null, version })],
   }
 }
 
@@ -350,7 +352,7 @@ export const update = (model: Model, message: Message) =>
       ? { model: { ...model, graphPreviewTaskId: null } } : { model },
     SelectedTask: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
-      if (model.thread?.id === id) {
+      if (model.thread?.taskId === id) {
         return model.thread.listOpen ? { model: { ...model, thread: { ...model.thread, listOpen: false } } } : { model }
       }
       if (!model.tasks.some((task) => task.id === id)) return { model }
@@ -427,28 +429,69 @@ export const update = (model: Model, message: Message) =>
     FailedToCreateThread: ({ error, requestId }) => ({
       model: { ...model, newThread: { ...model.newThread, saving: false, error, requestId } },
     }),
-    RetryThreadMessages: () => model.thread?.loadState !== "failed" ? { model } : ({
-      model: { ...model, thread: { ...model.thread, loadState: "loading" } },
-      commands: [FetchThreadMessages({ id: model.thread.id, version: model.threadVersion })],
-    }),
-    ReceivedThreadMessages: ({ messages, version }) => model.thread === null || version !== model.threadVersion
-      ? { model } : { model: { ...model, thread: { ...model.thread, messages, loadState: "ready" } } },
-    FailedToLoadThreadMessages: ({ version }) => model.thread === null || version !== model.threadVersion
+    SelectedTaskChat: ({ id }) => {
+      const { thread } = model
+      if (thread === null || hasActiveTaskAction(model) || thread.chatId === id || !thread.chats.some((chat) => chat.id === id)) {
+        return { model }
+      }
+      const version = model.threadVersion + 1
+      return {
+        model: { ...model, threadVersion: version, thread: {
+          ...thread, ...emptyChat, chatId: id, entrance: "none", loadState: "loading",
+        } },
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: id, version })],
+      }
+    },
+    ClickedNewTaskChat: () => {
+      const { thread } = model
+      if (thread === null || thread.loadState !== "ready" || hasActiveTaskAction(model)) return { model }
+      return {
+        model: { ...model, thread: { ...thread, creatingChat: true, error: null } },
+        commands: [CreateTaskChat({
+          taskId: thread.taskId, requestId: thread.createChatRequestId, version: model.threadVersion,
+        })],
+      }
+    },
+    CreatedTaskChat: ({ conversation, version }) => {
+      const { thread } = model
+      if (thread === null || version !== model.threadVersion) return { model }
+      return { model: {
+        ...model, threadVersion: version + 1, thread: {
+          ...thread, ...emptyChat, ...conversation,
+          entrance: "none", loadState: "ready", creatingChat: false, createChatRequestId: null,
+        },
+      } }
+    },
+    FailedToCreateTaskChat: ({ error, requestId, version }) => model.thread === null || version !== model.threadVersion
+      ? { model }
+      : { model: { ...model, thread: { ...model.thread, error, creatingChat: false, createChatRequestId: requestId } } },
+    RetryTaskChat: () => {
+      const { thread } = model
+      return thread?.loadState !== "failed" ? { model } : {
+        model: { ...model, thread: { ...thread, loadState: "loading" } },
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version: model.threadVersion })],
+      }
+    },
+    ReceivedTaskChat: ({ conversation, version }) => model.thread === null || version !== model.threadVersion
+      ? { model } : { model: { ...model, thread: { ...model.thread, ...conversation, loadState: "ready" } } },
+    FailedToLoadTaskChat: ({ version }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, loadState: "failed" } } },
-    ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending ? { model } : ({
+    ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending || model.thread.creatingChat ? { model } : ({
       model: { ...model, thread: { ...model.thread, reply: text, requestId: null, error: null } },
     }),
     SubmittedThreadReply: () => {
       const { thread } = model
       const task = currentTask(model)
-      if (thread === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
+      if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
         || model.dirty || !canSubmitText(thread.reply)) return { model }
       const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
       const status = taskStatus(task, waiting)
       if (status === "blocked" || status === "done") return { model }
       return {
         model: { ...model, thread: { ...thread, sending: true, error: null } },
-        commands: [SendThreadReply({ id: thread.id, text: thread.reply, requestId: thread.requestId, version: model.threadVersion })],
+        commands: [SendThreadReply({
+          taskId: thread.taskId, chatId: thread.chatId, text: thread.reply, requestId: thread.requestId, version: model.threadVersion,
+        })],
       }
     },
     SentThreadReply: ({ message, version }) => {

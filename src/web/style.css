@@ -666,6 +666,23 @@
 }
 .thread__actions { justify-content: flex-end; }
 .thread__actions--navigation { justify-content: flex-start; }
+.thread__chat-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+.thread__chat-label { padding-inline: 0.35rem; color: var(--muted); font-size: 0.83rem; }
+.thread__chat-select { width: auto; min-height: 2rem; padding-block: 0.25rem; }
+.thread__context { margin-inline-start: auto; }
+.thread__context[open] { flex-basis: 100%; }
+.thread__context-toggle { width: max-content; color: var(--muted); cursor: pointer; font-size: 0.8rem; }
+.thread__context-toggle:hover { color: var(--text); }
+.thread__context-content { max-height: 22dvh; margin: 0.5rem 0 0; overflow: auto; font-size: 0.83rem; }
+.thread__context-content dt { margin-block-start: 0.4rem; color: var(--muted); font-weight: 650; }
+.thread__context-content dd { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread__title {
   margin: 0;
   font-size: clamp(1.15rem, 2.5vw, 1.5rem);

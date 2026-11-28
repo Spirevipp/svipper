@@ -30,7 +30,7 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
   const showSections = model.loadState === "ready" || model.tasks.length > 0
   const { thread } = model
   const layoutClass = thread === null ? "" : thread.listOpen ? " chats--open chats--list-open" : " chats--open"
-  const activeTask = thread === null ? undefined : byId.get(thread.id)
+  const activeTask = thread === null ? undefined : byId.get(thread.taskId)
   const origin = thread !== null && typeof thread.entrance !== "string" && activeTask !== undefined ? thread.entrance : null
   const entranceClass = origin === null ? "" : " chats--expanding"
   return h.main([h.Class(`workspace chats${layoutClass}${entranceClass}`), h.AriaLabel("Chats")], [
@@ -69,7 +69,7 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
               h.li([h.Key(task.id), h.Class("chats__task")], [
                 h.button([
                   h.Class("chats__task-button"), h.Type("button"), h.Title(task.title),
-                  ...(task.id === thread?.id ? [h.AriaCurrent("true")] : []),
+                  ...(task.id === thread?.taskId ? [h.AriaCurrent("true")] : []),
                   h.OnClick(Message.SelectedTask({ id: task.id })),
                 ], [
                   h.span([h.Class("chats__task-title")], [task.title]),

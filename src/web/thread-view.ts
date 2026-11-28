@@ -61,8 +61,8 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
   ])
 
 export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h: HtmlBuilder<Message>): Html => {
-  const task = model.tasks.find(({ id }) => id === thread.id)
-  const busy = model.taskAction !== "idle" || thread.sending
+  const task = model.tasks.find(({ id }) => id === thread.taskId)
+  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat
   const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Chat navigation")], [
     h.button([
       h.Class("button button--compact"), h.Type("button"),
@@ -93,6 +93,9 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
+  const chatLabels = new Map(thread.chats.map(({ id }, index) => [id, `Chat ${index + 1}`]))
+  const { context } = thread
+  const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0)
   return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
     h.header([h.Class("thread__header")], [
       h.div([h.Class("thread__toolbar")], [
@@ -131,8 +134,38 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
           ...(followUps.length === 0 ? [] : [relatedTasks("Follow-ups", followUps, h)]),
         ]),
       ] : []),
+      h.div([h.Class("thread__chat-controls")], [
+        ...(thread.chats.length === 1 ? [h.span([h.Class("thread__chat-label")], ["Chat 1"])] : []),
+        ...(thread.chats.length > 1 ? [
+          h.select([
+            h.Class("task-field__control thread__chat-select"), h.AriaLabel("Task chats"),
+            h.Value(thread.chatId ?? ""), h.Disabled(busy),
+            h.OnChange((id) => Message.SelectedTaskChat({ id })),
+          ], thread.chats.map(({ id }, index) => h.option([
+            h.Key(id), h.Value(id), h.Selected(id === thread.chatId),
+          ], [`Chat ${index + 1}`]))),
+        ] : []),
+        h.button([
+          h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || thread.loadState !== "ready"),
+          h.OnClick(Message.ClickedNewTaskChat()),
+        ], [thread.creatingChat ? "Opening…" : "New chat"]),
+        ...(hasContext ? [
+          h.details([h.Key(thread.chatId ?? "context"), h.Class("thread__context")], [
+            h.summary([h.Class("thread__context-toggle")], ["Chat context"]),
+            h.dl([h.Class("thread__context-content")], [
+              ...(context.description.trim() === "" ? [] : [
+                h.dt([], ["Task description"]), h.dd([], [context.description]),
+              ]),
+              ...context.summaries.flatMap(({ chatId, summary }) => [
+                h.dt([h.Key(`${chatId}-title`)], [`${chatLabels.get(chatId) ?? "Earlier chat"} summary`]),
+                h.dd([h.Key(chatId)], [summary]),
+              ]),
+            ]),
+          ]),
+        ] : []),
+      ]),
     ]),
-    h.div([h.Class("thread__history"), h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0)], [
+    h.div([h.Key(thread.chatId ?? "history"), h.Class("thread__history"), h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0)], [
       ...(thread.loadState === "ready" && thread.messages.length > 0 ? [
         h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
           thread.messages.map((message) => h.li([
@@ -148,7 +181,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
               : thread.loadState === "failed" ? "Could not load messages." : "No messages yet.",
           ]),
           ...(thread.loadState === "failed" ? [h.button([
-            h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryThreadMessages()),
+            h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryTaskChat()),
           ], ["Retry"])] : []),
         ]),
       ]),

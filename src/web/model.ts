@@ -2,8 +2,8 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskId, TaskPriority, TaskStatus,
-  ThreadMessage, ThreadRelation,
+  ChatContext, CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskConversation, TaskId, TaskPriority,
+  TaskStatus, ThreadMessage, ThreadRelation,
 } from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
@@ -31,14 +31,18 @@ export const GraphChatOrigin = Schema.Struct({
 })
 
 const ThreadState = Schema.Struct({
-  id: TaskId,
+  ...TaskConversation.fields,
+  taskId: TaskId,
+  chatId: Schema.NullOr(TaskId),
+  context: Schema.NullOr(ChatContext),
   listOpen: Schema.Boolean,
   entrance: Schema.Union([Schema.Literals(["slide", "none"]), GraphChatOrigin]),
-  messages: Schema.Array(ThreadMessage),
   loadState: LoadState,
   reply: Schema.String,
   requestId: Schema.NullOr(TaskId),
   sending: Schema.Boolean,
+  creatingChat: Schema.Boolean,
+  createChatRequestId: Schema.NullOr(TaskId),
   error: Schema.NullOr(Schema.String),
 })
 
@@ -144,9 +148,13 @@ export const Message = defineMessageUnion({
   SubmittedNewThread: {},
   CreatedThread: { result: CreatedThread },
   FailedToCreateThread: { error: Schema.String, requestId: TaskId },
-  RetryThreadMessages: {},
-  ReceivedThreadMessages: { messages: Schema.Array(ThreadMessage), version: Schema.Int },
-  FailedToLoadThreadMessages: { version: Schema.Int },
+  SelectedTaskChat: { id: TaskId },
+  ClickedNewTaskChat: {},
+  CreatedTaskChat: { conversation: TaskConversation, version: Schema.Int },
+  FailedToCreateTaskChat: { error: Schema.String, requestId: TaskId, version: Schema.Int },
+  RetryTaskChat: {},
+  ReceivedTaskChat: { conversation: TaskConversation, version: Schema.Int },
+  FailedToLoadTaskChat: { version: Schema.Int },
   ChangedThreadReply: { text: Schema.String },
   SubmittedThreadReply: {},
   SentThreadReply: { message: ThreadMessage, version: Schema.Int },
