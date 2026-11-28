@@ -76,6 +76,7 @@ export const Model = Schema.Struct({
   settings: SettingsModel,
   tasks: Schema.Array(Task),
   graphRootId: Schema.NullOr(TaskId),
+  graphTaskId: Schema.NullOr(TaskId),
   graphTransition: Schema.Struct({ version: Schema.Int, active: Schema.Boolean, fromRootId: Schema.NullOr(TaskId) }),
   loadState: LoadState,
   newThread: NewThreadState,

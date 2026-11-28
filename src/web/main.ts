@@ -110,7 +110,7 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
   model: {
-    theme, page: "graph", tasks: [], graphRootId: null, loadState: "loading", draft: null,
+    theme, page: "graph", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     graphTransition: { version: 0, active: false, fromRootId: null },
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0,
@@ -130,6 +130,7 @@ const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
 const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   ...model, tasks,
   graphRootId: validGraphRoot(tasks, model.graphRootId),
+  graphTaskId: tasks.some(({ id }) => id === model.graphTaskId) ? model.graphTaskId : null,
   graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
 })
 
@@ -152,7 +153,7 @@ const openThread = (model: Model, id: string) => {
   const version = model.threadVersion + 1
   return {
     model: {
-      ...model, page: "chats" as const, draft: null, dirty: false, error: null, threadVersion: version,
+      ...model, page: "chats" as const, draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
         id, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
@@ -213,7 +214,7 @@ export const update = (model: Model, message: Message) =>
       if (page === "graph" && model.page === "graph") return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
-        ...model, page, thread: null, draft: null, error: null,
+        ...model, page, thread: null, draft: null, error: null, graphTaskId: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
@@ -344,7 +345,7 @@ export const update = (model: Model, message: Message) =>
       const task = currentTask(model)
       if (task === undefined) return { model }
       return { model: {
-        ...model, page: "graph", thread: null, draft: taskDraft(task), error: null,
+        ...model, page: "graph", thread: null, draft: null, error: null, graphTaskId: task.id,
         graphRootId: graphRootForTask(layoutGraph(model.tasks), task.id, model.graphRootId),
       } }
     },

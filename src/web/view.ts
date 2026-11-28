@@ -59,20 +59,12 @@ const graphToolbar = (
           h.Class("button button--compact"), h.Type("button"), h.DataAttribute("graph-zoom", "fit"),
         ], ["Fit to view"]),
       ])] : []),
-      h.div([h.Class("graph__actions")], [
-        h.button([
-          h.Class("button button--compact"),
-          h.Type("button"),
-          h.Disabled(model.loadState === "loading" || model.taskAction !== "idle"),
-          h.OnClick(Message.ClickedRefresh()),
-        ], ["Refresh"]),
-        h.button([
-          h.Class("button button--compact button--primary"),
-          h.Type("button"),
-          h.Disabled(model.taskAction !== "idle"),
-          h.OnClick(Message.SelectedPage({ page: "new" })),
-        ], ["New task"]),
-      ]),
+      h.button([
+        h.Class("button button--compact"),
+        h.Type("button"),
+        h.Disabled(model.loadState === "loading" || model.taskAction !== "idle"),
+        h.OnClick(Message.ClickedRefresh()),
+      ], ["Refresh"]),
     ]),
   ])
 }
@@ -85,7 +77,7 @@ const graphView = (
     const message = loaded ? "No tasks yet" : model.loadState === "loading" ? "Loading tasks…" : "Tasks unavailable"
     return h.div([h.Class("graph__empty"), h.Role("status")], [
       h.strong([h.Class("graph__empty-title")], [message]),
-      ...(loaded ? [h.p([h.Class("graph__empty-hint")], ["Create a task to start the graph."])] : []),
+      ...(loaded ? [h.p([h.Class("graph__empty-hint")], ["Start a chat in New to add a task."])] : []),
     ])
   }
 
@@ -101,7 +93,7 @@ const graphView = (
     const exiting = inTree(tree, from, to) ? "" : " graph__item--exiting"
     return ` graph__item${entering}${exiting}`
   }
-  const selected = model.draft?.id
+  const selected = model.graphTaskId
   const taskCards = nodes.map(({ task, x, y, waiting }) => ({
     task, waiting, fade: fadeClasses(task.id),
     position: h.Style({ left: `${x - bounds.x}px`, top: `${y - bounds.y}px`, width: `${nodeWidth}px`, height: `${nodeHeight}px` }),
@@ -179,15 +171,7 @@ const titleInput = (draft: Draft, h: HtmlBuilder<Message>) => h.label([h.Class("
   ]),
 ])
 
-const taskEditor = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const draft = model.draft
-  if (draft === null) {
-    return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
-      h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
-      h.p([h.Class("task-editor__hint")], ["Open a task’s chat to view its details."]),
-    ])
-  }
-
+const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html => {
   const prerequisites = model.tasks.filter((task) => task.id !== draft.id)
   const busy = model.taskAction !== "idle"
   const removing = model.taskAction === "removing"
@@ -299,12 +283,9 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
     ...(model.loadState === "failed"
       ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
       : []),
-    h.div([h.Class("workspace__grid")], [
-      h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
-        graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, (tree?.edges ?? layout.edges).some((edge) => edge.followUp), h),
-        graphView(model, layout, tree, h),
-      ]),
-      taskEditor(model, h),
+    h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
+      graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, (tree?.edges ?? layout.edges).some((edge) => edge.followUp), h),
+      graphView(model, layout, tree, h),
     ]),
   ])
 }
@@ -317,7 +298,7 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
     case "new": return newThreadView(model, h)
     case "chats": return model.thread === null
       ? chatsView(model, h)
-      : threadView(model, model.thread, model.draft === null ? null : taskEditor(model, h), h)
+      : threadView(model, model.thread, model.draft === null ? null : taskEditor(model, model.draft, h), h)
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
   }

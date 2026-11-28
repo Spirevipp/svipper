@@ -216,14 +216,6 @@
   stroke-linejoin: round;
 }
 
-.workspace__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(18rem, 22vw, 22rem);
-  flex: 1;
-  min-height: 0;
-  gap: 0.75rem;
-}
-
 .panel {
   min-width: 0;
   border: 1px solid var(--line);
@@ -239,7 +231,7 @@
 }
 
 .panel__title { margin: 0; font-size: 0.875rem; font-weight: 620; }
-.graph { display: flex; flex-direction: column; min-height: 0; }
+.graph { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .graph__count { margin: 0; color: var(--muted); font: 0.73rem var(--font-mono); }
 
 .graph__scrollport, .graph__empty {
@@ -297,7 +289,7 @@
 .graph__root-filter { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.83rem; }
 .graph__root-label { white-space: nowrap; }
 .graph__root-filter .graph__root-select { width: 13rem; min-width: 0; min-height: 2rem; padding-block: 0.25rem; }
-.graph__zoom, .graph__actions { display: flex; gap: 0.3rem; }
+.graph__zoom { display: flex; gap: 0.3rem; }
 .graph__zoom-button { min-width: 2rem; padding-inline: 0.35rem; }
 .graph__zoom-reset { min-width: 3.55rem; padding-inline: 0.35rem; font-variant-numeric: tabular-nums; }
 
@@ -390,12 +382,10 @@
 
 .task-editor { min-height: 0; overflow: auto; }
 
-.task-editor__hint, .task-editor__form {
+.task-editor__form {
   margin: 0;
   padding: 1.1rem;
 }
-
-.task-editor__hint { color: var(--muted); font-size: 0.88rem; }
 
 .task-editor__fields, .task-editor__prerequisites {
   min-width: 0;
@@ -639,9 +629,7 @@
 .settings__notice { color: var(--done); font-size: 0.9rem; }
 
 @media (max-width: 50rem) {
-  .app--graph { height: auto; min-height: 100vh; min-height: 100dvh; }
-  .workspace__grid, .improve__grid, .settings__grid { grid-template-columns: minmax(0, 1fr); }
-  .graph { height: max(24rem, 62vh); height: max(24rem, 62dvh); }
+  .improve__grid, .settings__grid { grid-template-columns: minmax(0, 1fr); }
   .workspace--thread-with-details {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(26rem, 1fr) auto;
