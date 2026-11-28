@@ -31,6 +31,7 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
 
     return handlers
       .handle("list", () => tasks.list.pipe(handleTaskStorage))
+      .handle("chatActivity", () => tasks.chatActivity.pipe(handleTaskStorage))
       .handle("get", ({ params }) => tasks.get(params.id).pipe(handleTaskStorage))
       .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
       .handle("createThread", ({ payload }) => tasks.createThread(payload).pipe(handleTaskStorage))

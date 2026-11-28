@@ -5,7 +5,8 @@ import type {
   ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeDefaults, Task, TaskConflict, TaskConversation, TaskInput,
+  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeDefaults, Task, TaskChatActivity,
+  TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
 } from "./api"
 
@@ -18,6 +19,7 @@ export class StorageStatus extends Context.Service<StorageStatus, {
 
 export class TaskStore extends Context.Service<TaskStore, {
   readonly list: Effect.Effect<readonly Task[], StorageError>
+  readonly chatActivity: Effect.Effect<readonly TaskChatActivity[], StorageError>
   readonly get: (id: string) => Effect.Effect<Task, StorageError | TaskNotFound>
   readonly create: (input: TaskInput) => Effect.Effect<Task, StorageError | InvalidPrerequisites | TaskConflict>
   readonly update: (input: TaskInput, edit: { readonly id: string; readonly revision: number }) =>

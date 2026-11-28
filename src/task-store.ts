@@ -88,6 +88,16 @@ const listTaskChats = (db: TaskReader, id: string) =>
   db.select({ id: taskChats.id, createdAt: taskChats.createdAt }).from(taskChats)
     .where(eq(taskChats.taskId, id)).orderBy(asc(taskChats.createdAt), asc(taskChats.id))
 
+const readChatActivity = (db: TaskReader) => db.select({
+  id: taskChats.id,
+  taskId: taskChats.taskId,
+  createdAt: taskChats.createdAt,
+  lastActivityAt: sql`max(${taskChats.createdAt}, coalesce(max(${threadMessages.createdAt}), ${taskChats.createdAt}))`.mapWith(Number),
+}).from(taskChats)
+  .leftJoin(threadMessages, eq(taskChats.id, threadMessages.chatId))
+  .groupBy(taskChats.id)
+  .orderBy(asc(taskChats.createdAt), asc(taskChats.id))
+
 const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: TaskReader, id: string, requestedChatId?: string) {
   const chats = yield* listTaskChats(db, id)
   const chatId = requestedChatId ?? chats.at(-1)?.id ?? id
@@ -253,6 +263,7 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
   const newId = random.uuidV4()
   return TaskStore.of({
     list: mapStorageError(listTasks(db)),
+    chatActivity: mapStorageError(readChatActivity(db)),
     get: (id) => mapStorageError(db.transaction((tx) => requireTask(tx, id))),
     create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(Effect.catchTag("TaskNotFound", Effect.die)),
     update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)),

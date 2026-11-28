@@ -58,6 +58,12 @@ export type ThreadMessage = typeof ThreadMessage.Type
 
 export const TaskChat = Schema.Struct({ id: TaskId, createdAt: Schema.Int })
 export type TaskChat = typeof TaskChat.Type
+export const TaskChatActivity = Schema.Struct({
+  ...TaskChat.fields,
+  taskId: TaskId,
+  lastActivityAt: Schema.Int,
+})
+export type TaskChatActivity = typeof TaskChatActivity.Type
 export const ChatContext = Schema.Struct({
   description: TaskDescription,
   summaries: Schema.Array(Schema.Struct({ chatId: TaskId, summary: Schema.String })),
@@ -225,6 +231,9 @@ export const Api = HttpApi.make("Svipper").add(
   ),
   HttpApiGroup.make("tasks").add(
     HttpApiEndpoint.get("list", "/api/tasks", { success: Schema.Array(Task), error: Unavailable }),
+    HttpApiEndpoint.get("chatActivity", "/api/tasks/chat-activity", {
+      success: Schema.Array(TaskChatActivity), error: Unavailable,
+    }),
     HttpApiEndpoint.get("get", "/api/tasks/:id", { params: TaskPath, success: Task, error: [TaskNotFound, Unavailable] }),
     HttpApiEndpoint.post("create", "/api/tasks", {
       payload: TaskInput,

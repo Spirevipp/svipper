@@ -234,6 +234,11 @@ test("migrates original chats and snapshots only saved summaries from the same t
       expect(third.context).toEqual({ ...second.context, description: updated.description })
       expect((yield* store.taskChat(id, secondId)).context).toEqual(second.context)
       expect(third.chats.map((chat) => chat.id)).toEqual([id, secondId, third.chatId])
+      const resumed = yield* store.sendThreadMessage(id, { requestId: crypto.randomUUID(), text: "Resume the original chat." })
+      const activity = (yield* store.chatActivity).filter((chat) => chat.taskId === id)
+      expect(activity.map((chat) => chat.id)).toEqual([id, secondId, third.chatId])
+      expect(activity[0]!.lastActivityAt).toBe(resumed.createdAt)
+      expect(activity[2]!.lastActivityAt).toBe(activity[2]!.createdAt)
       yield* store.remove(id, updated.revision)
     }), filename)
 
