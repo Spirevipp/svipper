@@ -73,7 +73,7 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
   const activeTask = thread === null ? undefined : byId.get(thread.taskId)
   const origin = thread !== null && typeof thread.entrance !== "string" && activeTask !== undefined ? thread.entrance : null
   const entranceClass = origin === null ? "" : " chats--expanding"
-  return h.main([h.Class(`workspace chats${layoutClass}${entranceClass}`), h.AriaLabel("Chats")], [
+  return h.main([h.Key("chats"), h.Class(`app__page workspace chats${layoutClass}${entranceClass}`), h.AriaLabel("Chats")], [
     h.section([h.Class("chats__sidebar"), h.Id("chats-list"), h.AriaLabel("Chat list")], [
       ...(thread === null ? [] : [
         h.div([h.Class("chats__sidebar-heading")], [

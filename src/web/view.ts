@@ -284,7 +284,7 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const tree = model.graphRootId === null ? null : graphTree(layout, model.graphRootId)
   const preview = (tree ?? layout).nodes.find(({ task }) => task.id === model.graphPreviewTaskId)
 
-  return h.main([h.Class("workspace workspace--graph"), h.AriaLabel("Task graph")], [
+  return h.main([h.Key("graph"), h.Class("app__page workspace workspace--graph"), h.AriaLabel("Task graph")], [
     ...(model.loadState === "failed"
       ? [h.p([h.Class("workspace__error"), h.Role("alert")], ["Could not load tasks. Use Refresh to try again."])]
       : []),

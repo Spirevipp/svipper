@@ -47,7 +47,7 @@ const FollowNewMessages = Mount.define("FollowNewMessages", {
 export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { text, source, saving, error } = model.newThread
   const sourceTask = source === null ? undefined : model.tasks.find(({ id }) => id === source.id)
-  return h.main([h.Class("workspace workspace--new"), h.AriaLabel(source === null ? "New chat" : "New follow-up")], [
+  return h.main([h.Key("new"), h.Class("app__page workspace workspace--new"), h.AriaLabel(source === null ? "New chat" : "New follow-up")], [
     h.form([h.Class("new-thread"), h.OnSubmit(Message.SubmittedNewThread())], [
       ...(source === null ? [] : [
         h.div([h.Class("new-thread__source")], [

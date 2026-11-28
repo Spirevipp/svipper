@@ -134,7 +134,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
 }
 
 export const settingsView = (model: SettingsModel, h: HtmlBuilder<Message>): Html =>
-  h.main([h.Class("workspace settings")], [
+  h.main([h.Key("settings"), h.Class("app__page workspace settings")], [
     h.div([h.Class("workspace__heading")], [
       h.div([], [
         h.h1([h.Class("workspace__title")], ["Settings"]),

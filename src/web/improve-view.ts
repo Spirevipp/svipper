@@ -133,7 +133,7 @@ export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html =
   const stopped = improve.requests.filter((run) => run.outcome === "stopped")
   const history = improve.requests.filter((run) => run.status === "done" && run.outcome !== "stopped")
   const queueControls = { busy: improve.queueMutation, draggedId: improve.draggedId, dropTarget: improve.dropTarget }
-  return h.main([h.Class("workspace improve")], [
+  return h.main([h.Key("improve"), h.Class("app__page workspace improve")], [
     h.div([h.Class("workspace__heading")], [
       h.div([], [
         h.h1([h.Class("workspace__title")], ["Improve"]),
