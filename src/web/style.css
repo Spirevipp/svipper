@@ -19,6 +19,7 @@
   --surface: #212335;
   --inset: #1a1b26;
   --hover: #2b2e46;
+  --tab-press-background: #454545;
   --action: #b4befe;
   --action-text: #15161e;
   --action-hover: #ced5ff;
@@ -52,6 +53,7 @@
   --surface: #fafaff;
   --inset: #e8ebf4;
   --hover: #ebeafb;
+  --tab-press-background: #fcfcfc;
   --action: #6840b4;
   --action-text: #fff;
   --action-hover: #59349e;
@@ -178,22 +180,17 @@
   transition: background-color 150ms ease;
 }
 
-.app__tab:is(:hover, :focus-visible) {
+.app__tab[aria-pressed="false"]:is(:hover, :focus-visible) {
   --tab-background: var(--hover);
   color: var(--text);
 }
 .app__tab[aria-pressed="true"] { color: var(--selection); }
-.app__tab[aria-pressed="true"]:is(:hover, :focus-visible) {
-  --tab-background: color-mix(in srgb, var(--selection) 8%, transparent);
-}
-.app__tab:active {
-  --tab-background: color-mix(in srgb, var(--selection) 30%, transparent);
+.app__tab[aria-pressed="true"]::before { content: none; }
+.app__tab[aria-pressed="false"]:active {
+  --tab-background: var(--tab-press-background);
   transition-duration: 0s;
 }
-.app__tab[aria-pressed="true"]:active {
-  --tab-background: color-mix(in srgb, var(--selection) 19%, transparent);
-}
-.app__tab:active::before { transition-duration: 0s; }
+.app__tab[aria-pressed="false"]:active::before { transition-duration: 0s; }
 
 .app--from-left, .app--from-right { overflow-x: clip; }
 .app--from-left { --page-entrance-shift: -1.125rem 0; }
