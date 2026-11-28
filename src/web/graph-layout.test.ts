@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { Task } from "../api"
-import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
+import { graphRootForTask, graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 
 const tasks = (rows: readonly (readonly [string, ...string[]])[]): Task[] =>
   rows.map(([id, ...prerequisiteIds], createdAt) => ({
@@ -126,6 +126,11 @@ test("shows only the selected root and its dependents with full prerequisite rea
 
   expect(graphTree(overview, "standalone")?.nodes.map(({ task }) => task.id)).toEqual(["standalone"])
   expect(graphTree(overview, "missing")).toBeNull()
+
+  expect(graphRootForTask(overview, "finish", "standalone")).toBe("root")
+  expect(graphRootForTask(overview, "finish", "other-complete")).toBe("other-complete")
+  expect(graphRootForTask(overview, "standalone", "root")).toBe("standalone")
+  expect(graphRootForTask(overview, "missing", "root")).toBeNull()
 })
 
 test("shows follow-up provenance without changing dependency order or readiness", () => {
@@ -139,6 +144,7 @@ test("shows follow-up provenance without changing dependency order or readiness"
     ["prerequisite", "source", false], ["source", "dependent", false], ["source", "independent", true],
   ])
   expect(graphTree(layout, "prerequisite")?.taskIds).toEqual(new Set(input.map(({ id }) => id)))
+  expect(graphRootForTask(layout, "independent", null)).toBe("prerequisite")
   expect(layout.nodes.find(({ task }) => task.id === "independent")?.waiting).toBe(false)
   expect(layout.nodes.find(({ task }) => task.id === "source")?.waiting).toBe(true)
   expect(layout.nodes.find(({ task }) => task.id === "dependent")?.waiting).toBe(true)

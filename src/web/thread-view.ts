@@ -62,12 +62,19 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
 
 export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, editor: Html | null, h: HtmlBuilder<Message>): Html => {
   const task = model.tasks.find(({ id }) => id === thread.id)
-  const back = h.button([
-    h.Class("button button--compact thread__back"), h.Type("button"),
-    h.Disabled(model.taskAction !== "idle" || thread.sending), h.OnClick(Message.ClosedThread()),
-  ], [thread.from === "graph" ? "‹ Back to Graph" : "‹ Back to Chats"])
+  const busy = model.taskAction !== "idle" || thread.sending
+  const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Chat navigation")], [
+    h.button([
+      h.Class("button button--compact thread__back"), h.Type("button"),
+      h.Disabled(busy), h.OnClick(Message.ClosedThread()),
+    ], ["‹ Back to Chats"]),
+    h.button([
+      h.Class("button button--compact"), h.Type("button"),
+      h.Disabled(busy || task === undefined), h.OnClick(Message.ViewedThreadGraph()),
+    ], ["View Graph"]),
+  ])
   if (task === undefined) return h.main([h.Class("workspace workspace--thread"), h.AriaLabel("Chat")], [
-    back,
+    navigation,
     h.p([h.Role("status")], ["This task is no longer available."]),
   ])
 
@@ -78,7 +85,6 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, e
   const source = task.sourceTaskId === null ? undefined : byId.get(task.sourceTaskId)
   const followUps = model.tasks.filter(({ id, sourceTaskId }) => sourceTaskId === task.id && !waiting.has(id))
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
-  const busy = model.taskAction !== "idle" || thread.sending
   const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (editor === null ? model.error : null)
@@ -88,7 +94,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, e
     h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
       h.header([h.Class("thread__header")], [
         h.div([h.Class("thread__toolbar")], [
-          back,
+          navigation,
           h.div([h.Class("thread__actions")], [
             h.button([
               h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || editor !== null),

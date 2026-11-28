@@ -3,7 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
 import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
-import { graphRoots } from "./graph"
+import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
@@ -148,14 +148,14 @@ const unsavedTask = (model: Model) => ({
 
 const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.id)
 
-const openThread = (model: Model, id: string, from: NonNullable<Model["thread"]>["from"]) => {
+const openThread = (model: Model, id: string) => {
   const version = model.threadVersion + 1
   return {
     model: {
       ...model, page: "chats" as const, draft: null, dirty: false, error: null, threadVersion: version,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
-        id, from, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
+        id, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
       },
     },
     commands: [FetchThreadMessages({ id, version })],
@@ -332,14 +332,21 @@ export const update = (model: Model, message: Message) =>
     SelectedTask: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread?.id === id || !model.tasks.some((task) => task.id === id)) return { model }
-      return openThread(model, id, model.thread?.from ?? (model.page === "graph" ? "graph" : "chats"))
+      return openThread(model, id)
     },
     ClosedThread: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread === null) return { model }
+      return { model: { ...model, page: "chats", thread: null, draft: null, error: null } }
+    },
+    ViewedThreadGraph: () => {
+      if (!canLeaveTask(model)) return unsavedTask(model)
       const task = currentTask(model)
-      const draft = task !== undefined && model.thread.from === "graph" ? taskDraft(task) : null
-      return { model: { ...model, page: model.thread.from, thread: null, draft, error: null } }
+      if (task === undefined) return { model }
+      return { model: {
+        ...model, page: "graph", thread: null, draft: taskDraft(task), error: null,
+        graphRootId: graphRootForTask(layoutGraph(model.tasks), task.id, model.graphRootId),
+      } }
     },
     ClickedThreadDetails: ({ id }) => {
       const task = currentTask(model)
@@ -378,7 +385,7 @@ export const update = (model: Model, message: Message) =>
     },
     CreatedThread: ({ result: { task, sourceTask } }) => {
       const tasks = mergeTasks(model.tasks, ...(sourceTask === null ? [task] : [sourceTask, task]))
-      return openThread({ ...withTasks(model, tasks), newThread: emptyNewThread }, task.id, "chats")
+      return openThread({ ...withTasks(model, tasks), newThread: emptyNewThread }, task.id)
     },
     FailedToCreateThread: ({ error, requestId }) => ({
       model: { ...model, newThread: { ...model.newThread, saving: false, error, requestId } },

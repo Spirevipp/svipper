@@ -466,6 +466,16 @@ export const layoutGraph = (tasks: readonly Task[]) => {
   return layout
 }
 
+export const graphRootForTask = (layout: ReturnType<typeof layoutGraph>, taskId: string, preferredRootId: string | null) => {
+  const incoming = Map.groupBy(layout.edges, (edge) => edge.to)
+  const ancestors = new Set([taskId])
+  for (const id of ancestors) {
+    for (const { from } of incoming.get(id) ?? []) ancestors.add(from)
+  }
+  const roots = layout.roots.filter(({ id }) => ancestors.has(id))
+  return roots.find(({ id }) => id === preferredRootId)?.id ?? roots[0]?.id ?? null
+}
+
 export const graphTree = (layout: ReturnType<typeof layoutGraph>, rootId: string) => {
   const root = layout.nodes.find(({ task }) => task.id === rootId)
   if (root === undefined || !layout.roots.some(({ id }) => id === rootId)) return null
