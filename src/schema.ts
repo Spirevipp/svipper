@@ -3,6 +3,7 @@ import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
+  sourceTaskId: text("source_task_id").references((): AnySQLiteColumn => tasks.id, { onDelete: "set null" }),
   title: text().notNull(),
   description: text().notNull().default(""),
   status: text({ enum: ["todo", "pending", "in_progress", "blocked", "waiting_on_input", "done"] }).notNull().default("todo"),
@@ -33,6 +34,19 @@ export const taskDependencies = sqliteTable("task_dependencies", {
   primaryKey({ columns: [edge.taskId, edge.prerequisiteId] }),
   index("task_dependencies_by_prerequisite").on(edge.prerequisiteId),
   check("task_dependencies_distinct_tasks", sql`${edge.taskId} <> ${edge.prerequisiteId}`),
+])
+
+export const threadMessages = sqliteTable("thread_messages", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull(),
+  role: text({ enum: ["user", "assistant"] }).notNull(),
+  text: text().notNull(),
+  createdAt: integer("created_at").notNull(),
+}, (message) => [
+  uniqueIndex("thread_messages_by_request").on(message.taskId, message.requestId),
+  check("thread_messages_valid_role", sql`${message.role} in ('user', 'assistant')`),
+  check("thread_messages_text_length", sql`length(trim(${message.text})) between 1 and 12000`),
 ])
 
 export const agentRuns = sqliteTable("agent_runs", {

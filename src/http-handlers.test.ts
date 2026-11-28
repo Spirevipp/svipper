@@ -11,7 +11,7 @@ import { TaskStore } from "./services"
 test("task handlers use an injected store and preserve typed HTTP conflicts without a listener", async () => {
   const task: Task = {
     id: "68998f74-88c2-4cb9-b8ee-5babc92d642c", title: "Review the graph", description: "",
-    status: "todo", priority: "normal", tags: [], prerequisiteIds: [], revision: 1, createdAt: 0, updatedAt: 0,
+    status: "todo", priority: "normal", tags: [], prerequisiteIds: [], sourceTaskId: null, revision: 1, createdAt: 0, updatedAt: 0,
   }
   const handlers = TaskHandlers.pipe(Layer.provide(Layer.mock(TaskStore, {
     list: Effect.succeed([task]),

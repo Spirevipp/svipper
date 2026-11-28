@@ -3,8 +3,11 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
-import { InvalidPrerequisites, TaskConflict, TaskNotFound, type Task, type TaskInput } from "./api"
-import { taskDependencies, taskTags, tasks } from "./schema"
+import {
+  InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type NewThread, type Task, type TaskInput,
+  type ThreadMessage, type ThreadMessageInput,
+} from "./api"
+import { taskDependencies, taskTags, tasks, threadMessages } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { TaskStore } from "./services"
 
@@ -39,11 +42,86 @@ const readTasks = Effect.fn("readTasks")(function*(db: TaskReader, id?: string) 
 
 const listTasks = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => readTasks(tx))
 
-const getTask = (db: EffectSQLiteBunDatabase, id: string) =>
+const requireTask = Effect.fn("requireTask")(function*(db: TaskReader, id: string) {
+  const [task] = yield* readTasks(db, id)
+  if (task === undefined) return yield* new TaskNotFound({ id })
+  return task
+})
+
+const messageFields = {
+  id: threadMessages.id, role: threadMessages.role, text: threadMessages.text, createdAt: threadMessages.createdAt,
+}
+
+const readThreadMessages = (db: EffectSQLiteBunDatabase, id: string) => db.transaction((tx) => Effect.gen(function*() {
+  yield* requireTask(tx, id)
+  return yield* tx.select(messageFields).from(threadMessages).where(eq(threadMessages.taskId, id))
+    .orderBy(asc(threadMessages.id))
+}))
+
+const findMessage = (db: TaskReader, taskId: string, requestId: string) =>
+  db.select(messageFields).from(threadMessages)
+    .where(and(eq(threadMessages.taskId, taskId), eq(threadMessages.requestId, requestId))).get()
+
+const insertMessage = Effect.fn("insertMessage")(function*(
+  db: Pick<EffectSQLiteBunDatabase, "insert">, taskId: string, input: ThreadMessageInput, createdAt: number,
+) {
+  const message: ThreadMessage | undefined = yield* db.insert(threadMessages)
+    .values({ taskId, requestId: input.requestId, role: "user", text: input.text, createdAt })
+    .returning(messageFields).get()
+  if (message === undefined) return yield* Effect.die("Thread message insert did not return a row")
+  return message
+})
+
+const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.transaction((tx) => Effect.gen(function*() {
+  const id = input.requestId
+  const [previous] = yield* readTasks(tx, id)
+  if (previous !== undefined) {
+    const message = yield* findMessage(tx, id, id)
+    if (message?.text !== input.text) return yield* new ThreadConflict({ reason: "request" })
+    const [sourceTask] = previous.sourceTaskId === null ? [] : yield* readTasks(tx, previous.sourceTaskId)
+    return { task: previous, sourceTask: sourceTask ?? null }
+  }
+
+  const source = input.source
+  const sourceTask = source === null ? null : yield* requireTask(tx, source.id)
+  if (source?.relation === "prerequisite" && sourceTask !== null && sourceTask.prerequisiteIds.length >= 100) {
+    return yield* new ThreadConflict({ reason: "prerequisite_limit" })
+  }
+  const now = yield* Clock.currentTimeMillis
+  const words = Array.from(input.text.replace(/\s+/gu, " "))
+  const title = words.length > 80 ? `${words.slice(0, 79).join("")}…` : words.join("")
+  const task = yield* tx.insert(tasks).values({
+    id, title, sourceTaskId: sourceTask?.id ?? null, createdAt: now, updatedAt: now,
+  }).returning().get()
+  if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
+  yield* insertMessage(tx, id, input, now)
+
+  const prerequisites = source?.relation === "dependent" ? [source.id] : []
+  if (source?.relation === "dependent") {
+    yield* tx.insert(taskDependencies).values({ taskId: id, prerequisiteId: source.id })
+  }
+  if (source?.relation === "prerequisite") {
+    yield* tx.insert(taskDependencies).values({ taskId: source.id, prerequisiteId: id })
+    yield* tx.update(tasks).set({ revision: sql`${tasks.revision} + 1`, updatedAt: now }).where(eq(tasks.id, source.id))
+    return { task: toTask(task, [], []), sourceTask: yield* requireTask(tx, source.id) }
+  }
+  return { task: toTask(task, [], prerequisites), sourceTask }
+}))
+
+const sendThreadMessage = (db: EffectSQLiteBunDatabase, id: string, input: ThreadMessageInput) =>
   db.transaction((tx) => Effect.gen(function*() {
-    const [task] = yield* readTasks(tx, id)
-    if (task === undefined) return yield* new TaskNotFound({ id })
-    return task
+    const task = yield* requireTask(tx, id)
+    const previous = yield* findMessage(tx, id, input.requestId)
+    if (previous !== undefined) {
+      if (previous.text !== input.text) return yield* new ThreadConflict({ reason: "request" })
+      return previous
+    }
+    if (task.status === "done") return yield* new ThreadConflict({ reason: "complete" })
+    const unmet = yield* tx.select({ id: tasks.id }).from(taskDependencies)
+      .innerJoin(tasks, eq(tasks.id, taskDependencies.prerequisiteId))
+      .where(and(eq(taskDependencies.taskId, id), sql`${tasks.status} <> 'done'`)).limit(1)
+    if (task.status === "blocked" || unmet.length > 0) return yield* new ThreadConflict({ reason: "blocked" })
+    return yield* insertMessage(tx, id, input, yield* Clock.currentTimeMillis)
   }))
 
 const saveTask = (
@@ -125,9 +203,12 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
   const newId = random.uuidV4()
   return TaskStore.of({
     list: mapStorageError(listTasks(db)),
-    get: (id) => mapStorageError(getTask(db, id)),
+    get: (id) => mapStorageError(db.transaction((tx) => requireTask(tx, id))),
     create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(Effect.catchTag("TaskNotFound", Effect.die)),
     update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)),
     remove: (id, revision) => mapStorageError(removeTask(db, id, revision)),
+    createThread: (input) => mapStorageError(createThread(db, input)),
+    threadMessages: (id) => mapStorageError(readThreadMessages(db, id)),
+    sendThreadMessage: (id, input) => mapStorageError(sendThreadMessage(db, id, input)),
   })
 }))

@@ -5,6 +5,7 @@ import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./gra
 
 const tasks = (rows: readonly (readonly [string, ...string[]])[]): Task[] =>
   rows.map(([id, ...prerequisiteIds], createdAt) => ({
+    sourceTaskId: null,
     id, prerequisiteIds, createdAt, updatedAt: createdAt, revision: 1,
     title: id, description: "", status: "todo", priority: "normal", tags: [],
   }))

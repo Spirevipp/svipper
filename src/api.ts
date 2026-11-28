@@ -28,11 +28,36 @@ export type TaskEdit = typeof TaskEdit.Type
 export const Task = Schema.Struct({
   ...TaskFields,
   id: TaskId,
+  sourceTaskId: Schema.NullOr(TaskId),
   revision: Revision,
   createdAt: Schema.Int,
   updatedAt: Schema.Int,
 })
 export type Task = typeof Task.Type
+
+export const ThreadRelation = Schema.Literals(["follow_up", "prerequisite", "dependent"])
+export const ThreadTextLimit = 12_000
+const ThreadText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(ThreadTextLimit))
+export const ThreadMessageInput = Schema.Struct({ requestId: TaskId, text: ThreadText })
+export type ThreadMessageInput = typeof ThreadMessageInput.Type
+export const NewThread = Schema.Struct({
+  ...ThreadMessageInput.fields,
+  source: Schema.NullOr(Schema.Struct({ id: TaskId, relation: ThreadRelation })),
+})
+export type NewThread = typeof NewThread.Type
+export const CreatedThread = Schema.Struct({ task: Task, sourceTask: Schema.NullOr(Task) })
+export type CreatedThread = typeof CreatedThread.Type
+export const ThreadMessage = Schema.Struct({
+  id: Schema.Int,
+  role: Schema.Literals(["user", "assistant"]),
+  text: ThreadText,
+  createdAt: Schema.Int,
+})
+export type ThreadMessage = typeof ThreadMessage.Type
+
+export class ThreadConflict extends Schema.TaggedError<ThreadConflict>()("ThreadConflict", {
+  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit"]),
+}, { httpApiStatus: 409 }) {}
 
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()("TaskNotFound", {
   id: TaskId,
@@ -185,6 +210,20 @@ export const Api = HttpApi.make("Svipper").add(
       payload: TaskInput,
       success: Task.pipe(HttpApiSchema.status(201)),
       error: [InvalidPrerequisites, TaskConflict, Unavailable],
+    }),
+    HttpApiEndpoint.post("createThread", "/api/tasks/threads", {
+      payload: NewThread,
+      success: CreatedThread.pipe(HttpApiSchema.status(201)),
+      error: [TaskNotFound, ThreadConflict, Unavailable],
+    }),
+    HttpApiEndpoint.get("threadMessages", "/api/tasks/:id/messages", {
+      params: TaskPath, success: Schema.Array(ThreadMessage), error: [TaskNotFound, Unavailable],
+    }),
+    HttpApiEndpoint.post("sendThreadMessage", "/api/tasks/:id/messages", {
+      params: TaskPath,
+      payload: ThreadMessageInput,
+      success: ThreadMessage.pipe(HttpApiSchema.status(201)),
+      error: [TaskNotFound, ThreadConflict, Unavailable],
     }),
     HttpApiEndpoint.put("update", "/api/tasks/:id", {
       params: TaskPath,

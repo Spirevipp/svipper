@@ -33,6 +33,10 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       .handle("list", () => tasks.list.pipe(handleTaskStorage))
       .handle("get", ({ params }) => tasks.get(params.id).pipe(handleTaskStorage))
       .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
+      .handle("createThread", ({ payload }) => tasks.createThread(payload).pipe(handleTaskStorage))
+      .handle("threadMessages", ({ params }) => tasks.threadMessages(params.id).pipe(handleTaskStorage))
+      .handle("sendThreadMessage", ({ params, payload }) =>
+        tasks.sendThreadMessage(params.id, payload).pipe(handleTaskStorage))
       .handle("update", ({ params, payload }) =>
         tasks.update(payload, { id: params.id, revision: payload.revision }).pipe(handleTaskStorage))
       .handle("remove", ({ params, query }) => tasks.remove(params.id, query.revision).pipe(handleTaskStorage))

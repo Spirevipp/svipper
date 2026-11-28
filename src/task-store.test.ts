@@ -1,4 +1,5 @@
 import { BunServices } from "@effect/platform-bun"
+import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
@@ -36,23 +37,23 @@ test("startup migrations preserve existing tasks and allow new statuses", async 
     const oldMigrations = join(folder, "migrations")
     const original = "20261124234123_tasks"
     await cp(join(migrations, original), join(oldMigrations, original), { recursive: true })
-    const saved = await withDatabase(Effect.gen(function*() {
-      const store = yield* TaskStore
-      const first = yield* store.create({ ...task("Collect evidence"), status: "done" })
-      const second = yield* store.create({
-        ...task("Write report", [first.id, first.id]),
-        description: "Summarize the findings.",
-        priority: "high",
-        tags: ["Research", "research", "Report"],
-      })
-      expect(second.prerequisiteIds).toEqual([first.id])
-      expect(second.tags).toHaveLength(2)
-      return [first, second]
-    }), filename, oldMigrations)
+    await withDatabase(Effect.void, filename, oldMigrations)
+    const first = crypto.randomUUID()
+    const second = crypto.randomUUID()
+    using db = new Database(filename)
+    db.query("INSERT INTO tasks (id, title, status, created_at, updated_at) VALUES (?, ?, 'done', 1, 1)")
+      .run(first, "Collect evidence")
+    db.query("INSERT INTO tasks (id, title, description, priority, created_at, updated_at) VALUES (?, ?, ?, 'high', 2, 2)")
+      .run(second, "Write report", "Summarize the findings.")
+    db.query("INSERT INTO task_tags (task_id, tag) VALUES (?, 'Research'), (?, 'Report')").run(second, second)
+    db.query("INSERT INTO task_dependencies (task_id, prerequisite_id) VALUES (?, ?)").run(second, first)
 
     const reloaded = await withDatabase(TaskStore.use((store) => store.list), filename)
-    expect(reloaded).toHaveLength(2)
-    expect(reloaded).toEqual(expect.arrayContaining(saved))
+    expect(reloaded).toMatchObject([
+      { id: first, title: "Collect evidence", status: "done", sourceTaskId: null },
+      { id: second, title: "Write report", description: "Summarize the findings.", status: "todo", priority: "high",
+        tags: ["Report", "Research"], prerequisiteIds: [first], sourceTaskId: null },
+    ])
 
     await withDatabase(Effect.gen(function*() {
       const store = yield* TaskStore
@@ -133,5 +134,47 @@ test("concurrent edits cannot introduce a cycle or overwrite a newer revision", 
     const stale = yield* Effect.flip(store.update(task("Stale update"), { id: updated.id, revision: 1 }))
     expect(stale).toMatchObject({ reason: "stale" })
     expect(yield* store.get(updated.id)).toEqual(updated)
+  }))
+})
+
+test("thread creation and follow-up dependencies are atomic and safe to retry", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* TaskStore
+    const rootInput = { requestId: crypto.randomUUID(), text: "Build a calendar\nKeep it accessible.", source: null }
+    const { task: root } = yield* store.createThread(rootInput)
+    expect(root.title).toBe("Build a calendar Keep it accessible.")
+    expect(yield* store.threadMessages(root.id)).toMatchObject([{ role: "user", text: rootInput.text }])
+
+    const invalid = { requestId: crypto.randomUUID(), text: "Orphan", source: { id: crypto.randomUUID(), relation: "dependent" as const } }
+    expect(yield* Effect.flip(store.createThread(invalid))).toBeInstanceOf(TaskNotFound)
+    expect(yield* store.list).toHaveLength(1)
+
+    const input = {
+      requestId: crypto.randomUUID(), text: "Decide how to store events",
+      source: { id: root.id, relation: "prerequisite" as const },
+    }
+    const created = yield* store.createThread(input)
+    const { task: child, sourceTask: revised } = created
+    expect(child.sourceTaskId).toBe(root.id)
+    expect(revised).toMatchObject({ prerequisiteIds: [child.id], revision: root.revision + 1 })
+    expect(yield* store.createThread(input)).toEqual(created)
+    expect(yield* store.list).toHaveLength(2)
+    expect(yield* store.threadMessages(child.id)).toHaveLength(1)
+
+    const reply = { requestId: crypto.randomUUID(), text: "Use a date picker." }
+    expect(yield* Effect.flip(store.sendThreadMessage(root.id, reply))).toMatchObject({ reason: "blocked" })
+    yield* store.update({ ...child, status: "done" }, child)
+    const sent = yield* store.sendThreadMessage(root.id, reply)
+    expect(yield* store.sendThreadMessage(root.id, reply)).toEqual(sent)
+    expect(yield* store.threadMessages(root.id)).toMatchObject([{ text: rootInput.text }, { text: reply.text }])
+
+    const currentRoot = yield* store.get(root.id)
+    const completeRoot = yield* store.update({ ...currentRoot, status: "done" }, currentRoot)
+    expect(yield* store.sendThreadMessage(root.id, reply)).toEqual(sent)
+    expect(yield* Effect.flip(store.sendThreadMessage(root.id, { ...reply, requestId: crypto.randomUUID() })))
+      .toMatchObject({ reason: "complete" })
+    yield* store.remove(root.id, completeRoot.revision)
+    expect(yield* Effect.flip(store.threadMessages(root.id))).toBeInstanceOf(TaskNotFound)
+    expect((yield* store.get(child.id)).sourceTaskId).toBeNull()
   }))
 })
