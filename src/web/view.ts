@@ -36,11 +36,11 @@ const graphToolbar = (
           ], [title])),
         ]),
       ]),
-      h.button([
+      ...(model.graphRootId === null ? [] : [h.button([
         h.Class("button button--compact graph__root-clear"), h.Type("button"),
-        h.AriaLabel("Show all trees"), h.Title("Show all trees"), h.Disabled(model.graphRootId === null),
+        h.AriaLabel("Show all trees"), h.Title("Show all trees"),
         h.OnClick(Message.SelectedGraphRoot({ id: null })),
-      ], ["×"]),
+      ], ["×"])]),
     ])] : []),
     h.div([h.Class("graph__toolbar-end")], [
       h.p([h.Class("graph__count"), h.Role("status")], [summary]),
