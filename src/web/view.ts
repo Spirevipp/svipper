@@ -4,17 +4,12 @@ import { TaskPriority } from "../api"
 import { chatsView } from "./chats-view"
 import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { EnableGraphNavigation } from "./graph-navigation"
+import { graphTaskCardId, graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
-import { statusLabels, taskStatus } from "./task-status"
+import { priorityLabels, statusLabels, taskStatus } from "./task-status"
 import { newThreadView, threadView } from "./thread-view"
-
-const priorityLabels = {
-  low: "Low",
-  normal: "Normal",
-  high: "High",
-}
 
 const graphToolbar = (
   model: Model, taskCount: number, hasFollowUps: boolean, h: HtmlBuilder<Message>,
@@ -121,17 +116,22 @@ const graphView = (
     ),
     ...taskCards.map(({ task, waiting, position, fade }) => {
       const active = task.id === selected
+      const expanded = task.id === model.graphPreviewTaskId
       const status = taskStatus(task, waiting)
       const tone = status.replaceAll("_", "-")
       return h.button(
         [
           h.Key(task.id),
           h.Type("button"),
+          h.Id(graphTaskCardId(task.id)),
           h.Class(`task-node${fade}`),
           h.Title(task.title),
           h.AriaPressed(String(active)),
+          h.AriaHasPopup("dialog"),
+          h.AriaExpanded(expanded),
+          ...(expanded ? [h.AriaControls(graphTaskPreviewId)] : []),
           position,
-          h.OnClick(Message.SelectedTask({ id: task.id })),
+          h.OnClick(Message.ClickedGraphTask({ id: task.id })),
         ],
         [
           h.strong([h.Class("task-node__title")], [task.title]),
@@ -278,6 +278,7 @@ const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html =
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const layout = layoutGraph(model.tasks)
   const tree = model.graphRootId === null ? null : graphTree(layout, model.graphRootId)
+  const preview = (tree ?? layout).nodes.find(({ task }) => task.id === model.graphPreviewTaskId)
 
   return h.main([h.Class("workspace workspace--graph"), h.AriaLabel("Task graph")], [
     ...(model.loadState === "failed"
@@ -286,6 +287,9 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
     h.section([h.Class("panel graph"), h.AriaLabel("Dependencies")], [
       graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, (tree?.edges ?? layout.edges).some((edge) => edge.followUp), h),
       graphView(model, layout, tree, h),
+      ...(preview === undefined ? [] : [
+        graphTaskPreview(preview.task, taskStatus(preview.task, preview.waiting), model.tasks, h),
+      ]),
     ]),
   ])
 }

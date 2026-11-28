@@ -9,6 +9,8 @@ export const statusLabels = {
   done: "Complete",
 }
 
+export const priorityLabels = { low: "Low", normal: "Normal", high: "High" }
+
 export const taskStatus = (task: Task, waiting: boolean): Task["status"] =>
   task.status !== "done" && waiting ? "blocked" : task.status
 

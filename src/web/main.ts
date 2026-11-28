@@ -112,6 +112,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
   model: {
     theme, page: "graph", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     graphTransition: { version: 0, active: false, fromRootId: null },
+    graphPreviewTaskId: null,
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
@@ -131,6 +132,7 @@ const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   ...model, tasks,
   graphRootId: validGraphRoot(tasks, model.graphRootId),
   graphTaskId: tasks.some(({ id }) => id === model.graphTaskId) ? model.graphTaskId : null,
+  graphPreviewTaskId: null,
   graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
 })
 
@@ -154,6 +156,7 @@ const openThread = (model: Model, id: string) => {
   return {
     model: {
       ...model, page: "chats" as const, draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
+      graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
         id, messages: [], loadState: "loading" as const, reply: "", requestId: null, sending: false, error: null,
@@ -215,6 +218,7 @@ export const update = (model: Model, message: Message) =>
       if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
         ...model, page, thread: null, draft: null, error: null, graphTaskId: null,
+        graphPreviewTaskId: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
@@ -325,11 +329,18 @@ export const update = (model: Model, message: Message) =>
         active: true,
         fromRootId: model.graphTransition.active ? null : model.graphRootId,
       }
-      return { model: { ...model, graphRootId, graphTransition } }
+      return { model: { ...model, graphRootId, graphTransition, graphPreviewTaskId: null } }
     },
     ClickedRefresh: () => hasActiveTaskAction(model) || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
+    ClickedGraphTask: ({ id }) => {
+      if (model.page !== "graph" || model.graphTransition.active || !model.tasks.some((task) => task.id === id)) return { model }
+      if (model.graphPreviewTaskId === id) return openThread(model, id)
+      return { model: { ...model, graphTaskId: id, graphPreviewTaskId: id } }
+    },
+    DismissedGraphTaskPreview: ({ id }) => model.graphPreviewTaskId === id
+      ? { model: { ...model, graphPreviewTaskId: null } } : { model },
     SelectedTask: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread?.id === id || !model.tasks.some((task) => task.id === id)) return { model }
