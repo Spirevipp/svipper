@@ -69,6 +69,7 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
   const panel = viewport.parentElement
   const toolbar = panel?.querySelector(".graph__toolbar")
   const rootSelect = toolbar?.querySelector(".graph__root-select")
+  const rootClear = toolbar?.querySelector(".graph__root-clear")
   const zoomOut = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="out"]')
   const reset = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="reset"]')
   const zoomIn = toolbar?.querySelector<HTMLButtonElement>('[data-graph-zoom="in"]')
@@ -192,9 +193,9 @@ const setupNavigation = (viewport: HTMLElement, signal: AbortSignal, scene: Scen
     else void travel(target, 460, startMotion())
   }, { signal })
 
-  toolbar.addEventListener("change", (event) => {
-    if (event.target === rootSelect) cameras.set(panel, { version: version + 1, transitioning: true, camera: readCamera() })
-  }, { capture: true, signal })
+  const saveCamera = () => cameras.set(panel, { version: version + 1, transitioning: true, camera: readCamera() })
+  rootSelect.addEventListener("change", saveCamera, { capture: true, signal })
+  rootClear?.addEventListener("click", saveCamera, { capture: true, signal })
 
   const touches = new Map<number, Point>()
   let tapOrigin: Point | null = null

@@ -21,19 +21,26 @@ const graphToolbar = (
     ? `${roots.length} ${roots.length === 1 ? "root" : "roots"} · ${taskSummary}`
     : taskSummary
   return h.div([h.Class("graph__toolbar")], [
-    ...(taskCount > 0 ? [h.label([h.Class("graph__root-filter")], [
-      h.span([h.Class("graph__root-label")], ["Graph root"]),
-      h.select([
-        h.Class("task-field__control graph__root-select"),
-        h.Value(model.graphRootId ?? ""),
-        h.Disabled(roots.length === 0),
-        h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
-      ], [
-        h.option([h.Value(""), h.Selected(model.graphRootId === null)], ["All trees"]),
-        ...roots.map(({ id, title }) => h.option([
-          h.Key(id), h.Value(id), h.Selected(id === model.graphRootId),
-        ], [title])),
+    ...(taskCount > 0 ? [h.div([h.Class("graph__root-controls")], [
+      h.label([h.Class("graph__root-filter")], [
+        h.span([h.Class("graph__root-label")], ["Graph root"]),
+        h.select([
+          h.Class("task-field__control graph__root-select"),
+          h.Value(model.graphRootId ?? ""),
+          h.Disabled(roots.length === 0),
+          h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
+        ], [
+          h.option([h.Value(""), h.Selected(model.graphRootId === null)], ["All trees"]),
+          ...roots.map(({ id, title }) => h.option([
+            h.Key(id), h.Value(id), h.Selected(id === model.graphRootId),
+          ], [title])),
+        ]),
       ]),
+      h.button([
+        h.Class("button button--compact graph__root-clear"), h.Type("button"),
+        h.AriaLabel("Show all trees"), h.Title("Show all trees"), h.Disabled(model.graphRootId === null),
+        h.OnClick(Message.SelectedGraphRoot({ id: null })),
+      ], ["×"]),
     ])] : []),
     h.div([h.Class("graph__toolbar-end")], [
       h.p([h.Class("graph__count"), h.Role("status")], [summary]),
