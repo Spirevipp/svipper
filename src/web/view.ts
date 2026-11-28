@@ -9,6 +9,7 @@ import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
+import { TrackTabIndicator } from "./tab-indicator"
 import { priorityLabels, taskStatus } from "./task-status"
 import { newThreadView } from "./thread-view"
 
@@ -341,7 +342,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),
         h.div([h.Class("app__header-controls")], [
-          h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views")], Page.literals.map((page) =>
+          h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.map((page) =>
             h.button([
               h.Key(page),
               h.Class("app__tab"),

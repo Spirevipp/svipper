@@ -113,6 +113,7 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   SettingsEvent: { event: SettingsMessage },
   SelectedPage: { page: Page },
+  TrackedTabIndicator: {},
   ChangedImprovePrompt: { prompt: Schema.String },
   SubmittedImprove: {},
   RefreshImprove: {},

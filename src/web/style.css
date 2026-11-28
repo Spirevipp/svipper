@@ -120,7 +120,21 @@
   margin-inline-start: auto;
 }
 
-.app__nav { display: flex; align-self: stretch; gap: 0.3rem; }
+.app__nav { position: relative; display: flex; align-self: stretch; gap: 0.3rem; }
+
+.app__nav[data-tab-indicator]::after {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  width: var(--tab-indicator-width);
+  height: 2px;
+  background-color: var(--selection);
+  translate: var(--tab-indicator-x) calc(var(--tab-indicator-bottom) - 100%);
+  content: "";
+  pointer-events: none;
+  transition: translate 220ms cubic-bezier(0.22, 0.8, 0.25, 1), width 220ms cubic-bezier(0.22, 0.8, 0.25, 1);
+}
 
 .app__tab {
   position: relative;
@@ -135,14 +149,14 @@
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 150ms ease, border-bottom-color 150ms ease;
+  transition: color 150ms ease;
 }
 
 .app__tab::before {
   position: absolute;
   z-index: -1;
-  inset: 0.55rem 0 0.45rem;
-  border-radius: 0.35rem;
+  inset: 0.55rem 0 0;
+  border-radius: 0.35rem 0.35rem 0 0;
   background-color: var(--tab-background, transparent);
   content: "";
   transition: background-color 150ms ease;
@@ -151,7 +165,6 @@
 .app__tab:is(:hover, :focus-visible) { --tab-background: var(--hover); color: var(--text); }
 .app__tab[aria-pressed="true"] {
   --tab-background: color-mix(in srgb, var(--selection) 14%, transparent);
-  border-bottom-color: var(--selection);
   color: var(--selection);
 }
 .app__tab[aria-pressed="true"]:is(:hover, :focus-visible) {
@@ -1050,6 +1063,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .app__nav[data-tab-indicator]::after { transition: none; }
   .app__tab, .app__tab::before { transition: none; }
   .app__page { animation: none; }
   .dropdown::picker(select), .dropdown::picker-icon, .dropdown__chevron { transition: none; }
