@@ -415,10 +415,12 @@
 }
 .graph-preview__close { flex: none; min-width: 2rem; padding-inline: 0.4rem; font-size: 1rem; }
 .graph-preview__summary {
-  display: grid;
-  gap: 0.5rem;
   min-height: 0;
   overflow: auto;
+}
+.graph-preview__summary-content {
+  display: grid;
+  gap: 0.5rem;
   padding: 0.65rem;
   color: var(--muted);
   font-size: 0.8rem;
@@ -549,7 +551,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior-y: none;
   scrollbar-width: none;
 }
 .chats__groups::-webkit-scrollbar { display: none; }
@@ -645,16 +646,23 @@
 }
 
 .chats__conversation {
-  display: grid;
   grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+}
+.chats__conversation-content {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 0.85rem;
   min-width: 0;
   min-height: 0;
+  height: 100%;
 }
 .chats__conversation--slide-in { animation: 270ms cubic-bezier(0.2, 0.65, 0.3, 1) 55ms both chats-conversation-in; }
-.chats__conversation--with-details { grid-template-columns: minmax(0, 1fr) clamp(16rem, 22vw, 20rem); }
+.chats__conversation--with-details .chats__conversation-content {
+  grid-template-columns: minmax(0, 1fr) clamp(16rem, 22vw, 20rem);
+}
 
 .chats--expanding .thread { opacity: 0; }
 .chats--expanding .chats__sidebar { animation: 200ms ease-out 115ms both chats-sidebar-appear; }
@@ -737,14 +745,13 @@
 .thread__chat-menu-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .thread__chat-menu-select:enabled { cursor: pointer; }
 .thread__chat-strip {
-  display: flex;
   flex: 1 1 0;
-  gap: 0.25rem;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
 }
+.thread__chat-titles { display: flex; gap: 0.25rem; width: max-content; min-width: 100%; }
 .thread__chat-title, .thread__new-chat { flex: none; white-space: nowrap; }
 .thread__chat-title { border-color: transparent; background: transparent; color: var(--muted); }
 .thread__chat-title:focus-visible { outline-offset: -2px; }
@@ -753,7 +760,8 @@
 .thread__context[open] { flex-basis: 100%; }
 .thread__context-toggle { width: max-content; color: var(--muted); cursor: pointer; font-size: 0.8rem; }
 .thread__context-toggle:hover { color: var(--text); }
-.thread__context-content { max-height: 22dvh; margin: 0.5rem 0 0; overflow: auto; font-size: 0.83rem; }
+.thread__context-scroll { max-height: 22dvh; margin-block-start: 0.5rem; overflow: auto; }
+.thread__context-content { margin: 0; font-size: 0.83rem; }
 .thread__context-content dt { margin-block-start: 0.4rem; color: var(--muted); font-weight: 650; }
 .thread__context-content dd { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread__title {
@@ -764,13 +772,15 @@
   overflow-wrap: anywhere;
 }
 .thread__relations {
+  max-height: 6rem;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.thread__relations-content {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1.2rem;
-  max-height: 6rem;
-  overflow: auto;
   padding: 0.55rem 0 0.1rem;
-  border-top: 1px solid var(--line);
 }
 .thread__relation { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; font-size: 0.78rem; color: var(--muted); }
 .thread__related-list { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; min-width: 0; margin: 0; padding: 0; list-style: none; }
@@ -794,7 +804,6 @@
   flex-direction: column-reverse;
   min-height: 0;
   overflow: hidden scroll;
-  overscroll-behavior-y: none;
   background: var(--inset);
 }
 .thread__history:focus-visible { outline-offset: -3px; }
@@ -891,10 +900,11 @@
 }
 
 @media (max-width: 66rem) {
-  .chats__conversation--with-details {
+  .chats__conversation--with-details { container-type: size; overflow: auto; }
+  .chats__conversation--with-details .chats__conversation-content {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(26rem, 1fr) auto;
-    overflow: auto;
+    grid-template-rows: max(26rem, 100cqh) auto;
+    height: auto;
   }
 }
 

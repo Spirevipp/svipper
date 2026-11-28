@@ -130,10 +130,12 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
       ...(source !== undefined || blocking.length > 0 || followUps.length > 0 ? [
-        h.div([h.Class("thread__relations"), h.Inert(busy)], [
-          ...(source === undefined ? [] : [relatedTasks(waiting.has(source.id) ? "Waiting for source" : "Source", [source], h)]),
-          ...(blocking.length === 0 ? [] : [relatedTasks("Waiting for", blocking, h)]),
-          ...(followUps.length === 0 ? [] : [relatedTasks("Follow-ups", followUps, h)]),
+        h.div([h.Class("thread__relations"), h.Inert(busy), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+          h.div([h.Class("thread__relations-content")], [
+            ...(source === undefined ? [] : [relatedTasks(waiting.has(source.id) ? "Waiting for source" : "Source", [source], h)]),
+            ...(blocking.length === 0 ? [] : [relatedTasks("Waiting for", blocking, h)]),
+            ...(followUps.length === 0 ? [] : [relatedTasks("Follow-ups", followUps, h)]),
+          ]),
         ]),
       ] : []),
       h.div([h.Class("thread__chat-controls")], [
@@ -152,23 +154,28 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
             h.Key(id), h.Value(id), h.Selected(id === thread.chatId),
           ], [label]))),
         ])] : []),
-        h.div([h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles")], chatOptions.map(([id, label]) =>
-          h.button([
-            h.Key(id), h.Class("button button--compact thread__chat-title"), h.Type("button"), h.Disabled(busy),
-            ...(id === thread.chatId ? [h.AriaCurrent("true")] : []),
-            h.OnClick(Message.SelectedTaskChat({ id })),
-          ], [label]),
-        )),
+        h.div([
+          h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles"), h.OnMount(EnableScrollBounce({ mode: "horizontal" })),
+        ], [
+          h.div([h.Class("thread__chat-titles")], chatOptions.map(([id, label]) => h.button([
+              h.Key(id), h.Class("button button--compact thread__chat-title"), h.Type("button"), h.Disabled(busy),
+              ...(id === thread.chatId ? [h.AriaCurrent("true")] : []),
+              h.OnClick(Message.SelectedTaskChat({ id })),
+            ], [label]),
+          )),
+        ]),
         ...(hasContext ? [
           h.details([h.Key(thread.chatId ?? "context"), h.Class("thread__context")], [
             h.summary([h.Class("thread__context-toggle")], ["Chat context"]),
-            h.dl([h.Class("thread__context-content")], [
-              ...(context.description.trim() === "" ? [] : [
-                h.dt([], ["Task description"]), h.dd([], [context.description]),
-              ]),
-              ...context.summaries.flatMap(({ chatId, summary }) => [
-                h.dt([h.Key(`${chatId}-title`)], [`${chatLabels.get(chatId) ?? "Earlier chat"} summary`]),
-                h.dd([h.Key(chatId)], [summary]),
+            h.div([h.Class("thread__context-scroll"), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+              h.dl([h.Class("thread__context-content")], [
+                ...(context.description.trim() === "" ? [] : [
+                  h.dt([], ["Task description"]), h.dd([], [context.description]),
+                ]),
+                ...context.summaries.flatMap(({ chatId, summary }) => [
+                  h.dt([h.Key(`${chatId}-title`)], [`${chatLabels.get(chatId) ?? "Earlier chat"} summary`]),
+                  h.dd([h.Key(chatId)], [summary]),
+                ]),
               ]),
             ]),
           ]),
@@ -178,7 +185,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
     h.div([
       h.Key(thread.chatId ?? "history"), h.Class("thread__history"),
       h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0),
-      h.OnMount(EnableScrollBounce({ fromBottom: true })),
+      h.OnMount(EnableScrollBounce({ mode: "history" })),
     ], [
       h.div([h.Class("thread__history-content")], [
         ...(thread.loadState === "ready" && thread.messages.length > 0 ? [

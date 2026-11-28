@@ -5,6 +5,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { TaskId, type Task } from "../api"
 import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
+import { EnableScrollBounce } from "./scroll-bounce"
 import { taskStatusTag } from "./status-tag"
 import { priorityLabels } from "./task-status"
 
@@ -143,17 +144,19 @@ export const graphTaskPreview = (
         h.Class("button button--compact graph-preview__close"), h.Type("button"), h.AriaLabel("Close task preview"),
       ], ["×"]),
     ]),
-    h.div([h.Class("graph-preview__summary")], [
-      h.div([h.Class("graph-preview__meta")], [
-        taskStatusTag(status, h),
-        h.span([], [`${priorityLabels[task.priority]} priority`]),
+    h.div([h.Class("graph-preview__summary"), h.Tabindex(0), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+      h.div([h.Class("graph-preview__summary-content")], [
+        h.div([h.Class("graph-preview__meta")], [
+          taskStatusTag(status, h),
+          h.span([], [`${priorityLabels[task.priority]} priority`]),
+        ]),
+        ...(task.description ? [h.p([h.Class("graph-preview__description")], [task.description])] : []),
+        ...(source === undefined ? [] : [h.p([], [h.strong([], ["Source "]), source.title])]),
+        ...(status === "blocked" && waitingFor.length > 0 ? [
+          h.p([], [h.strong([], ["Waiting for "]), waitingFor.map(({ title }) => title).join(", ")]),
+        ] : []),
+        ...(task.tags.length === 0 ? [] : [h.p([], [h.strong([], ["Tags "]), task.tags.join(", ")])]),
       ]),
-      ...(task.description ? [h.p([h.Class("graph-preview__description")], [task.description])] : []),
-      ...(source === undefined ? [] : [h.p([], [h.strong([], ["Source "]), source.title])]),
-      ...(status === "blocked" && waitingFor.length > 0 ? [
-        h.p([], [h.strong([], ["Waiting for "]), waitingFor.map(({ title }) => title).join(", ")]),
-      ] : []),
-      ...(task.tags.length === 0 ? [] : [h.p([], [h.strong([], ["Tags "]), task.tags.join(", ")])]),
     ]),
     h.div([h.Class("graph-preview__footer")], [
       h.button([

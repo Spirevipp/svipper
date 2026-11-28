@@ -8,6 +8,7 @@ import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
+import { EnableScrollBounce } from "./scroll-bounce"
 import { settingsView } from "./settings-view"
 import { priorityLabels, taskStatus } from "./task-status"
 import { newThreadView } from "./thread-view"
@@ -174,100 +175,106 @@ const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html =
   const busy = model.taskAction !== "idle"
   const removing = model.taskAction === "removing"
   const showConfirmation = model.taskAction === "confirmingRemoval" || removing
-  return h.aside([h.Class("panel task-editor"), h.AriaLabel("Task details")], [
-    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
-    h.form([h.Class("task-editor__form"), h.Key(draft.id), h.OnSubmit(Message.SubmittedTask())], [
-      h.fieldset([h.Class("task-editor__fields"), h.Disabled(busy)], [
-        titleInput(draft, h),
-        h.label([h.Class("task-field")], [
-          h.span([], ["Description"]),
-          h.textarea([
-            h.Class("task-field__control task-field__control--multiline"),
-            h.Value(draft.description),
-            h.Maxlength(10_000),
-            h.OnInput((value) => Message.ChangedText({ field: "description", value })),
+  return h.aside([
+    h.Class("panel task-editor"), h.AriaLabel("Task details"), h.OnMount(EnableScrollBounce({ mode: "vertical" })),
+  ], [
+    h.div([], [
+      h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
+      h.form([h.Class("task-editor__form"), h.Key(draft.id), h.OnSubmit(Message.SubmittedTask())], [
+        h.fieldset([h.Class("task-editor__fields"), h.Disabled(busy)], [
+          titleInput(draft, h),
+          h.label([h.Class("task-field")], [
+            h.span([], ["Description"]),
+            h.textarea([
+              h.Class("task-field__control task-field__control--multiline"),
+              h.Value(draft.description),
+              h.Maxlength(10_000),
+              h.OnInput((value) => Message.ChangedText({ field: "description", value })),
+            ]),
           ]),
-        ]),
-        h.label([h.Class("task-field")], [
-          h.span([], ["Priority"]),
-          h.select(
-            [
+          h.label([h.Class("task-field")], [
+            h.span([], ["Priority"]),
+            h.select(
+              [
+                h.Class("task-field__control"),
+                h.Value(draft.priority),
+                h.OnChange((value) => Message.ChangedPriority({
+                  value: TaskPriority.literals.find((priority) => priority === value) ?? draft.priority,
+                })),
+              ],
+              TaskPriority.literals.map((priority) =>
+                h.option([h.Value(priority), h.Selected(priority === draft.priority)], [priorityLabels[priority]])),
+            ),
+          ]),
+          h.label([h.Class("task-field")], [
+            h.span([], ["Tags"]),
+            h.input([
               h.Class("task-field__control"),
-              h.Value(draft.priority),
-              h.OnChange((value) => Message.ChangedPriority({
-                value: TaskPriority.literals.find((priority) => priority === value) ?? draft.priority,
-              })),
-            ],
-            TaskPriority.literals.map((priority) =>
-              h.option([h.Value(priority), h.Selected(priority === draft.priority)], [priorityLabels[priority]])),
-          ),
-        ]),
-        h.label([h.Class("task-field")], [
-          h.span([], ["Tags"]),
-          h.input([
-            h.Class("task-field__control"),
-            h.Type("text"),
-            h.Value(draft.tags),
-            h.AriaDescribedBy("tag-hint"),
-            h.OnInput((value) => Message.ChangedText({ field: "tags", value })),
+              h.Type("text"),
+              h.Value(draft.tags),
+              h.AriaDescribedBy("tag-hint"),
+              h.OnInput((value) => Message.ChangedText({ field: "tags", value })),
+            ]),
+            h.span([h.Id("tag-hint"), h.Class("task-field__hint")], ["Separate tags with commas."]),
           ]),
-          h.span([h.Id("tag-hint"), h.Class("task-field__hint")], ["Separate tags with commas."]),
+          h.fieldset([h.Class("task-editor__prerequisites")], [
+            h.legend([h.Class("task-editor__legend")], ["Prerequisites"]),
+            prerequisites.length === 0
+              ? h.p([h.Class("task-editor__prerequisite-hint")], ["No other tasks available."])
+              : h.div([h.Class("task-editor__prerequisite-list"), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+                h.div([], prerequisites.map((task) =>
+                  h.label([h.Key(task.id), h.Class("task-editor__prerequisite")], [
+                    h.input([
+                      h.Class("task-editor__prerequisite-checkbox"),
+                      h.Type("checkbox"),
+                      h.Checked(draft.prerequisiteIds.includes(task.id)),
+                      h.OnChange(() => Message.ToggledPrerequisite({ id: task.id })),
+                    ]),
+                    h.span([], [task.title]),
+                  ]))),
+              ]),
+          ]),
         ]),
-        h.fieldset([h.Class("task-editor__prerequisites")], [
-          h.legend([h.Class("task-editor__legend")], ["Prerequisites"]),
-          prerequisites.length === 0
-            ? h.p([h.Class("task-editor__prerequisite-hint")], ["No other tasks available."])
-            : h.div([h.Class("task-editor__prerequisite-list")], prerequisites.map((task) =>
-              h.label([h.Key(task.id), h.Class("task-editor__prerequisite")], [
-                h.input([
-                  h.Class("task-editor__prerequisite-checkbox"),
-                  h.Type("checkbox"),
-                  h.Checked(draft.prerequisiteIds.includes(task.id)),
-                  h.OnChange(() => Message.ToggledPrerequisite({ id: task.id })),
-                ]),
-                h.span([], [task.title]),
-              ]))),
+        ...(model.error === null ? [] : [h.p([h.Class("task-editor__error"), h.Role("alert")], [model.error])]),
+        ...(showConfirmation ? [h.p([
+          h.Id("task-removal-confirmation"), h.Class("task-editor__confirmation"), h.Role("alert"),
+        ], ["Remove this task, its chat messages, and its links?", ...(model.dirty ? [" Unsaved changes will be discarded."] : [])])] : []),
+        h.div([h.Class("task-editor__actions")], showConfirmation ? [
+          h.button([
+            h.Key("cancel-removal"),
+            h.Type("button"),
+            h.Class("button"),
+            h.Autofocus(true),
+            h.Disabled(removing),
+            h.OnClick(Message.CancelledTaskRemoval()),
+          ], ["Cancel"]),
+          h.button([
+            h.Key("confirm-removal"),
+            h.Type("button"),
+            h.Class("button button--danger"),
+            h.AriaDescribedBy("task-removal-confirmation"),
+            h.Disabled(removing),
+            h.OnClick(Message.ConfirmedTaskRemoval()),
+          ], [removing ? "Removing…" : "Remove task"]),
+        ] : [
+          h.button([
+            h.Type("submit"),
+            h.Class("button button--primary"),
+            h.Disabled(!model.dirty || busy || model.loadState === "loading"),
+          ], [model.taskAction === "saving" ? "Saving…" : "Save task"]),
+          h.button([
+            h.Type("button"),
+            h.Class("button"),
+            h.Disabled(busy),
+            h.OnClick(Message.ClosedEditor()),
+          ], [model.dirty ? "Discard changes" : "Close"]),
+          h.button([
+            h.Type("button"),
+            h.Class("button button--danger"),
+            h.Disabled(busy || model.loadState === "loading"),
+            h.OnClick(Message.ClickedRemoveTask()),
+          ], ["Remove"]),
         ]),
-      ]),
-      ...(model.error === null ? [] : [h.p([h.Class("task-editor__error"), h.Role("alert")], [model.error])]),
-      ...(showConfirmation ? [h.p([
-        h.Id("task-removal-confirmation"), h.Class("task-editor__confirmation"), h.Role("alert"),
-      ], ["Remove this task, its chat messages, and its links?", ...(model.dirty ? [" Unsaved changes will be discarded."] : [])])] : []),
-      h.div([h.Class("task-editor__actions")], showConfirmation ? [
-        h.button([
-          h.Key("cancel-removal"),
-          h.Type("button"),
-          h.Class("button"),
-          h.Autofocus(true),
-          h.Disabled(removing),
-          h.OnClick(Message.CancelledTaskRemoval()),
-        ], ["Cancel"]),
-        h.button([
-          h.Key("confirm-removal"),
-          h.Type("button"),
-          h.Class("button button--danger"),
-          h.AriaDescribedBy("task-removal-confirmation"),
-          h.Disabled(removing),
-          h.OnClick(Message.ConfirmedTaskRemoval()),
-        ], [removing ? "Removing…" : "Remove task"]),
-      ] : [
-        h.button([
-          h.Type("submit"),
-          h.Class("button button--primary"),
-          h.Disabled(!model.dirty || busy || model.loadState === "loading"),
-        ], [model.taskAction === "saving" ? "Saving…" : "Save task"]),
-        h.button([
-          h.Type("button"),
-          h.Class("button"),
-          h.Disabled(busy),
-          h.OnClick(Message.ClosedEditor()),
-        ], [model.dirty ? "Discard changes" : "Close"]),
-        h.button([
-          h.Type("button"),
-          h.Class("button button--danger"),
-          h.Disabled(busy || model.loadState === "loading"),
-          h.OnClick(Message.ClickedRemoveTask()),
-        ], ["Remove"]),
       ]),
     ]),
   ])
@@ -328,7 +335,10 @@ const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page]} · Svipper`,
-  body: h.div([h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" || model.page === "chats" ? ` app--${model.page}` : ""}`)], [
+  body: h.div([
+    h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" || model.page === "chats" ? ` app--${model.page}` : ""}`),
+    h.OnMount(EnableScrollBounce({ mode: "page" })),
+  ], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
         h.span([h.Class("app__brand")], ["Svipper"]),

@@ -84,7 +84,7 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
           ], ["×"]),
         ]),
       ]),
-      h.div([h.Key("chat-groups"), h.Class("chats__groups"), h.Tabindex(0), h.OnMount(EnableScrollBounce({ fromBottom: false }))], [
+      h.div([h.Key("chat-groups"), h.Class("chats__groups"), h.Tabindex(0), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
         h.div([h.Class("chats__groups-content")], [
           ...(model.loadState === "loading" && !showSections
             ? [h.p([h.Class("chats__loading"), h.Role("status")], ["Loading tasks…"])]
@@ -132,13 +132,18 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
       ]),
     ]),
     ...(thread === null ? [] : [
-      h.div([h.Class(`chats__conversation${editor === null ? "" : " chats__conversation--with-details"}${thread.entrance === "slide" ? " chats__conversation--slide-in" : ""}`)], [
-        threadView(model, thread, h),
-        ...(editor === null ? [] : [editor]),
-        ...(origin === null || activeTask === undefined ? [] : [
-          graphChatExpansion(
-            origin, activeTask, taskStatus(activeTask, unmetPrerequisites(activeTask, byId).length > 0), model.threadVersion, h,
-          ),
+      h.div([
+        h.Class(`chats__conversation${editor === null ? "" : " chats__conversation--with-details"}${thread.entrance === "slide" ? " chats__conversation--slide-in" : ""}`),
+        h.OnMount(EnableScrollBounce({ mode: "vertical" })),
+      ], [
+        h.div([h.Class("chats__conversation-content")], [
+          threadView(model, thread, h),
+          ...(editor === null ? [] : [editor]),
+          ...(origin === null || activeTask === undefined ? [] : [
+            graphChatExpansion(
+              origin, activeTask, taskStatus(activeTask, unmetPrerequisites(activeTask, byId).length > 0), model.threadVersion, h,
+            ),
+          ]),
         ]),
       ]),
     ]),
