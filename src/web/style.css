@@ -122,30 +122,51 @@
   margin-inline-start: auto;
 }
 
-.app__nav { position: relative; display: flex; align-self: stretch; gap: 0.3rem; }
+.app__nav {
+  --tab-highlight-inset: 0.55rem;
+  --tab-underline-height: 2px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-self: stretch;
+  gap: 0.3rem;
+}
+
+.app__nav:has(.app__tab[aria-pressed="true"]:is(:hover, :focus-visible)) {
+  --tab-indicator-background: color-mix(in srgb, var(--selection) 21%, transparent);
+}
+.app__nav:has(.app__tab[aria-pressed="true"]:active) {
+  --tab-indicator-background: color-mix(in srgb, var(--selection) 30%, transparent);
+  --tab-indicator-background-duration: 0s;
+}
 
 .app__nav[data-tab-indicator]::after {
   position: absolute;
-  z-index: 1;
+  z-index: -1;
   top: 0;
   left: 0;
   width: var(--tab-indicator-width);
-  height: 2px;
-  background-color: var(--selection);
+  height: calc(var(--tab-indicator-height) - var(--tab-highlight-inset));
+  box-sizing: border-box;
+  border-bottom: var(--tab-underline-height) solid var(--selection);
+  border-radius: 0.35rem 0.35rem 0 0;
+  background-color: var(--tab-indicator-background, color-mix(in srgb, var(--selection) 14%, transparent));
   translate: var(--tab-indicator-x) calc(var(--tab-indicator-bottom) - 100%);
   content: "";
   pointer-events: none;
   transition:
     translate var(--tab-transition-duration) var(--tab-transition-easing),
-    width var(--tab-transition-duration) var(--tab-transition-easing);
+    width var(--tab-transition-duration) var(--tab-transition-easing),
+    height var(--tab-transition-duration) var(--tab-transition-easing),
+    background-color var(--tab-indicator-background-duration, 150ms) ease;
 }
 
 .app__tab {
   position: relative;
   isolation: isolate;
   border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 0.7rem 0.65rem calc(0.7rem - 2px);
+  border-bottom: var(--tab-underline-height) solid transparent;
+  padding: 0.7rem 0.65rem calc(0.7rem - var(--tab-underline-height));
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -159,25 +180,21 @@
 .app__tab::before {
   position: absolute;
   z-index: -1;
-  inset: 0.55rem 0 0;
+  inset: var(--tab-highlight-inset) 0 0;
   border-radius: 0.35rem 0.35rem 0 0;
   background-color: var(--tab-background, transparent);
   content: "";
   transition: background-color 150ms ease;
 }
 
-.app__tab:is(:hover, :focus-visible) { --tab-background: var(--hover); color: var(--text); }
-.app__tab[aria-pressed="true"] {
-  --tab-background: color-mix(in srgb, var(--selection) 14%, transparent);
-  color: var(--selection);
+.app__tab[aria-pressed="false"]:is(:hover, :focus-visible) {
+  --tab-background: var(--hover);
+  color: var(--text);
 }
-.app__tab[aria-pressed="true"]:is(:hover, :focus-visible) {
-  --tab-background: color-mix(in srgb, var(--selection) 21%, transparent);
-}
-.app__tab:active, .app__tab[aria-pressed="true"]:active {
-  --tab-background: color-mix(in srgb, var(--selection) 30%, transparent);
-  transition-duration: 0s;
-}
+.app__tab[aria-pressed="true"] { color: var(--selection); }
+.app__tab[aria-pressed="false"]:active { --tab-background: color-mix(in srgb, var(--selection) 30%, transparent); }
+.app__tab:active { transition-duration: 0s; }
+.app__tab[aria-pressed="true"]::before,
 .app__tab:active::before { transition-duration: 0s; }
 
 .app--from-left, .app--from-right { overflow-x: clip; }

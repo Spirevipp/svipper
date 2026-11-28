@@ -13,6 +13,7 @@ const trackTabIndicator = (nav: HTMLElement) => {
     nav.style.setProperty("--tab-indicator-x", `${tab.left - bounds.left}px`)
     nav.style.setProperty("--tab-indicator-bottom", `${tab.bottom - bounds.top}px`)
     nav.style.setProperty("--tab-indicator-width", `${tab.width}px`)
+    nav.style.setProperty("--tab-indicator-height", `${tab.height}px`)
   }
 
   align()
