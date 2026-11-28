@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { Mount } from "foldkit"
 
 import { Message } from "./model"
@@ -6,10 +6,21 @@ import { Message } from "./model"
 const maximumStretch = 56
 const wheelReleaseDelay = 75
 
-const enableBounce = (viewport: HTMLElement, content: HTMLElement) => {
+const followNewMessages = (viewport: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
+  let atBottom = viewport.scrollTop >= -1
+  viewport.addEventListener("scroll", () => { atBottom = viewport.scrollTop >= -1 }, { signal })
+  const observer = new MutationObserver(() => {
+    if (atBottom) viewport.scrollTop = 0
+  })
+  observer.observe(content, { childList: true, subtree: true })
+  return observer
+}
+
+const enableBounce = (viewport: HTMLElement, content: HTMLElement, fromBottom: boolean) => {
   const listeners = new AbortController()
   const { signal } = listeners
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+  const messageObserver = fromBottom ? followNewMessages(viewport, content, signal) : undefined
   let target = 0
   let position = 0
   let velocity = 0
@@ -21,7 +32,7 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement) => {
   const animate = (time: number) => {
     const elapsed = previousFrame === null ? 0.016 : Math.min(0.032, (time - previousFrame) / 1000)
     previousFrame = time
-    // A spring pulls the list back to rest with a small, damped overshoot.
+    // A spring pulls the content back to rest with a small, damped overshoot.
     velocity += ((target - position) * 260 - velocity * 23) * elapsed
     position += velocity * elapsed
     if (Math.abs(target - position) < 0.15 && Math.abs(velocity) < 1) {
@@ -41,9 +52,11 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement) => {
   }
 
   const pullAtEdge = (delta: number) => {
-    const bottom = content.offsetHeight - viewport.clientHeight
-    if (reducedMotion.matches || bottom <= 1 || delta === 0) return false
-    const atEdge = delta < 0 ? viewport.scrollTop <= 1 : viewport.scrollTop >= bottom - 1
+    const distance = content.offsetHeight - viewport.clientHeight
+    if (reducedMotion.matches || distance <= 1 || delta === 0) return false
+    // A reversed flex scrollport starts at the bottom and scrolls upward with negative offsets.
+    const scrollOffset = viewport.scrollTop + (fromBottom ? distance : 0)
+    const atEdge = delta < 0 ? scrollOffset <= 1 : scrollOffset >= distance - 1
     if (!atEdge) return false
     const stretch = target * delta < 0 ? target : 0
     const resistance = 0.38 * (1 - Math.abs(stretch) / maximumStretch)
@@ -94,22 +107,24 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement) => {
 
   return () => {
     listeners.abort()
+    messageObserver?.disconnect()
     clearTimeout(wheelTimeout)
     cancelAnimationFrame(frame)
     content.style.transform = ""
   }
 }
 
-export const EnableChatsBounce = Mount.define("EnableChatsBounce", {
-  messages: [Message.EnabledChatsBounce],
-  execute: ({ element }) => Effect.gen(function*() {
+export const EnableScrollBounce = Mount.define("EnableScrollBounce", {
+  args: { fromBottom: Schema.Boolean },
+  messages: [Message.EnabledScrollBounce],
+  execute: ({ element, fromBottom }) => Effect.gen(function*() {
     const content = element.firstElementChild
     if (element instanceof HTMLElement && content instanceof HTMLElement) {
       yield* Effect.acquireRelease(
-        Effect.sync(() => enableBounce(element, content)),
+        Effect.sync(() => enableBounce(element, content, fromBottom)),
         (cleanup) => Effect.sync(cleanup),
       )
     }
-    return Message.EnabledChatsBounce()
+    return Message.EnabledScrollBounce()
   }),
 })

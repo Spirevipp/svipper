@@ -2,6 +2,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ThreadRelation, ThreadTextLimit, type Task } from "../api"
 import { Message, type Model } from "./model"
+import { EnableScrollBounce } from "./scroll-bounce"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 
@@ -174,24 +175,30 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ] : []),
       ]),
     ]),
-    h.div([h.Key(thread.chatId ?? "history"), h.Class("thread__history"), h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0)], [
-      ...(thread.loadState === "ready" && thread.messages.length > 0 ? [
-        h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
-          thread.messages.map((message) => h.li([
-            h.Key(String(message.id)), h.Class(`thread__message thread__message--${message.role}`),
-          ], [
-            h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
-            h.p([h.Class("thread__text")], [message.text]),
-          ]))),
-      ] : [
-        h.div([h.Class("thread__empty")], [
-          h.p([h.Role(thread.loadState === "failed" ? "alert" : "status")], [
-            thread.loadState === "loading" ? "Loading messages…"
-              : thread.loadState === "failed" ? "Could not load messages." : "No messages yet.",
+    h.div([
+      h.Key(thread.chatId ?? "history"), h.Class("thread__history"),
+      h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0),
+      h.OnMount(EnableScrollBounce({ fromBottom: true })),
+    ], [
+      h.div([h.Class("thread__history-content")], [
+        ...(thread.loadState === "ready" && thread.messages.length > 0 ? [
+          h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
+            thread.messages.map((message) => h.li([
+              h.Key(String(message.id)), h.Class(`thread__message thread__message--${message.role}`),
+            ], [
+              h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
+              h.p([h.Class("thread__text")], [message.text]),
+            ]))),
+        ] : [
+          h.div([h.Class("thread__empty")], [
+            h.p([h.Role(thread.loadState === "failed" ? "alert" : "status")], [
+              thread.loadState === "loading" ? "Loading messages…"
+                : thread.loadState === "failed" ? "Could not load messages." : "No messages yet.",
+            ]),
+            ...(thread.loadState === "failed" ? [h.button([
+              h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryTaskChat()),
+            ], ["Retry"])] : []),
           ]),
-          ...(thread.loadState === "failed" ? [h.button([
-            h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryTaskChat()),
-          ], ["Retry"])] : []),
         ]),
       ]),
     ]),

@@ -381,7 +381,7 @@ export const update = (model: Model, message: Message) =>
         : [...chatList.expandedTaskIds, id]
       return { model: { ...model, chatList: { ...chatList, expandedTaskIds } } }
     },
-    EnabledChatsBounce: () => ({ model }),
+    EnabledScrollBounce: () => ({ model }),
     RetriedChatActivity: () => model.chatList.loadState === "loading" ? { model } : refreshChatActivity(model),
     ReceivedChatActivity: ({ activity, version }) => version !== model.chatList.version ? { model } : ({
       model: { ...model, chatList: { ...model.chatList, activity, loadState: "ready" } },

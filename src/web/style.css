@@ -793,16 +793,32 @@
   flex: 1;
   flex-direction: column-reverse;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden scroll;
+  overscroll-behavior-y: none;
   background: var(--inset);
 }
 .thread__history:focus-visible { outline-offset: -3px; }
+.thread__history::-webkit-scrollbar { width: 0.65rem; }
+.thread__history::-webkit-scrollbar-track {
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.thread__history::-webkit-scrollbar-thumb {
+  border: 2px solid var(--surface);
+  border-radius: 1rem;
+  background: var(--control-border);
+}
+.thread__history::-webkit-scrollbar-thumb:hover { background: var(--control-hover); }
+@supports not selector(::-webkit-scrollbar) {
+  .thread__history { scrollbar-width: thin; scrollbar-color: var(--control-border) var(--surface); }
+}
+.thread__history-content { display: flex; flex: none; flex-direction: column; min-height: 100%; }
+.thread__history-content > .thread__empty { margin-block-start: auto; }
 .thread__messages {
   display: flex;
   flex: none;
   flex-direction: column;
   box-sizing: border-box;
-  min-height: 100%;
   gap: 0.85rem;
   margin: 0;
   padding: 1rem;

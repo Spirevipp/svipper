@@ -1,9 +1,9 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task, TaskChatActivity } from "../api"
-import { EnableChatsBounce } from "./chats-scroll"
 import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
+import { EnableScrollBounce } from "./scroll-bounce"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { threadView } from "./thread-view"
@@ -84,7 +84,7 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
           ], ["×"]),
         ]),
       ]),
-      h.div([h.Key("chat-groups"), h.Class("chats__groups"), h.Tabindex(0), h.OnMount(EnableChatsBounce())], [
+      h.div([h.Key("chat-groups"), h.Class("chats__groups"), h.Tabindex(0), h.OnMount(EnableScrollBounce({ fromBottom: false }))], [
         h.div([h.Class("chats__groups-content")], [
           ...(model.loadState === "loading" && !showSections
             ? [h.p([h.Class("chats__loading"), h.Role("status")], ["Loading tasks…"])]
