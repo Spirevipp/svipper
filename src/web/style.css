@@ -84,7 +84,7 @@
 
 .button:focus-visible, .task-node:focus-visible, .task-field__control:focus-visible, .app__tab:focus-visible,
 .graph__scrollport:focus-visible, .task-editor__prerequisite-checkbox:focus-visible,
-.chats__task-button:focus-visible, .thread__link:focus-visible, .thread__history:focus-visible {
+.chats__task-button:focus-visible, .chats__groups:focus-visible, .thread__link:focus-visible, .thread__history:focus-visible {
   outline: 2px solid var(--selection);
   outline-offset: 2px;
 }
@@ -495,7 +495,7 @@
 }
 
 .chats {
-  --chats-block-padding: clamp(1.5rem, 4vw, 3rem);
+  --chats-block-padding: clamp(1rem, 2.25vw, 1.75rem);
   --chats-inline-padding: clamp(1rem, 4vw, 3rem);
   --chats-sidebar-width: clamp(10rem, 18vw, 16rem);
   position: relative;
@@ -522,7 +522,7 @@
   flex-direction: column;
   box-sizing: border-box;
   width: calc(100% - 2 * var(--chats-inline-padding));
-  max-width: 52rem;
+  max-width: 60rem;
   overflow: hidden;
   transform: translateX(-50%);
   transition: left 360ms, transform 360ms, max-width 360ms, top 360ms, bottom 360ms;
@@ -546,14 +546,20 @@
   border-bottom: 1px solid var(--line);
 }
 .chats__groups {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: none;
+  scrollbar-width: none;
+}
+.chats__groups::-webkit-scrollbar { display: none; }
+.chats__groups:focus-visible { outline-offset: -2px; }
+.chats__groups-content {
   display: grid;
   align-content: start;
   gap: 1rem;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
 }
-.chats--open .chats__groups { gap: 0.55rem; padding: 0.55rem; }
+.chats--open .chats__groups-content { gap: 0.55rem; padding: 0.55rem; }
 .chats__heading { border-bottom: 0; }
 .chats__count, .chats__loading { margin: 0; color: var(--muted); font-size: 0.85rem; }
 .chats__count { white-space: nowrap; }

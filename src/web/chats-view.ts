@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task, TaskChatActivity } from "../api"
+import { EnableChatsBounce } from "./chats-scroll"
 import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
@@ -83,49 +84,51 @@ export const chatsView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
           ], ["×"]),
         ]),
       ]),
-      h.div([h.Key("chat-groups"), h.Class("chats__groups")], [
-        ...(model.loadState === "loading" && !showSections
-          ? [h.p([h.Class("chats__loading"), h.Role("status")], ["Loading tasks…"])]
-          : []),
-        ...(model.loadState === "failed" ? [h.div([h.Class("workspace__error chats__load-error")], [
-          h.span([h.Role("alert")], ["Could not load tasks."]),
-          h.button([
-            h.Class("button button--compact"), h.Type("button"), h.Disabled(model.taskAction !== "idle"),
-            h.OnClick(Message.ClickedRefresh()),
-          ], ["Retry"]),
-        ])] : []),
-        ...(thread === null && model.chatList.loadState === "failed" ? [h.div([h.Class("workspace__error chats__load-error")], [
-          h.span([h.Role("alert")], ["Could not load task chats."]),
-          h.button([
-            h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetriedChatActivity()),
-          ], ["Retry"]),
-        ])] : []),
-        ...(showSections ? sections.map(({ id, label }) => {
-          const tasks = tasksBySection.get(id) ?? []
-          const headingId = `chats-${id}`
-          return h.section([
-            h.Key(id), h.Class(`panel chats__group${tasks.length === 0 ? " chats__group--empty" : ""}`), h.AriaLabelledBy(headingId),
-          ], [
-            h.div([h.Class("panel__heading chats__heading")], [
-              h.h2([h.Id(headingId), h.Class("panel__title")], [label]),
-              h.span([h.Class("chats__count")], [`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`]),
-            ]),
-            ...(tasks.length > 0 ? [h.ul([h.Class("chats__list"), h.Role("list")], tasks.map(({ task, status }) =>
-              thread === null
-                ? taskOverview(task, status, chatsByTask.get(task.id) ?? [], expandedTasks.has(task.id), h)
-                : h.li([h.Key(task.id), h.Class("chats__task")], [
-                  h.button([
-                    h.Class("chats__task-button"), h.Type("button"), h.Title(task.title),
-                    ...(task.id === thread.taskId ? [h.AriaCurrent("true")] : []),
-                    h.OnClick(Message.SelectedTask({ id: task.id })),
-                  ], [
-                    h.span([h.Class("chats__task-title")], [task.title]),
-                    h.span([h.Class("chats__task-arrow"), h.AriaHidden(true)], ["›"]),
+      h.div([h.Key("chat-groups"), h.Class("chats__groups"), h.Tabindex(0), h.OnMount(EnableChatsBounce())], [
+        h.div([h.Class("chats__groups-content")], [
+          ...(model.loadState === "loading" && !showSections
+            ? [h.p([h.Class("chats__loading"), h.Role("status")], ["Loading tasks…"])]
+            : []),
+          ...(model.loadState === "failed" ? [h.div([h.Class("workspace__error chats__load-error")], [
+            h.span([h.Role("alert")], ["Could not load tasks."]),
+            h.button([
+              h.Class("button button--compact"), h.Type("button"), h.Disabled(model.taskAction !== "idle"),
+              h.OnClick(Message.ClickedRefresh()),
+            ], ["Retry"]),
+          ])] : []),
+          ...(thread === null && model.chatList.loadState === "failed" ? [h.div([h.Class("workspace__error chats__load-error")], [
+            h.span([h.Role("alert")], ["Could not load task chats."]),
+            h.button([
+              h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetriedChatActivity()),
+            ], ["Retry"]),
+          ])] : []),
+          ...(showSections ? sections.map(({ id, label }) => {
+            const tasks = tasksBySection.get(id) ?? []
+            const headingId = `chats-${id}`
+            return h.section([
+              h.Key(id), h.Class(`panel chats__group${tasks.length === 0 ? " chats__group--empty" : ""}`), h.AriaLabelledBy(headingId),
+            ], [
+              h.div([h.Class("panel__heading chats__heading")], [
+                h.h2([h.Id(headingId), h.Class("panel__title")], [label]),
+                h.span([h.Class("chats__count")], [`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`]),
+              ]),
+              ...(tasks.length > 0 ? [h.ul([h.Class("chats__list"), h.Role("list")], tasks.map(({ task, status }) =>
+                thread === null
+                  ? taskOverview(task, status, chatsByTask.get(task.id) ?? [], expandedTasks.has(task.id), h)
+                  : h.li([h.Key(task.id), h.Class("chats__task")], [
+                    h.button([
+                      h.Class("chats__task-button"), h.Type("button"), h.Title(task.title),
+                      ...(task.id === thread.taskId ? [h.AriaCurrent("true")] : []),
+                      h.OnClick(Message.SelectedTask({ id: task.id })),
+                    ], [
+                      h.span([h.Class("chats__task-title")], [task.title]),
+                      h.span([h.Class("chats__task-arrow"), h.AriaHidden(true)], ["›"]),
+                    ]),
                   ]),
-                ]),
-            ))] : []),
-          ])
-        }) : []),
+              ))] : []),
+            ])
+          }) : []),
+        ]),
       ]),
     ]),
     ...(thread === null ? [] : [

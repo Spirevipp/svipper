@@ -142,6 +142,7 @@ export const Message = defineMessageUnion({
   DismissedGraphTaskPreview: { id: TaskId },
   SelectedTask: { id: TaskId, chatId: Schema.optionalKey(TaskId) },
   ToggledTaskChats: { id: TaskId },
+  EnabledChatsBounce: {},
   RetriedChatActivity: {},
   ReceivedChatActivity: { activity: Schema.Array(TaskChatActivity), version: Schema.Int },
   FailedToLoadChatActivity: { version: Schema.Int },
