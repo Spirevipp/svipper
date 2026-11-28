@@ -8,9 +8,10 @@ export const TaskStatus = Schema.Literals(["todo", "pending", "in_progress", "bl
 export const TaskPriority = Schema.Literals(["low", "normal", "high"])
 
 const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+const TaskDescription = Schema.String.check(Schema.isMaxLength(10_000))
 const TaskFields = {
   title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160)),
-  description: Schema.String.check(Schema.isMaxLength(10_000)),
+  description: TaskDescription,
   status: TaskStatus,
   priority: TaskPriority,
   tags: Schema.Array(
@@ -54,6 +55,25 @@ export const ThreadMessage = Schema.Struct({
   createdAt: Schema.Int,
 })
 export type ThreadMessage = typeof ThreadMessage.Type
+
+export const TaskChat = Schema.Struct({ id: TaskId, createdAt: Schema.Int })
+export type TaskChat = typeof TaskChat.Type
+export const ChatContext = Schema.Struct({
+  description: TaskDescription,
+  summaries: Schema.Array(Schema.Struct({ chatId: TaskId, summary: Schema.String })),
+})
+export type ChatContext = typeof ChatContext.Type
+export const TaskConversation = Schema.Struct({
+  chats: Schema.Array(TaskChat),
+  chatId: TaskId,
+  context: ChatContext,
+  messages: Schema.Array(ThreadMessage),
+})
+export type TaskConversation = typeof TaskConversation.Type
+
+export class ChatNotFound extends Schema.TaggedError<ChatNotFound>()("ChatNotFound", {
+  chatId: TaskId,
+}, { httpApiStatus: 404 }) {}
 
 export class ThreadConflict extends Schema.TaggedError<ThreadConflict>()("ThreadConflict", {
   reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit"]),
@@ -224,6 +244,24 @@ export const Api = HttpApi.make("Svipper").add(
       payload: ThreadMessageInput,
       success: ThreadMessage.pipe(HttpApiSchema.status(201)),
       error: [TaskNotFound, ThreadConflict, Unavailable],
+    }),
+    HttpApiEndpoint.get("taskChat", "/api/tasks/:id/chats", {
+      params: TaskPath,
+      query: { chatId: Schema.optionalKey(TaskId) },
+      success: TaskConversation,
+      error: [TaskNotFound, ChatNotFound, Unavailable],
+    }),
+    HttpApiEndpoint.post("createTaskChat", "/api/tasks/:id/chats", {
+      params: TaskPath,
+      payload: Schema.Struct({ requestId: TaskId }),
+      success: TaskConversation.pipe(HttpApiSchema.status(201)),
+      error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable],
+    }),
+    HttpApiEndpoint.post("sendTaskChatMessage", "/api/tasks/:id/chats/:chatId/messages", {
+      params: { ...TaskPath, chatId: TaskId },
+      payload: ThreadMessageInput,
+      success: ThreadMessage.pipe(HttpApiSchema.status(201)),
+      error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable],
     }),
     HttpApiEndpoint.put("update", "/api/tasks/:id", {
       params: TaskPath,

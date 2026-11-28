@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
+import type { ChatContext } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -36,15 +37,25 @@ export const taskDependencies = sqliteTable("task_dependencies", {
   check("task_dependencies_distinct_tasks", sql`${edge.taskId} <> ${edge.prerequisiteId}`),
 ])
 
+export const taskChats = sqliteTable("task_chats", {
+  id: text().primaryKey(),
+  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  createdAt: integer("created_at").notNull(),
+  context: text({ mode: "json" }).$type<ChatContext>().notNull(),
+  summary: text(),
+}, (chat) => [
+  index("task_chats_by_task").on(chat.taskId, chat.createdAt),
+])
+
 export const threadMessages = sqliteTable("thread_messages", {
   id: integer().primaryKey({ autoIncrement: true }),
-  taskId: text("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  chatId: text("chat_id").notNull().references(() => taskChats.id, { onDelete: "cascade" }),
   requestId: text("request_id").notNull(),
   role: text({ enum: ["user", "assistant"] }).notNull(),
   text: text().notNull(),
   createdAt: integer("created_at").notNull(),
 }, (message) => [
-  uniqueIndex("thread_messages_by_request").on(message.taskId, message.requestId),
+  uniqueIndex("thread_messages_by_request").on(message.chatId, message.requestId),
   check("thread_messages_valid_role", sql`${message.role} in ('user', 'assistant')`),
   check("thread_messages_text_length", sql`length(trim(${message.text})) between 1 and 12000`),
 ])

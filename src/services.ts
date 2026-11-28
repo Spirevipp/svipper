@@ -5,7 +5,7 @@ import type {
   ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeDefaults, Task, TaskConflict, TaskInput,
+  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeDefaults, Task, TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
 } from "./api"
 
@@ -27,6 +27,12 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly threadMessages: (id: string) => Effect.Effect<readonly ThreadMessage[], StorageError | TaskNotFound>
   readonly sendThreadMessage: (id: string, input: ThreadMessageInput) =>
     Effect.Effect<ThreadMessage, StorageError | TaskNotFound | ThreadConflict>
+  readonly taskChat: (id: string, chatId?: string) =>
+    Effect.Effect<TaskConversation, StorageError | TaskNotFound | ChatNotFound>
+  readonly createTaskChat: (id: string, requestId: string) =>
+    Effect.Effect<TaskConversation, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
+  readonly sendTaskChatMessage: (id: string, chatId: string, input: ThreadMessageInput) =>
+    Effect.Effect<ThreadMessage, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
 }>()("svipper/TaskStore") {}
 
 type AgentRunInfo = typeof AgentRun.Type

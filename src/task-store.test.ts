@@ -3,11 +3,11 @@ import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
-import { cp, mkdtemp, rm } from "node:fs/promises"
+import { cp, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { InvalidPrerequisites, TaskConflict, TaskNotFound, type TaskInput } from "./api"
+import { ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, type TaskInput } from "./api"
 import { databaseLayer } from "./db"
 import { TaskStore } from "./services"
 import { taskStoreLayer } from "./task-store"
@@ -177,4 +177,70 @@ test("thread creation and follow-up dependencies are atomic and safe to retry", 
     expect(yield* Effect.flip(store.threadMessages(root.id))).toBeInstanceOf(TaskNotFound)
     expect((yield* store.get(child.id)).sourceTaskId).toBeNull()
   }))
+})
+
+test("migrates original chats and snapshots only saved summaries from the same task", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "svipper-chats-test-"))
+  try {
+    const filename = join(folder, "tasks.sqlite")
+    const oldMigrations = join(folder, "migrations")
+    for (const migration of (await readdir(migrations)).filter((name) => name < "20261128195553_task_chat_collections")) {
+      await cp(join(migrations, migration), join(oldMigrations, migration), { recursive: true })
+    }
+    await withDatabase(Effect.void, filename, oldMigrations)
+    const id = crypto.randomUUID()
+    const otherId = crypto.randomUUID()
+    {
+      using db = new Database(filename)
+      const insertTask = db.query("INSERT INTO tasks (id, title, description, created_at, updated_at) VALUES (?, ?, ?, 1, 1)")
+      insertTask.run(id, "Calendar", "Keep keyboard navigation accessible.")
+      insertTask.run(otherId, "Other task", "")
+      db.query("INSERT INTO thread_messages (id, task_id, request_id, role, text, created_at) VALUES (7, ?, ?, 'assistant', 'Original transcript', 2)")
+        .run(id, crypto.randomUUID())
+    }
+
+    const original = await withDatabase(TaskStore.use((store) => store.taskChat(id)), filename)
+    expect(original).toEqual({
+      chats: [{ id, createdAt: 1 }], chatId: id, context: { description: "Keep keyboard navigation accessible.", summaries: [] },
+      messages: [{ id: 7, role: "assistant", text: "Original transcript", createdAt: 2 }],
+    })
+    {
+      using db = new Database(filename)
+      const saveSummary = db.query("UPDATE task_chats SET summary = ? WHERE id = ?")
+      saveSummary.run("Discussed accessible navigation.", id)
+      saveSummary.run("Belongs to another task.", otherId)
+    }
+
+    await withDatabase(Effect.gen(function*() {
+      const store = yield* TaskStore
+      const secondId = crypto.randomUUID()
+      const second = yield* store.createTaskChat(id, secondId)
+      expect(second.context).toEqual({
+        description: "Keep keyboard navigation accessible.",
+        summaries: [{ chatId: id, summary: "Discussed accessible navigation." }],
+      })
+      expect(second.messages).toEqual([])
+      expect(yield* store.createTaskChat(id, secondId)).toEqual(second)
+      expect(yield* Effect.flip(store.taskChat(otherId, secondId))).toBeInstanceOf(ChatNotFound)
+      const initial = { requestId: crypto.randomUUID(), text: "Continue with focus management." }
+      expect(yield* Effect.flip(store.sendTaskChatMessage(otherId, secondId, initial))).toBeInstanceOf(ChatNotFound)
+      yield* store.sendTaskChatMessage(id, secondId, initial)
+      expect((yield* store.taskChat(id)).messages).toMatchObject([{ text: initial.text }])
+      expect(yield* store.threadMessages(id)).toEqual(original.messages)
+
+      const current = yield* store.get(id)
+      const updated = yield* store.update({ ...current, description: "Use calendar shortcuts." }, current)
+      const third = yield* store.createTaskChat(id, crypto.randomUUID())
+      expect(third.context).toEqual({ ...second.context, description: updated.description })
+      expect((yield* store.taskChat(id, secondId)).context).toEqual(second.context)
+      expect(third.chats.map((chat) => chat.id)).toEqual([id, secondId, third.chatId])
+      yield* store.remove(id, updated.revision)
+    }), filename)
+
+    using db = new Database(filename)
+    expect(db.query("SELECT id FROM task_chats").all()).toEqual([{ id: otherId }])
+    expect(db.query("SELECT id FROM thread_messages").all()).toEqual([])
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
 })
