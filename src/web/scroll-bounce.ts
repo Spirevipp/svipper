@@ -4,8 +4,9 @@ import { Mount } from "foldkit"
 import { Message } from "./model"
 
 const maximumStretch = 56
-const wheelIdleDelay = 45
-const reboundDuration = 120
+const wheelIdleDelay = 24
+const wheelMomentumGap = 120
+const reboundDuration = 100
 const reboundOvershoot = 1.3
 const Mode = Schema.Literals(["vertical", "horizontal", "history", "page"])
 const claimedGestures = new WeakSet<Event>()
@@ -38,6 +39,9 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
   let position = 0
   let reboundFrame = 0
   let wheelRelease = 0
+  let lastWheelTime = -Infinity
+  let wheelDirection = 0
+  let wheelPeak = 0
   let touch: { x: number; y: number } | null = null
 
   const moveContent = (offset: number) => {
@@ -45,13 +49,12 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     content.style.translate = position === 0 ? "" : horizontal ? `${position}px 0` : `0 ${position}px`
   }
 
-  const releaseStretch = () => {
+  const releaseStretch = (startedAt = performance.now()) => {
     window.clearTimeout(wheelRelease)
     wheelRelease = 0
     if (position === 0 || reboundFrame !== 0) return
 
     const start = position
-    const startedAt = performance.now()
     const animate = (time: number) => {
       const progress = Math.max(0, (time - startedAt) / reboundDuration)
       if (progress >= 1) {
@@ -64,7 +67,7 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
       moveContent(start * remaining ** 2 * ((1 + reboundOvershoot) * remaining - reboundOvershoot))
       reboundFrame = requestAnimationFrame(animate)
     }
-    reboundFrame = requestAnimationFrame(animate)
+    animate(performance.now())
   }
 
   const resetStretch = () => {
@@ -74,25 +77,19 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     moveContent(0)
   }
 
-  const pullAtEdge = (delta: number, input: "wheel" | "touch") => {
-    if (reducedMotion.matches) return false
+  const atScrollEdge = (delta: number) => {
     const distance = scrollDistance()
     // A reversed flex scrollport starts at the bottom and scrolls upward with negative offsets.
     const scrollOffset = horizontal ? viewport.scrollLeft : viewport.scrollTop + (mode === "history" ? distance : 0)
-    const atEdge = delta < 0 ? scrollOffset <= 1 : scrollOffset >= distance - 1
-    if (!atEdge) return false
+    return delta < 0 ? scrollOffset <= 1 : scrollOffset >= distance - 1
+  }
+
+  const pullStretch = (delta: number, sensitivity: number) => {
     cancelAnimationFrame(reboundFrame)
     reboundFrame = 0
     const stretch = position * delta < 0 ? Math.abs(position) : 0
-    const sensitivity = input === "touch" ? 0.38 : 0.18
     const pull = (maximumStretch - stretch) * (1 - Math.exp(-Math.abs(delta) * sensitivity / maximumStretch))
     moveContent(-Math.sign(delta) * (stretch + pull))
-    if (input === "wheel") {
-      // Wheel events have no release phase. Keep the pull through a continuous gesture.
-      window.clearTimeout(wheelRelease)
-      wheelRelease = window.setTimeout(releaseStretch, wheelIdleDelay)
-    }
-    return true
   }
 
   const refreshOverflow = () => {
@@ -125,16 +122,36 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
   }
 
   viewport.addEventListener("wheel", (event) => {
-    if (event.ctrlKey || event.metaKey || touch !== null) return
-    const delta = event.shiftKey ? movement(event.deltaX || event.deltaY, 0) : movement(event.deltaX, event.deltaY)
-    if (!claim(event, delta)) return
-    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewportSize() : 1
-    if (pullAtEdge(delta * unit, "wheel")) {
-      event.preventDefault()
-    } else {
-      releaseStretch()
+    if (event.ctrlKey || event.metaKey || touch !== null || reducedMotion.matches) return
+    const deltaMode = event.deltaMode
+    const movementOnAxis = event.shiftKey ? movement(event.deltaX || event.deltaY, 0) : movement(event.deltaX, event.deltaY)
+    if (!claim(event, movementOnAxis)) return
+    const unit = deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+      : deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewportSize() : 1
+    const delta = movementOnAxis * unit
+    const direction = Math.sign(delta)
+    const magnitude = Math.abs(delta)
+    const now = performance.now()
+    if (direction !== wheelDirection || now - lastWheelTime > wheelMomentumGap) wheelPeak = 0
+    wheelDirection = direction
+    lastWheelTime = now
+    wheelPeak = Math.max(wheelPeak, magnitude)
+
+    if (!atScrollEdge(delta)) {
+      if (position !== 0 || reboundFrame !== 0) resetStretch()
+      return
     }
+    // Cancel only at an edge and keep native scrolling available on the other axis.
+    const acrossAxis = horizontal ? event.deltaY : event.deltaX
+    if (event.shiftKey || acrossAxis === 0) event.preventDefault()
+    // A fading trackpad flick can emit tiny wheel deltas well after the fingers lift.
+    if (magnitude < 0.75 || (magnitude <= 8 && magnitude <= wheelPeak / 4)) {
+      releaseStretch()
+      return
+    }
+    pullStretch(delta, 0.18)
+    window.clearTimeout(wheelRelease)
+    wheelRelease = window.setTimeout(() => releaseStretch(now + wheelIdleDelay), wheelIdleDelay)
   }, { passive: false, signal })
 
   viewport.addEventListener("touchstart", (event) => {
@@ -147,7 +164,11 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     if (touch === null || first === undefined) return
     const delta = movement(touch.x - first.clientX, touch.y - first.clientY)
     touch = { x: first.clientX, y: first.clientY }
-    if (!claim(event, delta) || !pullAtEdge(delta, "touch")) releaseStretch()
+    if (reducedMotion.matches || !claim(event, delta) || !atScrollEdge(delta)) {
+      releaseStretch()
+      return
+    }
+    pullStretch(delta, 0.38)
   }, { passive: true, signal })
   const releaseTouch = () => {
     touch = null
