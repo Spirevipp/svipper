@@ -60,7 +60,7 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
         h.label([h.Class("task-field")], [
           h.span([], ["Relationship"]),
           h.select([
-            h.Class("task-field__control"), h.Value(source.relation), h.Disabled(saving),
+            h.Class("task-field__control dropdown"), h.Value(source.relation), h.Disabled(saving),
             h.OnChange((value) => Message.ChangedThreadRelation({
               relation: ThreadRelation.literals.find((relation) => relation === value) ?? source.relation,
             })),
@@ -177,14 +177,19 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
           h.OnClick(Message.ClickedNewTaskChat()),
         ], [thread.creatingChat ? "Opening…" : "New chat"]),
         ...(chatOptions.length > 1 ? [h.div([h.Class("button button--compact thread__chat-menu")], [
-          h.span([h.AriaHidden(true)], ["▾"]),
+          h.span([h.Class("thread__chat-menu-fallback"), h.AriaHidden(true)], ["▾"]),
           h.select([
-            h.Class("thread__chat-menu-select"), h.AriaLabel("Task chats"),
+            h.Class("dropdown dropdown--icon thread__chat-menu-select"), h.AriaLabel("Task chats"),
             h.Value(thread.chatId ?? ""), h.Disabled(busy),
             h.OnChange((id) => Message.SelectedTaskChat({ id })),
-          ], chatOptions.map(([id, label]) => h.option([
-            h.Key(id), h.Value(id), h.Selected(id === thread.chatId),
-          ], [label]))),
+          ], [
+            h.button([h.Class("dropdown__icon-trigger"), h.Type("button")], [
+              h.span([h.Class("dropdown__chevron"), h.AriaHidden(true)], []),
+            ]),
+            ...chatOptions.map(([id, label]) => h.option([
+              h.Key(id), h.Value(id), h.Selected(id === thread.chatId),
+            ], [label])),
+          ]),
         ])] : []),
         h.div([
           h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles"),

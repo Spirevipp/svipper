@@ -25,7 +25,7 @@ const graphToolbar = (
       h.label([h.Class("graph__root-filter")], [
         h.span([h.Class("graph__root-label")], ["Graph root"]),
         h.select([
-          h.Class("task-field__control graph__root-select"),
+          h.Class("task-field__control dropdown graph__root-select"),
           h.Value(model.graphRootId ?? ""),
           h.Disabled(roots.length === 0),
           h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
@@ -195,7 +195,7 @@ const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html =
             h.span([], ["Priority"]),
             h.select(
               [
-                h.Class("task-field__control"),
+                h.Class("task-field__control dropdown"),
                 h.Value(draft.priority),
                 h.OnChange((value) => Message.ChangedPriority({
                   value: TaskPriority.literals.find((priority) => priority === value) ?? draft.priority,

@@ -49,7 +49,7 @@ const connections = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
             h.label([h.Class("task-field")], [
               h.span([], ["Provider"]),
               h.select([
-                h.Class("task-field__control"), h.Value(model.integrationID), h.Disabled(model.busy),
+                h.Class("task-field__control dropdown"), h.Value(model.integrationID), h.Disabled(model.busy),
                 h.OnChange((id) => emit(SettingsMessage.SelectedIntegration({ id }))),
               ], [
                 h.option([h.Value(""), h.Selected(model.integrationID === "")], ["Select a provider"]),
@@ -92,7 +92,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
       h.label([h.Class("task-field")], [
         h.span([], ["Default model"]),
         h.select([
-          h.Class("task-field__control"), h.Value(key), h.Disabled(model.busy || saved === undefined),
+          h.Class("task-field__control dropdown"), h.Value(key), h.Disabled(model.busy || saved === undefined),
           h.OnChange((key) => emit(SettingsMessage.SelectedModel({ key }))),
         ], [
           h.option([h.Value(""), h.Selected(key === "")], ["Use OpenCode default"]),
@@ -108,7 +108,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
       h.label([h.Class("task-field")], [
         h.span([], ["Reasoning level"]),
         h.select([
-          h.Class("task-field__control"), h.Value(variant),
+          h.Class("task-field__control dropdown"), h.Value(variant),
           h.Disabled(model.busy || selected === undefined || (selected.variants.length === 0 && variant === "")),
           h.OnChange((variant) => emit(SettingsMessage.SelectedVariant({ variant }))),
         ], [
