@@ -61,6 +61,18 @@ export const FetchTaskChat = Command.define("FetchTaskChat", {
   ),
 })
 
+export const FetchChatActivity = Command.define("FetchChatActivity", {
+  args: { version: Schema.Int },
+  messages: [Message.ReceivedChatActivity, Message.FailedToLoadChatActivity],
+  execute: ({ version }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    return Message.ReceivedChatActivity({ activity: yield* client.tasks.chatActivity(), version })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch(() => Effect.succeed(Message.FailedToLoadChatActivity({ version }))),
+  ),
+})
+
 export const CreateTaskChat = Command.define("CreateTaskChat", {
   args: { taskId: TaskId, requestId: Schema.NullOr(TaskId), version: Schema.Int },
   messages: [Message.CreatedTaskChat, Message.FailedToCreateTaskChat],

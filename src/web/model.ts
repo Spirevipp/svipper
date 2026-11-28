@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ChatContext, CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskConversation, TaskId, TaskPriority,
+  ChatContext, CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   TaskStatus, ThreadMessage, ThreadRelation,
 } from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
@@ -89,6 +89,12 @@ export const Model = Schema.Struct({
   improve: ImproveModel,
   settings: SettingsModel,
   tasks: Schema.Array(Task),
+  chatList: Schema.Struct({
+    activity: Schema.Array(TaskChatActivity),
+    expandedTaskIds: Schema.Array(TaskId),
+    loadState: LoadState,
+    version: Schema.Int,
+  }),
   graphRootId: Schema.NullOr(TaskId),
   graphTaskId: Schema.NullOr(TaskId),
   graphPreviewTaskId: Schema.NullOr(TaskId),
@@ -134,7 +140,11 @@ export const Message = defineMessageUnion({
   DeselectedGraphTask: {},
   ClickedGraphTask: { id: TaskId },
   DismissedGraphTaskPreview: { id: TaskId },
-  SelectedTask: { id: TaskId },
+  SelectedTask: { id: TaskId, chatId: Schema.optionalKey(TaskId) },
+  ToggledTaskChats: { id: TaskId },
+  RetriedChatActivity: {},
+  ReceivedChatActivity: { activity: Schema.Array(TaskChatActivity), version: Schema.Int },
+  FailedToLoadChatActivity: { version: Schema.Int },
   MeasuredGraphChatOrigin: { id: TaskId, origin: Schema.NullOr(GraphChatOrigin) },
   FinishedGraphChatEntrance: { version: Schema.Int },
   ToggledChatList: {},
