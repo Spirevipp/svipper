@@ -1,8 +1,9 @@
+import { Effect } from "effect"
+import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ThreadRelation, ThreadTextLimit, type Task } from "../api"
 import { Message, type Model } from "./model"
-import { EnableScrollBounce } from "./scroll-bounce"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 
@@ -11,6 +12,35 @@ const relationLabels = {
   prerequisite: "Blocks the source task until complete",
   dependent: "Waits for the source task to complete",
 }
+
+const FollowNewMessages = Mount.define("FollowNewMessages", {
+  messages: [Message.FollowingNewMessages],
+  execute: ({ element }) => Effect.gen(function*() {
+    if (element instanceof HTMLElement && element.firstElementChild !== null) {
+      const content = element.firstElementChild
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const listeners = new AbortController()
+          // The reversed flex layout places the newest message at scrollTop 0.
+          let atBottom = element.scrollTop >= -1
+          element.addEventListener("scroll", () => { atBottom = element.scrollTop >= -1 }, {
+            passive: true, signal: listeners.signal,
+          })
+          const observer = new MutationObserver(() => {
+            if (atBottom) element.scrollTop = 0
+          })
+          observer.observe(content, { childList: true, subtree: true })
+          return { observer, listeners }
+        }),
+        ({ observer, listeners }) => Effect.sync(() => {
+          observer.disconnect()
+          listeners.abort()
+        }),
+      )
+    }
+    return Message.FollowingNewMessages()
+  }),
+})
 
 export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { text, source, saving, error } = model.newThread
@@ -130,7 +160,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
       ...(source !== undefined || blocking.length > 0 || followUps.length > 0 ? [
-        h.div([h.Class("thread__relations"), h.Inert(busy), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+        h.div([h.Class("thread__relations"), h.Inert(busy)], [
           h.div([h.Class("thread__relations-content")], [
             ...(source === undefined ? [] : [relatedTasks(waiting.has(source.id) ? "Waiting for source" : "Source", [source], h)]),
             ...(blocking.length === 0 ? [] : [relatedTasks("Waiting for", blocking, h)]),
@@ -155,7 +185,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
           ], [label]))),
         ])] : []),
         h.div([
-          h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles"), h.OnMount(EnableScrollBounce({ mode: "horizontal" })),
+          h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles"),
         ], [
           h.div([h.Class("thread__chat-titles")], chatOptions.map(([id, label]) => h.button([
               h.Key(id), h.Class("button button--compact thread__chat-title"), h.Type("button"), h.Disabled(busy),
@@ -167,7 +197,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ...(hasContext ? [
           h.details([h.Key(thread.chatId ?? "context"), h.Class("thread__context")], [
             h.summary([h.Class("thread__context-toggle")], ["Chat context"]),
-            h.div([h.Class("thread__context-scroll"), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+            h.div([h.Class("thread__context-scroll")], [
               h.dl([h.Class("thread__context-content")], [
                 ...(context.description.trim() === "" ? [] : [
                   h.dt([], ["Task description"]), h.dd([], [context.description]),
@@ -185,7 +215,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
     h.div([
       h.Key(thread.chatId ?? "history"), h.Class("thread__history"),
       h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0),
-      h.OnMount(EnableScrollBounce({ mode: "history" })),
+      h.OnMount(FollowNewMessages()),
     ], [
       h.div([h.Class("thread__history-content")], [
         ...(thread.loadState === "ready" && thread.messages.length > 0 ? [

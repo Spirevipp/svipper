@@ -5,7 +5,6 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { TaskId, type Task } from "../api"
 import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
-import { EnableScrollBounce } from "./scroll-bounce"
 import { taskStatusTag } from "./status-tag"
 import { priorityLabels } from "./task-status"
 
@@ -144,7 +143,7 @@ export const graphTaskPreview = (
         h.Class("button button--compact graph-preview__close"), h.Type("button"), h.AriaLabel("Close task preview"),
       ], ["×"]),
     ]),
-    h.div([h.Class("graph-preview__summary"), h.Tabindex(0), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+    h.div([h.Class("graph-preview__summary"), h.Tabindex(0)], [
       h.div([h.Class("graph-preview__summary-content")], [
         h.div([h.Class("graph-preview__meta")], [
           taskStatusTag(status, h),

@@ -417,6 +417,7 @@
 .graph-preview__summary {
   min-height: 0;
   overflow: auto;
+  overscroll-behavior-y: contain;
 }
 .graph-preview__summary-content {
   display: grid;
@@ -551,6 +552,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   scrollbar-width: none;
 }
 .chats__groups::-webkit-scrollbar { display: none; }
@@ -749,6 +751,7 @@
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 .thread__chat-titles { display: flex; gap: 0.25rem; width: max-content; min-width: 100%; }
@@ -804,6 +807,7 @@
   flex-direction: column-reverse;
   min-height: 0;
   overflow: hidden scroll;
+  overscroll-behavior-y: contain;
   background: var(--inset);
 }
 .thread__history:focus-visible { outline-offset: -3px; }
@@ -901,6 +905,7 @@
 
 @media (max-width: 66rem) {
   .chats__conversation--with-details { container-type: size; overflow: auto; }
+  .chats__conversation--with-details .thread__history { overscroll-behavior-y: auto; }
   .chats__conversation--with-details .chats__conversation-content {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: max(26rem, 100cqh) auto;

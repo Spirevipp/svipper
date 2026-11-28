@@ -8,7 +8,6 @@ import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
-import { EnableScrollBounce } from "./scroll-bounce"
 import { settingsView } from "./settings-view"
 import { priorityLabels, taskStatus } from "./task-status"
 import { newThreadView } from "./thread-view"
@@ -176,7 +175,7 @@ const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html =
   const removing = model.taskAction === "removing"
   const showConfirmation = model.taskAction === "confirmingRemoval" || removing
   return h.aside([
-    h.Class("panel task-editor"), h.AriaLabel("Task details"), h.OnMount(EnableScrollBounce({ mode: "vertical" })),
+    h.Class("panel task-editor"), h.AriaLabel("Task details"),
   ], [
     h.div([], [
       h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Task details"])]),
@@ -221,7 +220,7 @@ const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html =
             h.legend([h.Class("task-editor__legend")], ["Prerequisites"]),
             prerequisites.length === 0
               ? h.p([h.Class("task-editor__prerequisite-hint")], ["No other tasks available."])
-              : h.div([h.Class("task-editor__prerequisite-list"), h.OnMount(EnableScrollBounce({ mode: "vertical" }))], [
+              : h.div([h.Class("task-editor__prerequisite-list")], [
                 h.div([], prerequisites.map((task) =>
                   h.label([h.Key(task.id), h.Class("task-editor__prerequisite")], [
                     h.input([
@@ -337,7 +336,6 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
   title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page]} · Svipper`,
   body: h.div([
     h.Class(`app${model.theme === "light" ? " app--light" : ""}${model.page === "graph" || model.page === "chats" ? ` app--${model.page}` : ""}`),
-    h.OnMount(EnableScrollBounce({ mode: "page" })),
   ], [
     h.header([h.Class("app__header")], [
       h.div([h.Class("app__header-inner")], [
