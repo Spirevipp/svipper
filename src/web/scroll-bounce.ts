@@ -4,6 +4,7 @@ import { Mount } from "foldkit"
 import { Message } from "./model"
 
 const maximumStretch = 56
+const returnSpeed = 3
 const Mode = Schema.Literals(["vertical", "horizontal", "history", "page"])
 const claimedGestures = new WeakSet<Event>()
 
@@ -45,8 +46,12 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     const returning = target === 0
     const stiffness = returning ? 1050 : 260
     const damping = returning ? 42 : 23
-    velocity += ((target - position) * stiffness - velocity * damping) * elapsed
-    position += velocity * elapsed
+    // Advance the return faster while keeping each integration step small.
+    const steps = returning ? returnSpeed : 1
+    for (let step = 0; step < steps; step++) {
+      velocity += ((target - position) * stiffness - velocity * damping) * elapsed
+      position += velocity * elapsed
+    }
     if (Math.abs(target - position) < (returning ? 0.5 : 0.15) && Math.abs(velocity) < (returning ? 6 : 1)) {
       position = target
       velocity = 0
