@@ -4,7 +4,9 @@ import { Mount } from "foldkit"
 import { Message } from "./model"
 
 const maximumStretch = 56
-const returnSpeed = 3
+const wheelIdleDelay = 45
+const reboundDuration = 120
+const reboundOvershoot = 1.3
 const Mode = Schema.Literals(["vertical", "horizontal", "history", "page"])
 const claimedGestures = new WeakSet<Event>()
 
@@ -33,47 +35,43 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     return size - viewportSize()
   }
   let enabled = false
-  let target = 0
   let position = 0
-  let velocity = 0
-  let frame = 0
-  let previousFrame: number | null = null
+  let reboundFrame = 0
+  let wheelRelease = 0
   let touch: { x: number; y: number } | null = null
 
-  const animate = (time: number) => {
-    const elapsed = previousFrame === null ? 0.016 : Math.min(0.024, (time - previousFrame) / 1000)
-    previousFrame = time
-    const returning = target === 0
-    const stiffness = returning ? 1050 : 260
-    const damping = returning ? 42 : 23
-    // Advance the return faster while keeping each integration step small.
-    const steps = returning ? returnSpeed : 1
-    for (let step = 0; step < steps; step++) {
-      velocity += ((target - position) * stiffness - velocity * damping) * elapsed
-      position += velocity * elapsed
-    }
-    if (Math.abs(target - position) < (returning ? 0.5 : 0.15) && Math.abs(velocity) < (returning ? 6 : 1)) {
-      position = target
-      velocity = 0
-      frame = 0
-      previousFrame = null
-    } else {
-      frame = requestAnimationFrame(animate)
-    }
+  const moveContent = (offset: number) => {
+    position = offset
     content.style.translate = position === 0 ? "" : horizontal ? `${position}px 0` : `0 ${position}px`
   }
 
-  const stretchTo = (offset: number) => {
-    target = offset
-    if (frame === 0 && (position !== target || velocity !== 0)) frame = requestAnimationFrame(animate)
+  const releaseStretch = () => {
+    window.clearTimeout(wheelRelease)
+    wheelRelease = 0
+    if (position === 0 || reboundFrame !== 0) return
+
+    const start = position
+    const startedAt = performance.now()
+    const animate = (time: number) => {
+      const progress = Math.max(0, (time - startedAt) / reboundDuration)
+      if (progress >= 1) {
+        reboundFrame = 0
+        moveContent(0)
+        return
+      }
+      // Cross the edge early, overshoot slightly, and settle exactly at rest.
+      const remaining = 1 - progress
+      moveContent(start * remaining ** 2 * ((1 + reboundOvershoot) * remaining - reboundOvershoot))
+      reboundFrame = requestAnimationFrame(animate)
+    }
+    reboundFrame = requestAnimationFrame(animate)
   }
 
   const resetStretch = () => {
-    cancelAnimationFrame(frame)
-    frame = 0
-    previousFrame = null
-    target = position = velocity = 0
-    content.style.translate = ""
+    window.clearTimeout(wheelRelease)
+    cancelAnimationFrame(reboundFrame)
+    wheelRelease = reboundFrame = 0
+    moveContent(0)
   }
 
   const pullAtEdge = (delta: number, input: "wheel" | "touch") => {
@@ -83,16 +81,16 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     const scrollOffset = horizontal ? viewport.scrollLeft : viewport.scrollTop + (mode === "history" ? distance : 0)
     const atEdge = delta < 0 ? scrollOffset <= 1 : scrollOffset >= distance - 1
     if (!atEdge) return false
-    const current = input === "touch" ? target : position
-    const stretch = current * delta < 0 ? current : 0
-    const resistance = 0.38 * (1 - Math.abs(stretch) / maximumStretch)
-    const next = Math.max(-maximumStretch, Math.min(maximumStretch, stretch - delta * resistance))
-    if (input === "touch") {
-      stretchTo(next)
-    } else {
-      // Each wheel event gives the spring a kick while it is already returning to rest.
-      velocity = (next - position) * 40
-      stretchTo(0)
+    cancelAnimationFrame(reboundFrame)
+    reboundFrame = 0
+    const stretch = position * delta < 0 ? Math.abs(position) : 0
+    const sensitivity = input === "touch" ? 0.38 : 0.18
+    const pull = (maximumStretch - stretch) * (1 - Math.exp(-Math.abs(delta) * sensitivity / maximumStretch))
+    moveContent(-Math.sign(delta) * (stretch + pull))
+    if (input === "wheel") {
+      // Wheel events have no release phase. Keep the pull through a continuous gesture.
+      window.clearTimeout(wheelRelease)
+      wheelRelease = window.setTimeout(releaseStretch, wheelIdleDelay)
     }
     return true
   }
@@ -135,25 +133,25 @@ const enableBounce = (viewport: HTMLElement, content: HTMLElement, mode: typeof 
     if (pullAtEdge(delta * unit, "wheel")) {
       event.preventDefault()
     } else {
-      stretchTo(0)
+      releaseStretch()
     }
   }, { passive: false, signal })
 
   viewport.addEventListener("touchstart", (event) => {
     const first = event.touches.length === 1 ? event.touches[0] : undefined
     touch = first === undefined ? null : { x: first.clientX, y: first.clientY }
-    stretchTo(0)
+    releaseStretch()
   }, { passive: true, signal })
   viewport.addEventListener("touchmove", (event) => {
     const first = event.touches.length === 1 ? event.touches[0] : undefined
     if (touch === null || first === undefined) return
     const delta = movement(touch.x - first.clientX, touch.y - first.clientY)
     touch = { x: first.clientX, y: first.clientY }
-    if (!claim(event, delta) || !pullAtEdge(delta, "touch")) stretchTo(0)
+    if (!claim(event, delta) || !pullAtEdge(delta, "touch")) releaseStretch()
   }, { passive: true, signal })
   const releaseTouch = () => {
     touch = null
-    stretchTo(0)
+    releaseStretch()
   }
   viewport.addEventListener("touchend", releaseTouch, { passive: true, signal })
   viewport.addEventListener("touchcancel", releaseTouch, { passive: true, signal })
