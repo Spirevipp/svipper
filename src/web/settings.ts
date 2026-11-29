@@ -4,15 +4,16 @@ import { Command, Subscription, type Update } from "foldkit"
 import { InvalidOpenCodeSelection, OpenCodeDefaults } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
-import { modelKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
+import { chatGptConnectionKey, modelKey, providerConnectionKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 const intent = { "x-svipper-intent": "settings" } as const
 const failed = (error: string) => emit(SettingsMessage.Failed({ error }))
+const connectionFailed = (key: string, error: string) => emit(SettingsMessage.ConnectionFailed({ key, error }))
 
-const request = <A, E, R>(operation: Effect.Effect<A, E, R>, error: string) => operation.pipe(
+const request = <A, E, R>(operation: Effect.Effect<A, E, R>, error: string, connectionKey?: string) => operation.pipe(
   Effect.timeout("10 seconds"),
-  Effect.catch(() => Effect.succeed(failed(error))),
+  Effect.catch(() => Effect.succeed(connectionKey === undefined ? failed(error) : connectionFailed(connectionKey, error))),
 )
 
 const ReadSettings = Command.define("ReadOpenCodeSettings", {
@@ -39,12 +40,12 @@ export const ConnectKey = Command.define("ConnectOpenCodeKey", {
   args: { integrationID: Schema.String },
   messages: [Message.SettingsEvent],
   execute: ({ integrationID }) => request(Effect.gen(function*() {
-    const key = yield* ApiKeyInput.use((input) => input.take)
-    if (key === null) return failed("Enter an API key.")
+    const key = yield* ApiKeyInput.use((input) => input.take(integrationID))
+    if (key === null) return connectionFailed(providerConnectionKey(integrationID), "Enter an API key.")
     const client = yield* BrowserApi
     yield* client.settings.connectKey({ payload: { integrationID, key }, headers: intent })
-    return emit(SettingsMessage.ConnectedKey())
-  }), "OpenCode could not save the API key."),
+    return emit(SettingsMessage.ConnectedKey({ id: integrationID }))
+  }), "OpenCode could not save the API key.", providerConnectionKey(integrationID)),
 })
 
 const BeginChatGpt = Command.define("BeginChatGpt", {
@@ -53,7 +54,7 @@ const BeginChatGpt = Command.define("BeginChatGpt", {
     const client = yield* BrowserApi
     const authorization = yield* client.settings.startChatGpt({ headers: intent })
     return emit(SettingsMessage.Authorized({ authorization }))
-  }), "Could not start ChatGPT sign-in. Try again."),
+  }), "Could not start ChatGPT sign-in. Try again.", chatGptConnectionKey),
 })
 
 const PollChatGpt = Command.define("PollChatGpt", {
@@ -76,12 +77,26 @@ const CancelChatGpt = Command.define("CancelChatGpt", {
     const client = yield* BrowserApi
     yield* client.settings.cancelChatGpt({ params: { id }, headers: intent })
     return emit(SettingsMessage.Cancelled())
-  }), "Could not cancel ChatGPT sign-in. Try again."),
+  }), "Could not cancel ChatGPT sign-in. Try again.", chatGptConnectionKey),
 })
 
 export const refreshSettings = (model: SettingsModel) => model.busy
   ? { model }
   : { model: { ...model, busy: true, error: null }, commands: [ReadSettings()] }
+
+const clearConnectionError = (model: SettingsModel, key: string) => {
+  const { [key]: _error, ...remaining } = model.connectionErrors
+  return remaining
+}
+
+const connectionSaved = (model: SettingsModel, key: string, notice: string) => {
+  const added = model.connectionPickerOpen && model.expandedConnection === key
+  return refreshSettings({
+    ...model, notice, connectionErrors: clearConnectionError(model, key),
+    connectionPickerOpen: model.connectionPickerOpen && !added,
+    connectionFilters: added ? { ...model.connectionFilters, configured: "" } : model.connectionFilters,
+  })
+}
 
 export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
   SettingsMessage.match<Update.Return<SettingsModel, Message, BrowserApi | ApiKeyInput>>(event, {
@@ -113,13 +128,34 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
         draft: defaults, busy: false, notice: "Defaults saved.", error: null,
       },
     }),
-    SelectedIntegration: ({ id }) => ({ model: { ...model, integrationID: id } }),
-    SubmitKey: () => model.busy || model.integrationID === "" ? { model } : {
-      model: { ...model, busy: true, notice: null, error: null }, commands: [ConnectKey({ integrationID: model.integrationID })],
+    MountedConnections: () => ({ model }),
+    OpenedConnectionPicker: () => model.data === null ? { model } : {
+      model: { ...model, connectionPickerOpen: true, connectionFilters: { ...model.connectionFilters, available: "" } },
     },
-    ConnectedKey: () => refreshSettings({ ...model, busy: false, notice: "API key saved in OpenCode." }),
-    ConnectChatGpt: () => model.busy || model.authorization !== null ? { model } : {
-      model: { ...model, busy: true, notice: null, error: null }, commands: [BeginChatGpt()],
+    ClosedConnectionPicker: () => ({ model: { ...model, connectionPickerOpen: false } }),
+    ChangedConnectionFilter: ({ group, text }) => ({
+      model: { ...model, connectionFilters: { ...model.connectionFilters, [group]: text } },
+    }),
+    ToggledConnection: ({ key }) => ({
+      model: { ...model, expandedConnection: model.expandedConnection === key ? null : key },
+    }),
+    SubmitKey: ({ id }) => {
+      const key = providerConnectionKey(id)
+      if (model.busy || model.expandedConnection !== key || !model.data?.catalog.providers.some((provider) => provider.id === id && provider.acceptsKey)) {
+        return { model }
+      }
+      return {
+        model: { ...model, busy: true, notice: null, error: null, connectionErrors: clearConnectionError(model, key) },
+        commands: [ConnectKey({ integrationID: id })],
+      }
+    },
+    ConnectedKey: ({ id }) => connectionSaved({ ...model, busy: false }, providerConnectionKey(id), "API key saved in OpenCode."),
+    ConnectionFailed: ({ key, error }) => ({
+      model: { ...model, busy: false, notice: null, connectionErrors: { ...model.connectionErrors, [key]: error } },
+    }),
+    ConnectChatGpt: () => model.busy || model.authorization !== null || !model.data?.catalog.chatGptAvailable ? { model } : {
+      model: { ...model, busy: true, notice: null, error: null, connectionErrors: clearConnectionError(model, chatGptConnectionKey) },
+      commands: [BeginChatGpt()],
     },
     Authorized: ({ authorization }) => ({ model: { ...model, authorization, busy: false } }),
     PollAuthorization: () => model.polling || model.busy || model.authorization === null ? { model } : {
@@ -127,19 +163,30 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
     },
     AuthorizationStatus: ({ id, status }) => {
       const next = { ...model, polling: false }
-      if (model.authorization?.id !== id || status === "pending") return { model: next }
+      if (model.authorization?.id !== id) return { model: next }
+      if (status === "pending") return { model: { ...next, connectionErrors: clearConnectionError(model, chatGptConnectionKey) } }
       if (status === "complete") {
-        return refreshSettings({ ...next, authorization: null, notice: "ChatGPT connected." })
+        return connectionSaved({ ...next, authorization: null }, chatGptConnectionKey, "ChatGPT connected.")
       }
-      return { model: { ...next, authorization: null, error: "ChatGPT sign-in failed or expired. Start a new sign-in." } }
+      return { model: {
+        ...next, authorization: null,
+        connectionErrors: { ...model.connectionErrors, [chatGptConnectionKey]: "ChatGPT sign-in failed or expired. Start a new sign-in." },
+      } }
     },
     PollFailed: ({ id }) => ({
-      model: { ...model, polling: false, error: model.authorization?.id === id ? "Could not check sign-in status. Retrying…" : model.error },
+      model: {
+        ...model, polling: false,
+        connectionErrors: model.authorization?.id === id
+          ? { ...model.connectionErrors, [chatGptConnectionKey]: "Could not check sign-in status. Retrying…" }
+          : model.connectionErrors,
+      },
     }),
     CancelAuthorization: () => model.busy || model.authorization === null ? { model } : {
       model: { ...model, busy: true, error: null }, commands: [CancelChatGpt({ id: model.authorization.id })],
     },
-    Cancelled: () => refreshSettings({ ...model, authorization: null, busy: false }),
+    Cancelled: () => refreshSettings({
+      ...model, authorization: null, busy: false, connectionErrors: clearConnectionError(model, chatGptConnectionKey),
+    }),
     Failed: ({ error }) => ({ model: { ...model, busy: false, notice: null, error } }),
   })
 

@@ -10,16 +10,16 @@ export class BrowserApi extends Context.Service<BrowserApi, HttpApiClient.ForApi
   static readonly layer = Layer.effect(BrowserApi, HttpApiClient.make(Api))
 }
 
-export const apiKeyInputId = "opencode-api-key"
+export const apiKeyInputId = (integrationID: string) => `opencode-api-key-${encodeURIComponent(integrationID)}`
 
 export class ApiKeyInput extends Context.Service<ApiKeyInput, {
-  readonly take: Effect.Effect<Redacted.Redacted<string> | null>
+  readonly take: (integrationID: string) => Effect.Effect<Redacted.Redacted<string> | null>
 }>()("svipper/web/ApiKeyInput") {
   static readonly layer = Layer.succeed(ApiKeyInput, ApiKeyInput.of({
     // Clear the input without putting credentials in the Foldkit model or command arguments.
-    take: Effect.sync(() => {
-      const input = document.querySelector<HTMLInputElement>(`#${apiKeyInputId}`)
-      if (input === null) return null
+    take: (integrationID) => Effect.sync(() => {
+      const input = document.getElementById(apiKeyInputId(integrationID))
+      if (!(input instanceof HTMLInputElement)) return null
       const value = input.value.trim()
       input.value = ""
       return value === "" ? null : Redacted.make(value)

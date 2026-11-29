@@ -17,7 +17,8 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
-    id: "openai", name: "OpenAI", acceptsKey: true, connected: false, chatGptAvailable: true, chatGptConnected: false,
+    id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false,
+    chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: false,
   }]),
   connectKey: () => Effect.die("Unexpected key submission"),
   beginChatGpt: Effect.die("Unexpected authorization attempt"),
@@ -39,6 +40,13 @@ test("settings reuse the scoped host and expire browser authorization with TestC
   let closes = 0
   let attempts = 0
   const fake = location({
+    integrations: Effect.succeed([{
+      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true,
+      chatGptAvailable: false, chatGptConnected: false, chatGptNeedsAuth: false,
+    }, {
+      id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false,
+      chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: true,
+    }]),
     beginChatGpt: Effect.sync(() => ({
       id: `attempt-${++attempts}`, url: "https://auth.openai.com/authorize", expiresAt: 1_000, mode: "auto",
     })),
@@ -56,7 +64,12 @@ test("settings reuse the scoped host and expire browser authorization with TestC
   await Effect.runPromise(Effect.gen(function*() {
     const settings = yield* OpenCodeSettingsService
     assert.equal(opens, 0)
-    assert.equal((yield* settings.catalog).models[0]?.providerName, "Test Models")
+    const catalog = yield* settings.catalog
+    assert.equal(catalog.models[0]?.providerName, "Test Models")
+    assert.deepEqual(catalog.providers.find((provider) => provider.id === "test"), {
+      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true,
+    })
+    assert.equal(catalog.chatGptNeedsAuth, true)
     yield* settings.validate({ model })
     const authorization = yield* settings.begin
     assert.deepEqual(yield* settings.begin, authorization)

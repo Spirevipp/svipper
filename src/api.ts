@@ -191,9 +191,11 @@ export const OpenCodeCatalog = Schema.Struct({
     name: Schema.String,
     acceptsKey: Schema.Boolean,
     connected: Schema.Boolean,
+    needsAuth: Schema.Boolean,
   })),
   chatGptAvailable: Schema.Boolean,
   chatGptConnected: Schema.Boolean,
+  chatGptNeedsAuth: Schema.Boolean,
   authorization: Schema.NullOr(ChatGptAuthorization),
 })
 export type OpenCodeCatalog = typeof OpenCodeCatalog.Type

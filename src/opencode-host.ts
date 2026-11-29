@@ -17,8 +17,10 @@ export type OpenCodeIntegrationInfo = {
   readonly name: string
   readonly acceptsKey: boolean
   readonly connected: boolean
+  readonly needsAuth: boolean
   readonly chatGptAvailable: boolean
   readonly chatGptConnected: boolean
+  readonly chatGptNeedsAuth: boolean
 }
 
 export type RunEvent = "connected" | "succeeded" | "failed" | "interrupted" | "permissionAsked"
@@ -136,14 +138,21 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       Effect.map(({ data }) => data.map(({ id, name }) => ({ id, name }))),
     ),
     integrations: sdk((signal) => client.integration.list({ location }, { signal })).pipe(
-      Effect.map(({ data }) => data.map(({ id, name, methods, connections }) => ({
-        id, name,
-        acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
-        connected: connections.some((connection) => connection.status === undefined),
-        chatGptAvailable: id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID),
-        chatGptConnected: id === integrationID && connections.some((connection) =>
-          connection.type === "credential" && connection.method === "oauth" && connection.status === undefined),
-      }))),
+      Effect.map(({ data }) => data.map(({ id, name, methods, connections }) => {
+        const chatGpt = id === integrationID
+          ? connections.filter((connection) => connection.type === "credential" && connection.method === "oauth")
+          : []
+        const provider = connections.filter((connection) => !chatGpt.some((entry) => entry === connection))
+        return {
+          id, name,
+          acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
+          connected: provider.some((connection) => connection.status === undefined),
+          needsAuth: provider.some((connection) => connection.status !== undefined),
+          chatGptAvailable: id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID),
+          chatGptConnected: chatGpt.some((connection) => connection.status === undefined),
+          chatGptNeedsAuth: chatGpt.some((connection) => connection.status !== undefined),
+        }
+      })),
     ),
     connectKey: (id, secret) => sdk((signal) => client.integration.connect.key({
       location, integrationID: id, key: Redacted.value(secret).trim(),

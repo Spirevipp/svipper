@@ -6,7 +6,10 @@ import { ChatGptAuthorization, ChatGptStatus, OpenCodeDefaults, OpenCodeSettings
 export const SettingsModel = Schema.Struct({
   data: Schema.NullOr(OpenCodeSettings),
   draft: OpenCodeDefaults,
-  integrationID: Schema.String,
+  connectionFilters: Schema.Struct({ configured: Schema.String, available: Schema.String }),
+  expandedConnection: Schema.NullOr(Schema.String),
+  connectionErrors: Schema.Record(Schema.String, Schema.String),
+  connectionPickerOpen: Schema.Boolean,
   busy: Schema.Boolean,
   polling: Schema.Boolean,
   authorization: Schema.NullOr(ChatGptAuthorization),
@@ -16,7 +19,8 @@ export const SettingsModel = Schema.Struct({
 export type SettingsModel = typeof SettingsModel.Type
 
 export const initialSettings: SettingsModel = {
-  data: null, draft: { model: null }, integrationID: "", busy: false, polling: false,
+  data: null, draft: { model: null }, busy: false, polling: false,
+  connectionFilters: { configured: "", available: "" }, expandedConnection: null, connectionErrors: {}, connectionPickerOpen: false,
   authorization: null, notice: null, error: null,
 }
 
@@ -27,9 +31,14 @@ export const SettingsMessage = defineMessageUnion({
   SelectedVariant: { variant: Schema.String },
   Saved: { defaults: OpenCodeDefaults },
   SubmitDefaults: {},
-  SelectedIntegration: { id: Schema.String },
-  SubmitKey: {},
-  ConnectedKey: {},
+  MountedConnections: {},
+  OpenedConnectionPicker: {},
+  ClosedConnectionPicker: {},
+  ChangedConnectionFilter: { group: Schema.Literals(["configured", "available"]), text: Schema.String },
+  ToggledConnection: { key: Schema.String },
+  SubmitKey: { id: Schema.String },
+  ConnectedKey: { id: Schema.String },
+  ConnectionFailed: { key: Schema.String, error: Schema.String },
   ConnectChatGpt: {},
   Authorized: { authorization: ChatGptAuthorization },
   PollAuthorization: {},
@@ -40,6 +49,9 @@ export const SettingsMessage = defineMessageUnion({
   Failed: { error: Schema.String },
 })
 export type SettingsMessage = typeof SettingsMessage.Type
+
+export const chatGptConnectionKey = "oauth:chatgpt"
+export const providerConnectionKey = (id: string) => `provider:${id}`
 
 export const modelKey = (providerID: string, id: string) => JSON.stringify([providerID, id])
 
