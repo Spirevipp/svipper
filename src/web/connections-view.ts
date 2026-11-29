@@ -24,11 +24,16 @@ const catalogConnections = (catalog: OpenCodeCatalog): Connection[] => [
   ...(catalog.chatGptAvailable || catalog.chatGptConnected || catalog.chatGptNeedsAuth ? [{
     kind: "chatgpt" as const,
     key: chatGptConnectionKey,
-    name: "ChatGPT",
+    name: "OpenAI Subscription",
     connected: catalog.chatGptConnected,
     needsAuth: catalog.chatGptNeedsAuth,
   }] : []),
-  ...catalog.providers.map((provider) => ({ ...provider, kind: "provider" as const, key: providerConnectionKey(provider.id) })),
+  ...catalog.providers.map((provider) => ({
+    ...provider,
+    kind: "provider" as const,
+    key: providerConnectionKey(provider.id),
+    name: provider.id === "openai" ? `${provider.name} API Key` : provider.name,
+  })),
 ]
 
 const isConfigured = (connection: Connection) => connection.connected || connection.needsAuth
@@ -112,8 +117,10 @@ const search = (group: ConnectionGroup, model: SettingsModel, h: HtmlBuilder<Mes
 
 const canvas = (group: ConnectionGroup, model: SettingsModel, connections: readonly Connection[], h: HtmlBuilder<Message>): Html => {
   const query = model.connectionFilters[group].trim().toLowerCase()
-  const matches = connections.filter((connection) => connection.name.toLowerCase().includes(query)
-    || connection.kind === "provider" && connection.id.toLowerCase().includes(query))
+  const matches = connections.filter((connection) => {
+    const alias = connection.kind === "chatgpt" ? "chatgpt subscription" : connection.id.toLowerCase()
+    return connection.name.toLowerCase().includes(query) || alias.includes(query)
+  })
   const empty = model.data === null ? model.busy ? "Loading connections…" : "Connections are unavailable."
     : query !== "" ? "No matching connections."
     : group === "configured" ? "No configured connections yet." : "No connections available to add."
