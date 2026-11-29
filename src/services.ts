@@ -70,11 +70,13 @@ export class OpenCodeDefaultsStore extends Context.Service<OpenCodeDefaultsStore
   readonly write: (defaults: OpenCodeDefaults) => Effect.Effect<OpenCodeDefaults, StorageError>
 }>()("svipper/OpenCodeDefaultsStore") {}
 
-export class AddedProviderStore extends Context.Service<AddedProviderStore, {
-  readonly list: Effect.Effect<readonly string[], StorageError>
+export class ProviderSettingsStore extends Context.Service<ProviderSettingsStore, {
+  readonly added: Effect.Effect<readonly string[], StorageError>
+  readonly disabled: Effect.Effect<readonly string[], StorageError>
   readonly add: (id: string) => Effect.Effect<void, StorageError>
   readonly remove: (id: string) => Effect.Effect<void, StorageError>
-}>()("svipper/AddedProviderStore") {}
+  readonly setEnabled: (id: string, enabled: boolean) => Effect.Effect<void, StorageError>
+}>()("svipper/ProviderSettingsStore") {}
 
 export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsService, {
   readonly catalog: Effect.Effect<OpenCodeCatalog, OpenCodeError>

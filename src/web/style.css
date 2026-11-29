@@ -1080,6 +1080,45 @@
 }
 .connection-card__method-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.5rem; }
 .connection-card__method-heading h3 { margin: 0; font-size: 0.85rem; }
+.connection-card__visibility {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.55rem;
+  padding: 0.2rem 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.connection-card__visibility:focus-visible { outline: 2px solid var(--selection); outline-offset: 3px; }
+.connection-card__visibility:disabled { opacity: 0.65; cursor: default; }
+.connection-card__switch-track {
+  position: relative;
+  width: 1.9rem;
+  height: 1.05rem;
+  border: 1px solid var(--control-border);
+  border-radius: 1rem;
+  background: var(--inset);
+  transition: background-color 140ms ease;
+}
+.connection-card__switch-track::after {
+  position: absolute;
+  inset-block-start: 0.15rem;
+  inset-inline-start: 0.15rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+  transition: inset-inline-start 140ms ease;
+}
+.connection-card__visibility[aria-checked="true"] .connection-card__switch-track { border-color: var(--action); background: var(--action); }
+.connection-card__visibility[aria-checked="true"] .connection-card__switch-track::after { inset-inline-start: 1rem; background: var(--action-text); }
+.connection-card__hidden-models { color: var(--muted); }
 .connection-card__switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .connection-card__switch-label { color: var(--muted); font-size: 0.8rem; }
 .connection-card__segments {
@@ -1280,6 +1319,7 @@
 @media (prefers-reduced-motion: reduce) {
   .connections--picker[open], .connection-card__details { animation: none; }
   .connection-card__surface, .connection-card__chevron, .connection-card__segment { transition: none; }
+  .connection-card__switch-track, .connection-card__switch-track::after { transition: none; }
   .app__nav[data-tab-indicator]::after { transition: none; }
   .app__tab, .app__tab::before { transition: none; }
   .app__page { animation: none; }

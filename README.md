@@ -65,6 +65,8 @@ Use **Settings → Connections → Import** to select saved API keys and sign-in
 
 OpenCode uses one active account per provider. The provider card shows which method is in use. Use **Use for new runs** to switch between a subscription and an API key, or choose an account if a method has several saved accounts.
 
+The built-in **OpenCode** card uses the models OpenCode makes available and also accepts an OpenCode Console API key for paid models. Turn off **Show models in selector** on any provider card to hide its models. A saved Improve default still applies until you save another model.
+
 In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
 
 Use **Stop** to pause a running request. **Start** puts it at the end of the queue and continues with the saved OpenCode session when its turn comes. **Cancel** removes a queued, running, or stopped request from the queue and records it in **Run history**. Both Stop and Cancel preserve edits already made in the working tree.

@@ -2,19 +2,20 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { activeConnectionName, connectionsView } from "./connections-view"
 import { Message } from "./model"
-import { modelKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
+import { modelKey, providerModelsVisible, sameDefaults, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 
 const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   const saved = model.data?.defaults
-  const models = model.data?.catalog.models ?? []
+  const models = selectableModels(model)
   const draft = model.draft.model
   const key = draft === null ? "" : modelKey(draft.providerID, draft.id)
   const selected = models.find((entry) => modelKey(entry.providerID, entry.id) === key)
   const variant = draft?.variant ?? ""
   const unavailable = draft !== null && selected === undefined
-  const connection = draft === null || model.data === null ? undefined : activeConnectionName(model.data.catalog, draft.providerID)
+  const hidden = draft !== null && !providerModelsVisible(model, draft.providerID)
+  const connection = draft === null || model.data === null || hidden ? undefined : activeConnectionName(model.data.catalog, draft.providerID)
 
   return h.section([h.Class("panel"), h.AriaLabel("Improve defaults")], [
     h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Improve defaults"])]),
@@ -22,11 +23,13 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
       h.label([h.Class("task-field")], [
         h.span([], ["Default model"]),
         h.select([
-          h.Class("task-field__control dropdown"), h.Value(key), h.Disabled(model.busy || saved === undefined),
+          h.Class("task-field__control dropdown"), h.Value(hidden ? "hidden" : key), h.Disabled(model.busy || saved === undefined),
           h.OnChange((key) => emit(SettingsMessage.SelectedModel({ key }))),
         ], [
           h.option([h.Value(""), h.Selected(key === "")], ["Use OpenCode default"]),
-          ...(unavailable ? [h.option([h.Value(key), h.Selected(true)], [`${draft.providerID}/${draft.id} (unavailable)`])] : []),
+          ...(unavailable ? [h.option([h.Value(hidden ? "hidden" : key), h.Selected(true), h.Disabled(hidden)], [
+            hidden ? "Choose a model" : `${draft.providerID}/${draft.id} (unavailable)`,
+          ])] : []),
           ...models.map((entry) => {
             const optionKey = modelKey(entry.providerID, entry.id)
             return h.option([h.Key(optionKey), h.Value(optionKey), h.Selected(key === optionKey)], [
@@ -35,6 +38,10 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
           }),
         ]),
       ]),
+      ...(hidden ? [h.p([h.Class("settings__hint settings__connection-hint")], [
+        saved && sameDefaults(model.draft, saved) ? "Your saved default is hidden. It still applies until you save another model."
+          : "This provider’s models are hidden. Choose another model or show them in Connections.",
+      ])] : []),
       ...(connection === undefined ? [] : [h.p([h.Class("settings__hint settings__connection-hint")], ["Uses ", h.strong([], [connection]), "."])]),
       h.label([h.Class("task-field")], [
         h.span([], ["Reasoning level"]),

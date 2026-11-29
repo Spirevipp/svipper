@@ -48,6 +48,8 @@ export const SettingsMessage = defineMessageUnion({
   ToggledConnection: { key: Schema.String },
   RequestedProviderAddition: { id: Schema.String },
   AddedProvider: { id: Schema.String },
+  SetProviderVisibility: { id: Schema.String, enabled: Schema.Boolean },
+  ProviderVisibilitySaved: { id: Schema.String, enabled: Schema.Boolean },
   SelectedConnectionAccount: { selection: OpenCodeAccountSelection },
   ActivatedConnection: { key: Schema.String },
   CollapsedConnection: {},
@@ -86,6 +88,11 @@ export const sameImportSelection = (left: CredentialImportSelection, right: Cred
   left.source === right.source && left.id === right.id
 
 export const modelKey = (providerID: string, id: string) => JSON.stringify([providerID, id])
+
+export const providerModelsVisible = (model: SettingsModel, id: string) => !model.data?.disabledProviders.includes(id)
+
+export const selectableModels = (model: SettingsModel) => (model.data?.catalog.models ?? [])
+  .filter(({ providerID }) => providerModelsVisible(model, providerID))
 
 export const sameDefaults = (left: OpenCodeDefaults, right: OpenCodeDefaults) =>
   left.model?.providerID === right.model?.providerID

@@ -162,6 +162,7 @@ export class ImprovementOrderConflict extends Schema.TaggedError<ImprovementOrde
 
 const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
 export const openAiProviderId = "openai"
+export const builtInOpenCodeProviderId = "opencode"
 export const OpenCodeConnectionTarget = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("subscription") }),
   Schema.Struct({ kind: Schema.Literal("provider"), id: OpenCodeId }),
@@ -244,7 +245,12 @@ export const OpenCodeCatalog = Schema.Struct({
 })
 export type OpenCodeCatalog = typeof OpenCodeCatalog.Type
 
-export const OpenCodeSettings = Schema.Struct({ defaults: OpenCodeDefaults, catalog: OpenCodeCatalog, addedProviders: Schema.Array(OpenCodeId) })
+export const OpenCodeSettings = Schema.Struct({
+  defaults: OpenCodeDefaults,
+  catalog: OpenCodeCatalog,
+  addedProviders: Schema.Array(OpenCodeId),
+  disabledProviders: Schema.Array(OpenCodeId),
+})
 export type OpenCodeSettings = typeof OpenCodeSettings.Type
 
 export class InvalidOpenCodeSelection extends Schema.TaggedError<InvalidOpenCodeSelection>()(
@@ -402,6 +408,13 @@ export const Api = HttpApi.make("Svipper").add(
       params: { id: OpenCodeId },
       success: HttpApiSchema.NoContent,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.put("setProviderVisibility", "/api/settings/providers/:id/visibility", {
+      headers: SettingsIntent,
+      params: { id: OpenCodeId },
+      payload: Schema.Struct({ enabled: Schema.Boolean }),
+      success: HttpApiSchema.NoContent,
+      error: SettingsErrors,
     }),
     HttpApiEndpoint.delete("removeConnection", "/api/settings/connection", {
       headers: SettingsIntent,

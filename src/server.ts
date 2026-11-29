@@ -5,7 +5,6 @@ import { HttpRouter, HttpServer, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
 import { agentQueueLayer } from "./agent-queue"
-import { addedProviderStoreLayer } from "./added-providers"
 import { Api } from "./api"
 import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
@@ -14,6 +13,7 @@ import { improvementStoreLayer } from "./improvements"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
+import { providerSettingsStoreLayer } from "./provider-settings"
 import { taskStoreLayer } from "./task-store"
 
 const hostname = "127.0.0.1"
@@ -30,7 +30,7 @@ const program = Effect.gen(function*() {
     return yield* Effect.fail(new Error("Missing dist/index.html. Run bun run build before bun run start."))
   }
 
-  const stores = Layer.mergeAll(storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, addedProviderStoreLayer)
+  const stores = Layer.mergeAll(storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
     .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCodeHostLayer(root)))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(

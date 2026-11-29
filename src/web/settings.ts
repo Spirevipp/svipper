@@ -4,7 +4,7 @@ import { Command, Subscription, type Update } from "foldkit"
 import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, openAiProviderId } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
-import { connectionTargetId, modelKey, sameDefaults, sameImportSelection, sameRemoval, SettingsMessage, type SettingsModel } from "./settings-model"
+import { connectionTargetId, modelKey, providerModelsVisible, sameDefaults, sameImportSelection, sameRemoval, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 const intent = { "x-svipper-intent": "settings" } as const
@@ -56,6 +56,16 @@ const AddProvider = Command.define("AddOpenCodeProvider", {
     yield* client.settings.addProvider({ params: { id }, headers: intent })
     return emit(SettingsMessage.AddedProvider({ id }))
   }), "Could not add the provider. Refresh Settings and try again."),
+})
+
+const SaveProviderVisibility = Command.define("SaveProviderVisibility", {
+  args: { id: Schema.String, enabled: Schema.Boolean },
+  messages: [Message.SettingsEvent],
+  execute: ({ id, enabled }) => request(Effect.gen(function*() {
+    const client = yield* BrowserApi
+    yield* client.settings.setProviderVisibility({ params: { id }, payload: { enabled }, headers: intent })
+    return emit(SettingsMessage.ProviderVisibilitySaved({ id, enabled }))
+  }), "Could not change model visibility. Try again.", id),
 })
 
 const RemoveConnection = Command.define("RemoveOpenCodeConnection", {
@@ -164,7 +174,8 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
       },
     }),
     SelectedModel: ({ key }) => {
-      const selected = model.data?.catalog.models.find((entry) => modelKey(entry.providerID, entry.id) === key)
+      const selected = selectableModels(model).find((entry) => modelKey(entry.providerID, entry.id) === key)
+      if (key !== "" && selected === undefined) return { model }
       const draft = { model: selected ? { providerID: selected.providerID, id: selected.id, variant: null } : null }
       return { model: { ...model, draft, notice: null, error: null } }
     },
@@ -172,6 +183,7 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
       model: { ...model, draft: { model: { ...model.draft.model, variant: variant || null } }, notice: null, error: null },
     },
     SubmitDefaults: () => model.busy || model.data === null || sameDefaults(model.draft, model.data.defaults)
+      || model.draft.model !== null && !providerModelsVisible(model, model.draft.model.providerID)
       ? { model }
       : { model: { ...model, busy: true, error: null }, commands: [SaveDefaults({ defaults: model.draft })] },
     Saved: ({ defaults }) => ({
@@ -200,6 +212,21 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
         ...model, busy: false, connectionPickerOpen: false, expandedConnection: id,
         connectionFilters: { ...model.connectionFilters, added: "" },
         data: model.data === null ? null : { ...model.data, addedProviders: [...new Set([...model.data.addedProviders, id])] },
+      },
+    }),
+    SetProviderVisibility: ({ id, enabled }) => model.busy || model.expandedConnection !== id ? { model } : {
+      model: { ...model, busy: true, notice: null, error: null, connectionErrors: clearConnectionError(model, id) },
+      commands: [SaveProviderVisibility({ id, enabled })],
+    },
+    ProviderVisibilitySaved: ({ id, enabled }) => ({
+      model: {
+        ...model, busy: false,
+        notice: enabled ? "Provider models shown." : "Provider models hidden.",
+        data: model.data === null ? null : {
+          ...model.data,
+          disabledProviders: enabled ? model.data.disabledProviders.filter((entry) => entry !== id)
+            : [...new Set([...model.data.disabledProviders, id])],
+        },
       },
     }),
     SelectedConnectionAccount: ({ selection }) => model.busy || model.expandedConnection !== connectionTargetId(selection.target) ? { model } : {

@@ -104,3 +104,7 @@ export const opencodeSettings = sqliteTable("opencode_settings", {
 export const opencodeAddedProviders = sqliteTable("opencode_added_providers", {
   id: text().primaryKey(),
 })
+
+export const opencodeDisabledProviders = sqliteTable("opencode_disabled_providers", {
+  id: text().primaryKey(),
+})

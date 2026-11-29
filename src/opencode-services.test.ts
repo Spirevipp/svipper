@@ -49,6 +49,11 @@ test("settings reuse the scoped host and expire browser authorization with TestC
       accounts: [{ id: "test-account", label: "Test account", active: true, needsAuth: true }] },
   }
   const fake = location({
+    models: Effect.succeed([
+      { providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] },
+      { providerID: "opencode", id: "builtin", name: "Built-in model", enabled: true, variants: [] },
+    ]),
+    providers: Effect.succeed([{ id: "test", name: "Test Models" }, { id: "opencode", name: "OpenCode" }]),
     integrations: Effect.succeed([testProvider, {
       id: "openai", name: "OpenAI", acceptsKey: true, connection: disconnected,
       subscription: { ...disconnected, available: true, needsAuth: true, active: true, removable: true,
@@ -73,7 +78,9 @@ test("settings reuse the scoped host and expire browser authorization with TestC
     const settings = yield* OpenCodeSettingsService
     assert.equal(opens, 0)
     const catalog = yield* settings.catalog
-    assert.equal(catalog.models[0]?.providerName, "Test Models")
+    assert.equal(catalog.models.find((entry) => entry.providerID === "test")?.providerName, "Test Models")
+    assert.equal(catalog.models.find((entry) => entry.providerID === "opencode")?.providerName, "OpenCode")
+    assert.ok(catalog.providers.some((provider) => provider.id === "opencode" && !provider.connection.active))
     assert.deepEqual(catalog.providers.find((provider) => provider.id === "test"), testProvider)
     const openAi = catalog.providers.find((provider) => provider.id === "openai")
     assert.equal(openAi?.subscription?.needsAuth, true)

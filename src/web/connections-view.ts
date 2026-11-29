@@ -1,12 +1,12 @@
 import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { openAiProviderId, type OpenCodeCatalog, type OpenCodeConnectionTarget, type OpenCodeProvider, type OpenCodeRemovalTarget } from "../api"
+import { builtInOpenCodeProviderId, openAiProviderId, type OpenCodeCatalog, type OpenCodeConnectionTarget, type OpenCodeProvider, type OpenCodeRemovalTarget } from "../api"
 import { AnimateConnectionCards, ShowConnectionPicker } from "./connection-motion"
 import { credentialImportView } from "./credential-import-view"
 import { Message } from "./model"
 import { apiKeyInputId } from "./services"
-import { sameRemoval, SettingsMessage, type SettingsModel } from "./settings-model"
+import { providerModelsVisible, sameRemoval, SettingsMessage, type SettingsModel } from "./settings-model"
 
 type Connection = OpenCodeProvider["connection"]
 type ConnectionMethod = {
@@ -125,6 +125,10 @@ const apiKeyDetails = (model: SettingsModel, provider: OpenCodeProvider, h: Html
     ]),
     h.button([h.Class("button button--compact"), h.Type("submit"), h.Disabled(model.busy)], ["Save API key"]),
   ])
+  if (provider.id === builtInOpenCodeProviderId) return h.details([h.Class("connection-card__key-details")], [
+    h.summary([], [provider.connection.removable ? "Update Console API key" : "Connect OpenCode Console"]),
+    form,
+  ])
   return provider.connection.connected ? h.details([h.Class("connection-card__key-details")], [
     h.summary([], [provider.connection.removable ? "Update API key" : "Use a saved API key"]),
     form,
@@ -153,13 +157,20 @@ const removeAction = (
   ])
 }
 
-const providerDetails = (provider: OpenCodeProvider, model: SettingsModel, h: HtmlBuilder<Message>): Html[] => {
+const providerDetails = (provider: OpenCodeProvider, hasModels: boolean, model: SettingsModel, h: HtmlBuilder<Message>): Html[] => {
   const methods = connectionMethods(provider)
   const dual = methods.length > 1
+  const builtIn = provider.id === builtInOpenCodeProviderId
+  const enabled = providerModelsVisible(model, provider.id)
   const error = model.connectionErrors[provider.id]
   const removable = methods.some(({ status }) => status.removable)
   return [
     ...(error === undefined ? [] : [h.p([h.Class("connection-card__error"), h.Role("alert")], [error])]),
+    h.button([
+      h.Class("connection-card__visibility"), h.Type("button"), h.Role("switch"), h.AriaChecked(enabled),
+      h.Disabled(model.busy), h.OnClick(emit(SettingsMessage.SetProviderVisibility({ id: provider.id, enabled: !enabled }))),
+    ], [h.span([h.Class("connection-card__switch-track"), h.AriaHidden(true)], []), "Show models in selector"]),
+    ...(builtIn ? [h.p([h.Class("connection-card__hint")], ["Built-in models are available as OpenCode offers them. Connect OpenCode Console to access paid models."])] : []),
     ...(dual && isConnected(provider) ? [methodSwitch(methods, model, h)] : []),
     h.div([h.Class(`connection-card__methods${dual ? " connection-card__methods--dual" : ""}`)], methods.map((method) => {
       const { label, status, target } = method
@@ -175,8 +186,12 @@ const providerDetails = (provider: OpenCodeProvider, model: SettingsModel, h: Ht
         ...(dual && status.removable ? [removeAction(model, target, "Disconnect", `Remove the saved ${label.toLowerCase()} credentials from OpenCode?`, h)] : []),
       ])
     })),
-    ...(removable || !isConnected(provider) ? [removeAction(model, { kind: "all", id: provider.id }, "Remove provider",
-      removable ? `Remove ${provider.name} and its saved credentials from Svipper?` : `Remove ${provider.name} from Connections?`, h)] : []),
+    ...(builtIn && removable ? [removeAction(model, { kind: "provider", id: provider.id }, "Disconnect Console",
+      "Remove the saved OpenCode Console API keys?", h)] : []),
+    ...(!builtIn && (removable || !isConnected(provider) && !hasModels) ? [
+      removeAction(model, { kind: "all", id: provider.id }, "Remove provider",
+        removable ? `Remove ${provider.name} and its saved credentials from Svipper?` : `Remove ${provider.name} from Connections?`, h),
+    ] : []),
   ]
 }
 
@@ -195,7 +210,7 @@ const availableDetails = (provider: OpenCodeProvider, model: SettingsModel, h: H
 
 type ConnectionGroup = "added" | "available"
 
-const connectionCard = (provider: OpenCodeProvider, group: ConnectionGroup, model: SettingsModel, h: HtmlBuilder<Message>): Html => {
+const connectionCard = (provider: OpenCodeProvider, group: ConnectionGroup, hasModels: boolean, model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   const expanded = model.expandedConnection === provider.id
   const methods = connectionMethods(provider)
   const active = methods.find(({ status }) => status.active)
@@ -203,7 +218,8 @@ const connectionCard = (provider: OpenCodeProvider, group: ConnectionGroup, mode
   const error = model.connectionErrors[provider.id] !== undefined
   const authError = active !== undefined && needsAuth(active.status)
   const state = error || authError ? "error" : pending ? "pending" : active ? "connected" : "available"
-  const label = error ? "Error" : pending ? "Signing in" : authError ? "Needs authentication" : !active ? "Unconfigured" : ""
+  const label = error ? "Error" : pending ? "Signing in" : authError ? "Needs authentication"
+    : provider.id === builtInOpenCodeProviderId ? "Built-in" : !active && hasModels ? "Models available" : !active ? "Unconfigured" : ""
   const detailsId = `connection-details-${encodeURIComponent(provider.id)}`
   return h.li([h.Key(provider.id), h.Class(`connection-card connection-card--${group === "available" ? "available" : state}${expanded ? " connection-card--expanded" : ""}`)], [
     h.span([h.Class("connection-card__surface"), h.AriaHidden(true)], []),
@@ -221,10 +237,11 @@ const connectionCard = (provider: OpenCodeProvider, group: ConnectionGroup, mode
           methods.length > 1 ? `${active.label} in use` : "In use",
         ])] : []),
         label,
+        ...(!providerModelsVisible(model, provider.id) ? [h.span([h.Class("connection-card__hidden-models")], ["Models hidden"])] : []),
       ]),
     ]),
     ...(expanded ? [h.div([h.Id(detailsId), h.Class("connection-card__details")],
-      group === "available" ? availableDetails(provider, model, h) : providerDetails(provider, model, h))] : []),
+      group === "available" ? availableDetails(provider, model, h) : providerDetails(provider, hasModels, model, h))] : []),
   ])
 }
 
@@ -237,7 +254,9 @@ const search = (group: ConnectionGroup, model: SettingsModel, h: HtmlBuilder<Mes
   ])
 }
 
-const canvas = (group: ConnectionGroup, model: SettingsModel, connections: readonly OpenCodeProvider[], h: HtmlBuilder<Message>): Html => {
+const canvas = (
+  group: ConnectionGroup, model: SettingsModel, connections: readonly OpenCodeProvider[], modelProviders: ReadonlySet<string>, h: HtmlBuilder<Message>,
+): Html => {
   const query = model.connectionFilters[group].trim().toLowerCase()
   const matches = group === "available" && query === ""
     ? connections.toSorted((left, right) => curatedRank(left.id) - curatedRank(right.id))
@@ -255,13 +274,14 @@ const canvas = (group: ConnectionGroup, model: SettingsModel, connections: reado
   ], [matches.length === 0
     ? h.p([h.Class("connections__empty"), h.Role("status")], [empty])
     : h.ul([h.Class("connections__cards"), h.Role("list"), h.AriaLabel(`${group === "added" ? "Added" : "Available"} providers`)],
-      matches.map((connection) => connectionCard(connection, group, model, h))),
+      matches.map((connection) => connectionCard(connection, group, modelProviders.has(connection.id), model, h))),
   ])
 }
 
 export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   const connections = model.data?.catalog.providers ?? []
-  const isAdded = (provider: OpenCodeProvider) => isConnected(provider)
+  const modelProviders = new Set(model.data?.catalog.models.map(({ providerID }) => providerID))
+  const isAdded = (provider: OpenCodeProvider) => provider.id === builtInOpenCodeProviderId || modelProviders.has(provider.id) || isConnected(provider)
     || model.data?.addedProviders.includes(provider.id) === true || provider.id === openAiProviderId && model.authorization !== null
   const added = connections.filter(isAdded)
   const closePicker = emit(SettingsMessage.ClosedConnectionPicker())
@@ -278,7 +298,7 @@ export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): 
         h.OnClick(emit(SettingsMessage.OpenedConnectionPicker())),
       ], ["Add"]),
     ]),
-    canvas("added", model, added, h),
+    canvas("added", model, added, modelProviders, h),
     ...credentialImportView(model, h),
     ...(model.connectionPickerOpen ? [h.dialog([
       h.Class("panel connections connections--picker"), h.AriaLabelledBy("add-connection-title"),
@@ -293,7 +313,7 @@ export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): 
           h.OnClick(closePicker),
         ], ["×"]),
       ]),
-      canvas("available", model, connections.filter((provider) => !isAdded(provider)), h),
+      canvas("available", model, connections.filter((provider) => !isAdded(provider)), modelProviders, h),
     ])] : []),
   ])
 }

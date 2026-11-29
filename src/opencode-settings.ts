@@ -1,6 +1,6 @@
 import { Clock, Effect, Layer, Redacted, Ref, Scope, Semaphore } from "effect"
 
-import { InvalidOpenCodeSelection, openAiProviderId, type ChatGptAuthorization, type OpenCodeCatalog, type OpenCodeProvider } from "./api"
+import { builtInOpenCodeProviderId, InvalidOpenCodeSelection, openAiProviderId, type ChatGptAuthorization, type OpenCodeCatalog, type OpenCodeProvider } from "./api"
 import { previewCredentialImport, readCredentialImport } from "./opencode-credential-import"
 import { hasOpenCodeModel, OpenCodeHost, type OpenCodeLocation } from "./opencode-host"
 import { OpenCodeSettingsService } from "./services"
@@ -44,13 +44,23 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         providerID, id, name, variants,
         providerName: providerNames.get(providerID) ?? providerID,
       })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
-      const providers = integrations.filter((provider) => canConfigure(provider) || provider.connection.active || provider.subscription?.active)
-        .sort((a, b) => a.name.localeCompare(b.name))
+      const modelProviders = new Map(models.map(({ providerID, providerName }) => [providerID, providerName]))
+      const providers = new Map(integrations.filter((provider) => canConfigure(provider) || provider.connection.active
+        || provider.subscription?.active || modelProviders.has(provider.id) || provider.id === builtInOpenCodeProviderId)
+        .map((provider) => [provider.id, provider]))
+      // Some models, including locally discovered ones, have no credential integration.
+      for (const [id, name] of modelProviders) {
+        if (providers.has(id)) continue
+        providers.set(id, {
+          id, name, acceptsKey: false, subscription: null,
+          connection: { active: false, connected: false, needsAuth: false, removable: false, accounts: [] },
+        })
+      }
       const active = yield* Ref.get(authorization)
       const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
       return {
         models,
-        providers,
+        providers: [...providers.values()].sort((a, b) => a.name.localeCompare(b.name)),
         authorization: pending,
       } satisfies OpenCodeCatalog
     })

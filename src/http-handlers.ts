@@ -4,7 +4,7 @@ import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
 import { Api, InvalidOpenCodeSelection } from "./api"
 import {
-  AddedProviderStore, AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, StorageStatus, TaskStore, type StorageError,
+  AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, StorageStatus, TaskStore, type StorageError,
 } from "./services"
 
 const storageUnavailable = (message: string, error: unknown) => Effect.logError(message, error).pipe(
@@ -97,7 +97,7 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
 const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
   Effect.gen(function*() {
     const defaults = yield* OpenCodeDefaultsStore
-    const providers = yield* AddedProviderStore
+    const providers = yield* ProviderSettingsStore
     const settings = yield* OpenCodeSettingsService
     const handleSettings = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
       Effect.andThen(operation.pipe(
@@ -115,12 +115,15 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
     )
 
     return handlers
-      .handle("read", () => readOnly(Effect.all({ defaults: defaults.read, catalog: settings.catalog, addedProviders: providers.list })))
+      .handle("read", () => readOnly(Effect.all({
+        defaults: defaults.read, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
+      })))
       .handle("save", ({ payload }) => handleSettings(settings.validate(payload).pipe(
         Effect.andThen(defaults.write(payload)),
       )))
       .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
       .handle("addProvider", ({ params }) => handleSettings(settings.checkProvider(params.id).pipe(Effect.andThen(providers.add(params.id)))))
+      .handle("setProviderVisibility", ({ params, payload }) => handleSettings(providers.setEnabled(params.id, payload.enabled)))
       .handle("removeConnection", ({ payload }) => handleSettings(settings.removeConnection(payload).pipe(
         Effect.andThen(payload.kind === "all" ? providers.remove(payload.id) : Effect.void),
       )))
