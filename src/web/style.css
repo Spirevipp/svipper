@@ -19,6 +19,7 @@
   --surface: #212335;
   --inset: #1a1b26;
   --hover: #2b2e46;
+  --tab-press-tint: white 20%;
   --action: #b4befe;
   --action-text: #15161e;
   --action-hover: #ced5ff;
@@ -52,6 +53,7 @@
   --surface: #fafaff;
   --inset: #e8ebf4;
   --hover: #ebeafb;
+  --tab-press-tint: black 10%;
   --action: #6840b4;
   --action-text: #fff;
   --action-hover: #59349e;
@@ -185,7 +187,7 @@
 .app__tab[aria-pressed="true"] { color: var(--selection); }
 .app__tab[aria-pressed="true"]::before { content: none; }
 .app__tab[aria-pressed="false"]:active {
-  --tab-background: color-mix(in srgb, var(--hover) 80%, white);
+  --tab-background: color-mix(in srgb, var(--hover), var(--tab-press-tint));
   transition-duration: 0s;
 }
 .app__tab[aria-pressed="false"]:active::before { transition-duration: 0s; }
