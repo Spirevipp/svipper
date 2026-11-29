@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ChatGptAuthorization, ChatGptStatus, CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
-  OpenCodeConnectionTarget, OpenCodeDefaults, OpenCodeSettings,
+  OpenCodeAccountSelection, OpenCodeConnectionTarget, OpenCodeDefaults, OpenCodeSettings,
 } from "../api"
 
 export const SettingsModel = Schema.Struct({
@@ -46,6 +46,8 @@ export const SettingsMessage = defineMessageUnion({
   ClosedConnectionPicker: {},
   ChangedConnectionFilter: { group: Schema.Literals(["configured", "available"]), text: Schema.String },
   ToggledConnection: { key: Schema.String },
+  SelectedConnectionAccount: { selection: OpenCodeAccountSelection },
+  ActivatedConnection: { key: Schema.String },
   CollapsedConnection: {},
   RequestedConnectionRemoval: { key: Schema.String },
   CancelledConnectionRemoval: {},

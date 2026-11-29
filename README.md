@@ -63,6 +63,8 @@ In **Settings**, use **Sign in with ChatGPT**, then open the authorization link 
 
 Use **Settings → Connections → Import** to select saved API keys and sign-ins from the local OpenCode V1 CLI or V2 Desktop and CLI credential store. Svipper copies selected accounts into its own database and keeps existing active accounts.
 
+OpenCode uses one active account per provider. **In use** marks that connection in Settings. Expand another connection and choose **Use this connection** to switch, or choose an account if the card holds several.
+
 In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
 
 Use **Stop** to pause a running request. **Start** puts it at the end of the queue and continues with the saved OpenCode session when its turn comes. **Cancel** removes a queued, running, or stopped request from the queue and records it in **Run history**. Both Stop and Cancel preserve edits already made in the working tree.

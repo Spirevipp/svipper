@@ -6,7 +6,7 @@ import type {
   CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeConnectionTarget, OpenCodeDefaults, Task, TaskChatActivity,
+  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeConnectionTarget, OpenCodeDefaults, Task, TaskChatActivity,
   TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
 } from "./api"
@@ -76,6 +76,7 @@ export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsSer
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) =>
     Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
+  readonly activateConnection: (selection: OpenCodeAccountSelection) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly previewCredentialImport: Effect.Effect<CredentialImportPreview>
   readonly importCredentials: (selections: readonly CredentialImportSelection[]) => Effect.Effect<CredentialImportResult, OpenCodeError>
   readonly begin: Effect.Effect<ChatGptAuthorization, OpenCodeError | InvalidOpenCodeSelection>

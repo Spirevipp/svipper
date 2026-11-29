@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import type { OpenCodeCatalog, OpenCodeConnectionTarget } from "../api"
+import type { OpenCodeCatalog, OpenCodeConnectionAccount, OpenCodeConnectionTarget } from "../api"
 import { AnimateConnectionCards, ShowConnectionPicker } from "./connection-motion"
 import { credentialImportView } from "./credential-import-view"
 import { Message } from "./model"
@@ -14,6 +14,8 @@ type Connection = {
   readonly connected: boolean
   readonly needsAuth: boolean
   readonly removable: boolean
+  readonly active: boolean
+  readonly accounts: readonly OpenCodeConnectionAccount[]
 } & ({ readonly kind: "chatgpt" } | {
   readonly kind: "provider"
   readonly id: string
@@ -40,6 +42,8 @@ const catalogConnections = (catalog: OpenCodeCatalog): Connection[] => [
     connected: catalog.chatGptConnected,
     needsAuth: catalog.chatGptNeedsAuth,
     removable: catalog.chatGptConnected || catalog.chatGptNeedsAuth,
+    active: catalog.chatGptAccounts.some((account) => account.active),
+    accounts: catalog.chatGptAccounts,
   }] : []),
   ...catalog.providers.map((provider) => ({
     ...provider,
@@ -50,6 +54,42 @@ const catalogConnections = (catalog: OpenCodeCatalog): Connection[] => [
 ]
 
 const isConfigured = (connection: Connection) => connection.connected || connection.needsAuth
+const targetFor = (connection: Connection): OpenCodeConnectionTarget => connection.kind === "chatgpt"
+  ? { kind: "subscription" } : { kind: "provider", id: connection.id }
+
+export const activeConnectionName = (catalog: OpenCodeCatalog, providerId: string) =>
+  catalogConnections(catalog).find((connection) => connection.active &&
+    (connection.kind === "chatgpt" ? providerId === "openai" : connection.id === providerId))?.name
+
+const connectionChoice = (model: SettingsModel, connection: Connection, h: HtmlBuilder<Message>): Html[] => {
+  const { accounts } = connection
+  const target = targetFor(connection)
+  const choose = (accountId: string) => emit(SettingsMessage.SelectedConnectionAccount({ selection: { target, accountId } }))
+  if (accounts.length > 1) {
+    const active = accounts.find((account) => account.active)?.id ?? ""
+    return [h.label([h.Class("task-field")], [
+      h.span([], ["Account to use"]),
+      h.select([
+        h.Class("task-field__control dropdown"), h.Value(active), h.OnChange(choose),
+        h.Disabled(model.busy || accounts.every((account) => account.needsAuth)),
+      ], [
+        ...(active === "" ? [h.option([h.Value(""), h.Disabled(true), h.Selected(true)], ["Choose an account"])] : []),
+        ...accounts.map((account) => h.option([
+          h.Key(account.id), h.Value(account.id), h.Selected(account.active), h.Disabled(account.needsAuth),
+        ], [account.needsAuth ? `${account.label} (needs authentication)` : account.label])),
+      ]),
+    ])]
+  }
+  const account = accounts[0]
+  if (account && !account.active && !account.needsAuth) return [h.button([
+    h.Class("button button--compact button--primary connection-card__action"), h.Type("button"),
+    h.Disabled(model.busy), h.OnClick(choose(account.id)),
+  ], ["Use this connection"])]
+  if (connection.connected && !connection.active && accounts.length === 0) {
+    return [h.p([h.Class("connection-card__hint")], ["OpenCode uses this environment connection when the provider has no saved accounts."])]
+  }
+  return []
+}
 
 const chatGptDetails = (model: SettingsModel, connection: Connection, h: HtmlBuilder<Message>): Html[] => {
   const auth = model.authorization
@@ -92,8 +132,7 @@ const providerDetails = (
 const removeConnectionAction = (model: SettingsModel, connection: Connection, h: HtmlBuilder<Message>): Html => {
   const confirming = model.confirmingConnectionRemoval === connection.key
   const disabled = model.busy || connection.kind === "chatgpt" && model.authorization !== null
-  const target: OpenCodeConnectionTarget = connection.kind === "chatgpt"
-    ? { kind: "subscription" } : { kind: "provider", id: connection.id }
+  const target = targetFor(connection)
   return h.div([h.Class("connection-card__removal")], [
     ...(confirming ? [h.p([
       h.Key("confirmation"), h.Id("connection-removal-confirmation"), h.Class("connection-card__error"), h.Role("alert"),
@@ -118,8 +157,10 @@ const connectionCard = (model: SettingsModel, connection: Connection, h: HtmlBui
   const expanded = model.expandedConnection === connection.key
   const error = model.connectionErrors[connection.key]
   const pending = connection.kind === "chatgpt" && model.authorization !== null
-  const state = error !== undefined ? "error" : pending ? "pending" : connection.needsAuth ? "error" : connection.connected ? "connected" : "available"
-  const label = error !== undefined ? "Error" : pending ? "Signing in" : connection.needsAuth ? "Needs authentication" : connection.connected ? "Connected" : ""
+  const needsAuth = connection.accounts.find((account) => account.active)?.needsAuth ?? connection.needsAuth
+  const state = error !== undefined ? "error" : pending ? "pending" : needsAuth ? "error" : connection.connected ? "connected" : "available"
+  const label = error !== undefined ? "Error" : pending ? "Signing in" : needsAuth ? "Needs authentication"
+    : connection.connected && !connection.active ? "Connected" : ""
   const detailsId = `connection-details-${encodeURIComponent(connection.key)}`
   return h.li([h.Key(connection.key), h.Class(`connection-card connection-card--${state}${expanded ? " connection-card--expanded" : ""}`)], [
     h.span([h.Class("connection-card__surface"), h.AriaHidden(true)], []),
@@ -130,13 +171,17 @@ const connectionCard = (model: SettingsModel, connection: Connection, h: HtmlBui
     ], [
       h.span([h.Class("connection-card__name")], [connection.name]),
       h.span([h.Class("connection-card__chevron"), h.AriaHidden(true)], []),
-      ...(label === "" ? [] : [h.span([h.Class("connection-card__status")], [label])]),
+      ...(label === "" && !connection.active ? [] : [h.span([h.Class("connection-card__status")], [
+        ...(connection.active ? [h.span([h.Class("status-tag status-tag--active")], ["In use"])] : []),
+        label,
+      ])]),
     ]),
     ...(expanded ? [h.div([h.Id(detailsId), h.Class("connection-card__details")], [
       ...(error === undefined ? [] : [h.p([h.Class("connection-card__error"), h.Role("alert")], [error])]),
-      ...(connection.needsAuth && error === undefined && !pending ? [
+      ...(needsAuth && error === undefined && !pending ? [
         h.p([h.Class("connection-card__hint")], ["OpenCode needs fresh credentials for this connection."]),
       ] : []),
+      ...connectionChoice(model, connection, h),
       ...(connection.kind === "chatgpt" ? chatGptDetails(model, connection, h) : [providerDetails(model, connection, h)]),
       ...(connection.removable ? [removeConnectionAction(model, connection, h)] : []),
     ])] : []),

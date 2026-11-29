@@ -166,6 +166,15 @@ export const OpenCodeConnectionTarget = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("provider"), id: OpenCodeId }),
 ])
 export type OpenCodeConnectionTarget = typeof OpenCodeConnectionTarget.Type
+export const OpenCodeAccountSelection = Schema.Struct({ target: OpenCodeConnectionTarget, accountId: OpenCodeId })
+export type OpenCodeAccountSelection = typeof OpenCodeAccountSelection.Type
+export const OpenCodeConnectionAccount = Schema.Struct({
+  id: OpenCodeId,
+  label: Schema.String,
+  active: Schema.Boolean,
+  needsAuth: Schema.Boolean,
+})
+export type OpenCodeConnectionAccount = typeof OpenCodeConnectionAccount.Type
 
 export const CredentialImportSource = Schema.Literals(["legacy", "database"])
 export const CredentialImportSelection = Schema.Struct({ source: CredentialImportSource, id: OpenCodeId })
@@ -216,10 +225,13 @@ export const OpenCodeCatalog = Schema.Struct({
     connected: Schema.Boolean,
     needsAuth: Schema.Boolean,
     removable: Schema.Boolean,
+    active: Schema.Boolean,
+    accounts: Schema.Array(OpenCodeConnectionAccount),
   })),
   chatGptAvailable: Schema.Boolean,
   chatGptConnected: Schema.Boolean,
   chatGptNeedsAuth: Schema.Boolean,
+  chatGptAccounts: Schema.Array(OpenCodeConnectionAccount),
   authorization: Schema.NullOr(ChatGptAuthorization),
 })
 export type OpenCodeCatalog = typeof OpenCodeCatalog.Type
@@ -380,6 +392,12 @@ export const Api = HttpApi.make("Svipper").add(
     HttpApiEndpoint.delete("removeConnection", "/api/settings/connection", {
       headers: SettingsIntent,
       payload: OpenCodeConnectionTarget,
+      success: HttpApiSchema.NoContent,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.post("activateConnection", "/api/settings/connection/activate", {
+      headers: SettingsIntent,
+      payload: OpenCodeAccountSelection,
       success: HttpApiSchema.NoContent,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
     }),

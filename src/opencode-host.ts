@@ -2,7 +2,10 @@ import type { OpenCode } from "@opencode/sdk"
 import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope } from "effect"
 import { isDeepStrictEqual } from "node:util"
 
-import type { ChatGptAuthorization, ChatGptStatus, CredentialImportResult, OpenCodeConnectionTarget, OpenCodeModel } from "./api"
+import {
+  InvalidOpenCodeSelection, type ChatGptAuthorization, type ChatGptStatus, type CredentialImportResult,
+  type OpenCodeAccountSelection, type OpenCodeConnectionAccount, type OpenCodeConnectionTarget, type OpenCodeModel,
+} from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
 import { OpenCodeError } from "./services"
 
@@ -21,9 +24,12 @@ export type OpenCodeIntegrationInfo = {
   readonly connected: boolean
   readonly needsAuth: boolean
   readonly removable: boolean
+  readonly active: boolean
+  readonly accounts: readonly OpenCodeConnectionAccount[]
   readonly chatGptAvailable: boolean
   readonly chatGptConnected: boolean
   readonly chatGptNeedsAuth: boolean
+  readonly chatGptAccounts: readonly OpenCodeConnectionAccount[]
 }
 
 export type RunEvent = "connected" | "succeeded" | "failed" | "interrupted" | "permissionAsked"
@@ -47,6 +53,7 @@ export interface OpenCodeLocation {
   readonly integrations: Effect.Effect<readonly OpenCodeIntegrationInfo[], OpenCodeError>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
   readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError>
+  readonly activateConnection: (selection: OpenCodeAccountSelection) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly importCredentials: (accounts: readonly ImportableCredential[]) => Effect.Effect<CredentialImportResult, OpenCodeError>
   readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
   readonly chatGptStatus: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
@@ -89,6 +96,18 @@ const splitConnections = ({ id, connections }: SdkIntegration) => {
     subscriptions: connections.filter(isSubscription),
     provider: connections.filter((connection) => !isSubscription(connection)),
   }
+}
+
+const connectionAccounts = (connections: SdkIntegration["connections"], active: SdkIntegration["connections"][number] | undefined) =>
+  connections.flatMap((connection) => connection.type === "credential" ? [{
+    id: connection.id, label: connection.label, active: connection === active, needsAuth: connection.status !== undefined,
+  }] : [])
+
+const connectionGroup = (data: readonly SdkIntegration[], target: OpenCodeConnectionTarget) => {
+  const integration = data.find((entry) => entry.id === (target.kind === "subscription" ? integrationID : target.id))
+  if (!integration) return []
+  const { subscriptions, provider } = splitConnections(integration)
+  return target.kind === "subscription" ? subscriptions : provider
 }
 
 const eventNames = {
@@ -174,15 +193,20 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       Effect.map(({ data }) => data.map((integration) => {
         const { id, name, methods } = integration
         const { subscriptions, provider } = splitConnections(integration)
+        // The SDK orders connections the same way its provider resolver selects them.
+        const active = integration.connections[0]
         return {
           id, name,
           acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
           connected: provider.some((connection) => connection.status === undefined),
           needsAuth: provider.some((connection) => connection.status !== undefined),
           removable: provider.some((connection) => connection.type === "credential"),
+          active: active !== undefined && provider.includes(active),
+          accounts: connectionAccounts(provider, active),
           chatGptAvailable: id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID),
           chatGptConnected: subscriptions.some((connection) => connection.status === undefined),
           chatGptNeedsAuth: subscriptions.some((connection) => connection.status !== undefined),
+          chatGptAccounts: connectionAccounts(subscriptions, active),
         }
       })),
     ),
@@ -191,17 +215,19 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
     }, { signal })),
     removeConnection: (target) => Effect.gen(function*() {
       const { data } = yield* integrations
-      const id = target.kind === "subscription" ? integrationID : target.id
-      const integration = data.find((entry) => entry.id === id)
-      if (!integration) return
-
-      const { subscriptions, provider } = splitConnections(integration)
-      const connections = target.kind === "subscription" ? subscriptions : provider
-      for (const connection of connections) {
+      for (const connection of connectionGroup(data, target)) {
         if (connection.type === "credential") {
           yield* sdk((signal) => client.credential.remove({ credentialID: connection.id }, { signal }))
         }
       }
+    }),
+    activateConnection: ({ target, accountId }) => Effect.gen(function*() {
+      const { data } = yield* integrations
+      if (!connectionGroup(data, target).some((connection) => connection.type === "credential"
+        && connection.id === accountId && connection.status === undefined)) {
+        return yield* new InvalidOpenCodeSelection({})
+      }
+      yield* sdk((signal) => client.credential.activate({ credentialID: accountId }, { signal }))
     }),
     importCredentials: (accounts) => Effect.gen(function*() {
       if (accounts.length === 0) return { imported: 0, skipped: 0, failed: 0 }

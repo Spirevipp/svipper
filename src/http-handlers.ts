@@ -120,6 +120,7 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
       )))
       .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
       .handle("removeConnection", ({ payload }) => handleSettings(settings.removeConnection(payload)))
+      .handle("activateConnection", ({ payload }) => handleSettings(settings.activateConnection(payload)))
       .handle("previewCredentialImport", () => readOnly(settings.previewCredentialImport))
       .handle("importCredentials", ({ payload }) => handleSettings(settings.importCredentials(payload.selections)))
       .handle("startChatGpt", () => handleSettings(settings.begin))

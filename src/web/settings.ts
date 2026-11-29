@@ -1,7 +1,7 @@
 import { Effect, Schema, Stream } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 
-import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeConnectionTarget, OpenCodeDefaults } from "../api"
+import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeAccountSelection, OpenCodeConnectionTarget, OpenCodeDefaults } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
 import { chatGptConnectionKey, connectionTargetKey, modelKey, providerConnectionKey, sameDefaults, sameImportSelection, SettingsMessage, type SettingsModel } from "./settings-model"
@@ -59,6 +59,16 @@ const RemoveConnection = Command.define("RemoveOpenCodeConnection", {
     Effect.timeout("10 seconds"),
     Effect.catch(() => Effect.succeed(emit(SettingsMessage.FailedToRemoveConnection({ key: connectionTargetKey(target) })))),
   ),
+})
+
+const ActivateConnection = Command.define("ActivateOpenCodeConnection", {
+  args: { selection: OpenCodeAccountSelection },
+  messages: [Message.SettingsEvent],
+  execute: ({ selection }) => request(Effect.gen(function*() {
+    const client = yield* BrowserApi
+    yield* client.settings.activateConnection({ payload: selection, headers: intent })
+    return emit(SettingsMessage.ActivatedConnection({ key: connectionTargetKey(selection.target) }))
+  }), "Could not switch the active connection. Refresh Settings and try again."),
 })
 
 const PreviewCredentialImport = Command.define("PreviewCredentialImport", {
@@ -175,6 +185,12 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
     }),
     ToggledConnection: ({ key }) => ({
       model: { ...model, expandedConnection: model.expandedConnection === key ? null : key, confirmingConnectionRemoval: null },
+    }),
+    SelectedConnectionAccount: ({ selection }) => model.busy || model.expandedConnection !== connectionTargetKey(selection.target) ? { model } : {
+      model: { ...model, busy: true, notice: null, error: null }, commands: [ActivateConnection({ selection })],
+    },
+    ActivatedConnection: ({ key }) => refreshSettings({
+      ...model, busy: false, connectionErrors: clearConnectionError(model, key), notice: "Active connection updated.",
     }),
     CollapsedConnection: () => ({ model: { ...model, expandedConnection: null, confirmingConnectionRemoval: null } }),
     RequestedConnectionRemoval: ({ key }) => model.busy || model.expandedConnection !== key ? { model } : {

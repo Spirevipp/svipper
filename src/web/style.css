@@ -959,6 +959,7 @@
 .settings__grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
 .settings__body { padding: 1.1rem; }
 .settings__hint { margin: 0.4rem 0 0.8rem; color: var(--muted); font-size: 0.83rem; }
+.settings__connection-hint { margin: -0.35rem 0 0; }
 .settings__form { display: grid; gap: 0.9rem; }
 .settings__form .button { justify-self: start; }
 .settings__actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
@@ -1039,7 +1040,16 @@
 }
 .connection-card__toggle:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
 .connection-card__name { overflow-wrap: anywhere; }
-.connection-card__status { color: var(--connection-status-color); font-size: 0.72rem; font-weight: 500; }
+.connection-card__status {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.45rem;
+  color: var(--connection-status-color);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
 .connection-card__chevron {
   width: 0.4rem;
   height: 0.4rem;

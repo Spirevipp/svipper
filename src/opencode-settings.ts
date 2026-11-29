@@ -42,7 +42,9 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         providerName: providerNames.get(providerID) ?? providerID,
       })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
       const providers = integrations.filter((provider) => provider.acceptsKey || provider.connected || provider.needsAuth)
-        .map(({ id, name, acceptsKey, connected, needsAuth, removable }) => ({ id, name, acceptsKey, connected, needsAuth, removable }))
+        .map(({ id, name, acceptsKey, connected, needsAuth, removable, active, accounts }) => ({
+          id, name, acceptsKey, connected, needsAuth, removable, active, accounts,
+        }))
         .sort((a, b) => a.name.localeCompare(b.name))
       const active = yield* Ref.get(authorization)
       const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
@@ -52,6 +54,7 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         chatGptAvailable: integrations.some((entry) => entry.chatGptAvailable),
         chatGptConnected: integrations.some((entry) => entry.chatGptConnected),
         chatGptNeedsAuth: integrations.some((entry) => entry.chatGptNeedsAuth),
+        chatGptAccounts: integrations.flatMap((entry) => entry.chatGptAccounts),
         authorization: pending,
       } satisfies OpenCodeCatalog
     })
@@ -83,6 +86,7 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
           yield* remove
         }))
       },
+      activateConnection: (selection) => authLock.withPermit(host.pipe(Effect.flatMap((client) => client.activateConnection(selection)))),
       previewCredentialImport: Effect.promise(previewCredentialImport),
       importCredentials: (selections) => authLock.withPermit(Effect.gen(function*() {
         const grouped = Map.groupBy(selections, ({ source }) => source)

@@ -1,6 +1,6 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { connectionsView } from "./connections-view"
+import { activeConnectionName, connectionsView } from "./connections-view"
 import { Message } from "./model"
 import { modelKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
 
@@ -14,6 +14,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   const selected = models.find((entry) => modelKey(entry.providerID, entry.id) === key)
   const variant = draft?.variant ?? ""
   const unavailable = draft !== null && selected === undefined
+  const connection = draft === null || model.data === null ? undefined : activeConnectionName(model.data.catalog, draft.providerID)
 
   return h.section([h.Class("panel"), h.AriaLabel("Improve defaults")], [
     h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Improve defaults"])]),
@@ -34,6 +35,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
           }),
         ]),
       ]),
+      ...(connection === undefined ? [] : [h.p([h.Class("settings__hint settings__connection-hint")], ["Uses ", h.strong([], [connection]), "."])]),
       h.label([h.Class("task-field")], [
         h.span([], ["Reasoning level"]),
         h.select([

@@ -17,11 +17,12 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
-    id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false, removable: false,
-    chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: false,
+    id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false, removable: false, active: false, accounts: [],
+    chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: false, chatGptAccounts: [],
   }]),
   connectKey: () => Effect.die("Unexpected key submission"),
   removeConnection: () => Effect.die("Unexpected credential removal"),
+  activateConnection: () => Effect.die("Unexpected credential activation"),
   importCredentials: () => Effect.die("Unexpected credential import"),
   beginChatGpt: Effect.die("Unexpected authorization attempt"),
   chatGptStatus: () => Effect.die("Unexpected authorization check"),
@@ -44,11 +45,13 @@ test("settings reuse the scoped host and expire browser authorization with TestC
   const removed: OpenCodeConnectionTarget[] = []
   const fake = location({
     integrations: Effect.succeed([{
-      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true, removable: true,
-      chatGptAvailable: false, chatGptConnected: false, chatGptNeedsAuth: false,
+      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true, removable: true, active: true,
+      accounts: [{ id: "test-account", label: "Test account", active: true, needsAuth: true }],
+      chatGptAvailable: false, chatGptConnected: false, chatGptNeedsAuth: false, chatGptAccounts: [],
     }, {
-      id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false, removable: false,
+      id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false, removable: false, active: false, accounts: [],
       chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: true,
+      chatGptAccounts: [{ id: "test-subscription", label: "Test subscription", active: true, needsAuth: true }],
     }]),
     beginChatGpt: Effect.sync(() => ({
       id: `attempt-${++attempts}`, url: "https://auth.openai.com/authorize", expiresAt: 1_000, mode: "auto",
@@ -71,9 +74,11 @@ test("settings reuse the scoped host and expire browser authorization with TestC
     const catalog = yield* settings.catalog
     assert.equal(catalog.models[0]?.providerName, "Test Models")
     assert.deepEqual(catalog.providers.find((provider) => provider.id === "test"), {
-      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true, removable: true,
+      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true, removable: true, active: true,
+      accounts: [{ id: "test-account", label: "Test account", active: true, needsAuth: true }],
     })
     assert.equal(catalog.chatGptNeedsAuth, true)
+    assert.equal(catalog.chatGptAccounts[0]?.active, true)
     yield* settings.validate({ model })
     const authorization = yield* settings.begin
     assert.deepEqual(yield* settings.begin, authorization)
