@@ -55,7 +55,7 @@ Report completion when the agent has stopped. Completion can be retried for the 
 
 ## Chats
 
-Start a task in **New**, or use **New chat** inside a task to start a separate conversation. Choose an OpenCode model on **New** or beside the message composer in a chat. Each chat saves its own choice. Changing it applies to the next turn in the same session. The pickers show models from enabled providers, including the OpenCode default when its provider is enabled.
+Start a task in **New**, or use **New chat** inside a task to start a separate conversation. The composer starts with the values from **Settings → Model defaults**. Each chat saves its own model and reasoning level. Changes apply to the next turn in the same session. The model picker shows enabled providers, and reasoning levels appear when the model offers them.
 
 The first message opens the OpenCode session with the task description and the prior chat summaries captured when the sub-chat was created. For chats without a saved summary, Svipper includes an excerpt from the latest agent reply.
 
@@ -63,17 +63,17 @@ The web server processes messages in the background and saves replies in the cha
 
 ## Improve Svipper
 
-Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it.
+Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it. Improve starts with the Settings defaults and saves the composer’s model and reasoning level with each queued request.
 
 The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. The web server and worker inherit the same SQLite configuration. For a standalone worker, run `bun run improve:worker` with the same `SVIPPER_DB_PATH` as the server.
 
-In **Settings → Connections**, use **Add** to browse providers and see their sign-in methods. Adding a provider saves it as **Unconfigured** until you sign in or save its API key. The OpenAI card supports both **Sign in with ChatGPT** and API key entry. OpenCode stores credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Improve defaults**, choose a model and one of its supported reasoning levels. Svipper stores that selection in SQLite and applies it when the worker starts each run. **Use OpenCode default** clears the selection. [OpenCode providers](https://opencode.ai/docs/cli/providers/)
+In **Settings → Connections**, use **Add** to browse providers and see their sign-in methods. Adding a provider saves it as **Unconfigured** until you sign in or save its API key. The OpenAI card supports both **Sign in with ChatGPT** and API key entry. OpenCode stores credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Model defaults**, choose a model and one of its supported reasoning levels. **Use OpenCode default** clears the saved default. [OpenCode providers](https://opencode.ai/docs/cli/providers/)
 
 Use **Settings → Connections → Import** to select saved API keys and sign-ins from the local OpenCode V1 CLI or V2 Desktop and CLI credential store. Svipper copies selected accounts into its own database and keeps existing active accounts.
 
 OpenCode uses one active account per provider. The provider card shows which method is in use. Use **Use for new runs** to switch between a subscription and an API key, or choose an account if a method has several saved accounts.
 
-The built-in **OpenCode** card uses the models OpenCode makes available and also accepts an OpenCode Console API key for paid models. Turn off **Show models in selector** on any provider card to hide its models. A saved Improve default still applies until you save another model.
+The built-in **OpenCode** card uses the models OpenCode makes available and also accepts an OpenCode Console API key for paid models. Turn off **Show models in selector** on any provider card to hide its models in the composers.
 
 In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
 

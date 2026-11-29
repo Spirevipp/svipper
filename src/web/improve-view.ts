@@ -1,5 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
+import { chatComposer } from "./chat-composer"
+
 import type { Improvement, ImprovementAction } from "../api"
 import { queuedImprovements } from "./improve"
 import { Message, type Model } from "./model"
@@ -125,7 +127,7 @@ const runView = (
   ])
 }
 
-export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html => {
+export const improveView = ({ improve, settings }: Model, h: HtmlBuilder<Message>): Html => {
   const empty = improve.loaded ? "No finished runs yet." : improve.loadFailed ? "History unavailable." : "Loading history…"
   const retried = new Set(improve.requests.map((run) => run.retryOf))
   const queued = queuedImprovements(improve.requests)
@@ -143,29 +145,15 @@ export const improveView = ({ improve }: Model, h: HtmlBuilder<Message>): Html =
     h.div([h.Class("improve__grid")], [
       h.section([h.Class("panel"), h.AriaLabel("New improvement")], [
         h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["New request"])]),
-        h.form([h.Class("improve__form"), h.OnSubmit(Message.SubmittedImprove())], [
-          h.label([h.Class("task-field")], [
-            h.span([], ["What should change?"]),
-            h.textarea([
-              h.Class("task-field__control task-field__control--multiline improve__prompt"),
-              h.Maxlength(12_000),
-              h.Required(true),
-              h.Disabled(improve.sending),
-              h.Value(improve.prompt),
-              h.OnInput((prompt) => Message.ChangedImprovePrompt({ prompt })),
-            ]),
-          ]),
-          ...(improve.sendError === null ? [] : [
+        chatComposer({
+          target: "improve", settings, selection: improve.model, text: improve.prompt, rows: 7,
+          label: "What should change?", placeholder: "What should change?", busy: improve.sending,
+          onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
+          submitLabel: improve.sending ? "Queuing…" : "Queue request",
+          feedback: improve.sendError === null ? [] : [
             h.p([h.Class("improve__error"), h.Role("alert")], [improve.sendError]),
-          ]),
-          h.div([h.Class("improve__actions")], [
-            h.button([
-              h.Class("button button--primary"),
-              h.Type("submit"),
-              h.Disabled(improve.sending || improve.prompt.trim().length === 0),
-            ], [improve.sending ? "Queuing…" : "Queue request"]),
-          ]),
-        ]),
+          ],
+        }, h),
       ]),
       h.div([h.Class("improve__runs")], [
         h.section([h.Class("panel"), h.AriaLabel("Improve queue")], [

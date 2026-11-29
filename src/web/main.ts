@@ -3,7 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
 import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
-import { chatModelAvailable, chatModelFromKey } from "./chat-model-picker"
+import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
 import {
@@ -120,6 +120,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
     improve: {
+      model: null,
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
       loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
       queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
@@ -255,6 +256,29 @@ export const update = (model: Model, message: Message) =>
       const next = updateSettings(model.settings, event)
       return { ...next, model: { ...model, settings: next.model } }
     },
+    ChangedComposerSelection: ({ target, field, value }) => {
+      if (model.settings.busy) return { model }
+      if (target === "new") {
+        const selection = changeComposerModel(model.settings, model.newThread.model, field, value)
+        return model.newThread.saving || selection === undefined ? { model } : {
+          model: { ...model, newThread: { ...model.newThread, model: selection, requestId: null, error: null } },
+        }
+      }
+      if (target === "improve") {
+        const selection = changeComposerModel(model.settings, model.improve.model, field, value)
+        return model.improve.sending || selection === undefined ? { model } : {
+          model: { ...model, improve: { ...model.improve, model: selection, requestId: null, sendError: null } },
+        }
+      }
+      const { thread } = model
+      if (thread === null || thread.chatId === null || thread.loadState !== "ready" || hasActiveTaskAction(model)) return { model }
+      const selection = changeComposerModel(model.settings, thread.model, field, value)
+      if (selection === undefined || sameDefaults({ model: selection }, { model: thread.model })) return { model }
+      return {
+        model: { ...model, thread: { ...thread, savingModel: true, error: null } },
+        commands: [SetTaskChatModel({ taskId: thread.taskId, chatId: thread.chatId, model: selection, version: model.threadVersion })],
+      }
+    },
     TrackedTabIndicator: () => ({ model }),
     SelectedPage: ({ page }) => {
       if (page === "graph" && model.page === "graph") return { model }
@@ -268,17 +292,20 @@ export const update = (model: Model, message: Message) =>
       }
       if (page === "settings" || page === "new") return refreshModelCatalog(next)
       if (page === "chats") return refreshChatActivity(next)
-      return page === "improve" ? refreshImprovements(next) : { model: next }
+      if (page !== "improve") return { model: next }
+      const queue = refreshImprovements(next)
+      const catalog = refreshModelCatalog(queue.model)
+      return { model: catalog.model, commands: [...(queue.commands ?? []), ...(catalog.commands ?? [])] }
     },
     ChangedImprovePrompt: ({ prompt }) => model.improve.sending
       ? { model }
       : { model: { ...model, improve: { ...model.improve, prompt, requestId: null, sendError: null } } },
     SubmittedImprove: () => {
       const { prompt, requestId, sending } = model.improve
-      if (sending || prompt.trim().length === 0 || prompt.length > 12_000) return { model }
+      if (sending || model.settings.busy || !canSubmitText(prompt) || !composerModelAvailable(model.settings, model.improve.model)) return { model }
       return {
         model: { ...model, improve: { ...model.improve, sending: true, sendError: null } },
-        commands: [QueueImprovement({ prompt, requestId })],
+        commands: [QueueImprovement({ prompt, requestId, model: effectiveComposerModel(model.settings, model.improve.model) })],
       }
     },
     RefreshImprove: () => model.page === "improve" ? refreshImprovements(model) : { model },
@@ -299,6 +326,7 @@ export const update = (model: Model, message: Message) =>
         ...model.improve,
         requests: [request, ...model.improve.requests.filter((previous) => previous.id !== request.id)],
         prompt: "",
+        model: null,
         requestId: null,
         sending: false,
         loaded: true,
@@ -445,12 +473,6 @@ export const update = (model: Model, message: Message) =>
     ChangedThreadPrompt: ({ text }) => model.newThread.saving ? { model } : ({
       model: { ...model, newThread: { ...model.newThread, text, requestId: null, error: null } },
     }),
-    ChangedNewThreadModel: ({ key }) => {
-      const selection = chatModelFromKey(model.settings, key)
-      return model.newThread.saving || selection === undefined ? { model } : {
-        model: { ...model, newThread: { ...model.newThread, model: selection, requestId: null, error: null } },
-      }
-    },
     StartedFollowUp: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (currentTask(model)?.id !== id) return { model }
@@ -472,11 +494,11 @@ export const update = (model: Model, message: Message) =>
     SubmittedNewThread: () => {
       const { newThread } = model
       if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(newThread.text)
-        || !chatModelAvailable(model.settings, newThread.model)) return { model }
+        || !composerModelAvailable(model.settings, newThread.model)) return { model }
       const { text, source, requestId } = newThread
       return {
         model: { ...model, newThread: { ...newThread, saving: true, error: null } },
-        commands: [CreateThread({ text, source, requestId, model: newThread.model })],
+        commands: [CreateThread({ text, source, requestId, model: effectiveComposerModel(model.settings, newThread.model) })],
       }
     },
     CreatedThread: ({ result: { task, sourceTask } }) => {
@@ -556,16 +578,6 @@ export const update = (model: Model, message: Message) =>
     RevealedTaskChat: () => ({ model }),
     FailedToLoadTaskChat: ({ version, background }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, polling: false, loadState: background ? "ready" : "failed" } } },
-    ChangedTaskChatModel: ({ key }) => {
-      const { thread } = model
-      if (thread === null || thread.chatId === null || thread.loadState !== "ready" || hasActiveTaskAction(model)) return { model }
-      const selection = chatModelFromKey(model.settings, key)
-      if (selection === undefined || sameDefaults({ model: selection }, { model: thread.model })) return { model }
-      return {
-        model: { ...model, thread: { ...thread, savingModel: true, error: null } },
-        commands: [SetTaskChatModel({ taskId: thread.taskId, chatId: thread.chatId, model: selection, version: model.threadVersion })],
-      }
-    },
     SavedTaskChatModel: ({ model: selection, version }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, threadVersion: version + 1, thread: { ...model.thread, model: selection, savingModel: false, polling: false } } },
     FailedToSaveTaskChatModel: ({ error, version }) => model.thread === null || version !== model.threadVersion
@@ -578,7 +590,7 @@ export const update = (model: Model, message: Message) =>
       const task = currentTask(model)
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
         || model.dirty || !canSubmitText(thread.reply) || thread.turnState === "queued" || thread.turnState === "running"
-        || model.settings.busy || !chatModelAvailable(model.settings, thread.model)) return { model }
+        || model.settings.busy || !composerModelAvailable(model.settings, thread.model)) return { model }
       const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
       const status = taskStatus(task, waiting)
       if (status === "blocked" || status === "done") return { model }

@@ -10,6 +10,7 @@ import {
 import { activeChatTurnStates, interruptTaskChatTurns, unmetChatPrerequisites } from "./chat-turn-store"
 import { taskChats, taskDependencies, taskTags, tasks, threadMessages } from "./schema"
 import { Database, mapStorageError } from "./db"
+import { readOpenCodeDefaults } from "./opencode-defaults"
 import { TaskStore } from "./services"
 
 type TaskReader = Pick<EffectSQLiteBunDatabase, "select">
@@ -134,6 +135,7 @@ const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: stri
     yield* tx.insert(taskChats).values({
       id: requestId, taskId: id, createdAt: Math.max(now, (previous.at(-1)?.createdAt ?? 0) + 1),
       context: { description: task.description, summaries },
+      model: (yield* readOpenCodeDefaults(tx)).model,
     })
     return yield* readTaskConversation(tx, id, requestId)
   }))
@@ -162,7 +164,7 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.trans
     id, title, sourceTaskId: sourceTask?.id ?? null, createdAt: now, updatedAt: now,
   }).returning().get()
   if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
-  yield* insertInitialChat(tx, task, input.model ?? null)
+  yield* insertInitialChat(tx, task, input.model === undefined ? (yield* readOpenCodeDefaults(tx)).model : input.model)
   yield* insertMessage(tx, id, input, now)
 
   const prerequisites = source?.relation === "dependent" ? [source.id] : []

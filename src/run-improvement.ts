@@ -2,7 +2,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect"
 
 import { cancelledImprovementDetail, type ImprovementPendingControl } from "./api"
 import { hasOpenCodeModel, OpenCodeHost } from "./opencode-host"
-import { ImprovementRunner, ImprovementStore, OpenCodeDefaultsStore, OpenCodeError, type RunResult } from "./services"
+import { ImprovementRunner, ImprovementStore, OpenCodeDefaultsStore, OpenCodeError, ProviderSettingsStore, type RunResult } from "./services"
 
 const interrupted: RunResult = {
   outcome: "interrupted",
@@ -16,20 +16,22 @@ const controlled = (control: ImprovementPendingControl): RunResult => control ==
 export const improvementRunnerLayer = (root: string) => Layer.effect(ImprovementRunner, Effect.gen(function*() {
   const openCode = yield* OpenCodeHost
   const defaults = yield* OpenCodeDefaultsStore
+  const providers = yield* ProviderSettingsStore
   return ImprovementRunner.of({
     run: (request, recordSession, readControl) => Effect.gen(function*() {
       const initialControl = yield* readControl
       if (initialControl !== null) return controlled(initialControl)
 
       const resuming = request.sessionId !== null
-      const { model } = resuming ? { model: null } : yield* defaults.read
+      const model = resuming ? null : request.model ?? (yield* defaults.read).model
       const client = yield* openCode.open(root)
       if (model !== null) {
         yield* client.ready
-        if (!hasOpenCodeModel(yield* client.models, model)) {
+        if ((request.model != null && (yield* providers.disabled).includes(model.providerID))
+          || !hasOpenCodeModel(yield* client.models, model)) {
           return {
             outcome: "failed",
-            detail: "The saved OpenCode model or reasoning level is unavailable. Update the Improve defaults in Settings.",
+            detail: "The OpenCode model or reasoning level is unavailable. Check Settings or queue a request with another model.",
           } satisfies RunResult
         }
       }

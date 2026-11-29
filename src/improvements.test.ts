@@ -119,6 +119,7 @@ test("retrying a failed run creates one new queue entry across connections", asy
       const second = Context.get(yield* Layer.build(storesLayer(filename)), ImprovementStore)
       const original = yield* first.enqueue({
         requestId: crypto.randomUUID(), prompt: "Improve dependency labels.",
+        model: { providerID: "fixture", id: "coder", variant: "high" },
       })
       expect(yield* Effect.flip(first.retry(original.id))).toBeInstanceOf(ImprovementNotFailed)
       expect(yield* Effect.flip(first.retry(original.id + 1))).toBeInstanceOf(ImprovementNotFound)
@@ -134,6 +135,7 @@ test("retrying a failed run creates one new queue entry across connections", asy
       expect(replay).toEqual(retry)
       expect(retry).toMatchObject({
         retryOf: original.id, prompt: original.prompt, status: "queued",
+        model: original.model,
         outcome: null, detail: null, sessionId: null, finishedAt: null,
       })
       expect(retry.id).not.toBe(original.id)

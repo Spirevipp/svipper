@@ -17,8 +17,8 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   const hidden = draft !== null && !providerModelsVisible(model, draft.providerID)
   const connection = draft === null || model.data === null || hidden ? undefined : activeConnectionName(model.data.catalog, draft.providerID)
 
-  return h.section([h.Class("panel"), h.AriaLabel("Improve defaults")], [
-    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Improve defaults"])]),
+  return h.section([h.Class("panel"), h.AriaLabel("Model defaults")], [
+    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Model defaults"])]),
     h.form([h.Class("settings__body settings__form"), h.OnSubmit(emit(SettingsMessage.SubmitDefaults()))], [
       h.label([h.Class("task-field")], [
         h.span([], ["Default model"]),
@@ -39,8 +39,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
         ]),
       ]),
       ...(hidden ? [h.p([h.Class("settings__hint settings__connection-hint")], [
-        saved && sameDefaults(model.draft, saved) ? "Your saved default is hidden. It still applies until you save another model."
-          : "This provider’s models are hidden. Choose another model or show them in Connections.",
+        "This provider’s models are hidden. Choose another default or show them in Connections.",
       ])] : []),
       ...(connection === undefined ? [] : [h.p([h.Class("settings__hint settings__connection-hint")], ["Uses ", h.strong([], [connection]), "."])]),
       h.label([h.Class("task-field")], [
@@ -59,7 +58,7 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
         ]),
       ]),
       h.p([h.Class("settings__hint")], [
-        "Reasoning options come from the selected model. Saved defaults apply when an Improve run starts.",
+        "These defaults are used for new chats and Improve requests.",
       ]),
       h.div([h.Class("settings__actions")], [
         h.button([
@@ -76,7 +75,7 @@ export const settingsView = (model: SettingsModel, h: HtmlBuilder<Message>): Htm
     h.div([h.Class("workspace__heading")], [
       h.div([], [
         h.h1([h.Class("workspace__title")], ["Settings"]),
-        h.p([h.Class("workspace__description")], ["OpenCode connections and defaults for Svipper Improve."]),
+        h.p([h.Class("workspace__description")], ["OpenCode connections and model defaults for Svipper."]),
       ]),
       h.button([
         h.Class("button"), h.Type("button"), h.Disabled(model.busy),

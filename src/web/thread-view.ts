@@ -2,8 +2,8 @@ import { Effect } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { ThreadRelation, ThreadTextLimit, type Task, type TaskChat } from "../api"
-import { chatModelAvailable, chatModelPicker } from "./chat-model-picker"
+import { ThreadRelation, type Task, type TaskChat } from "../api"
+import { chatComposer } from "./chat-composer"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
@@ -49,8 +49,12 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { text, source, saving, error } = model.newThread
   const sourceTask = source === null ? undefined : model.tasks.find(({ id }) => id === source.id)
   return h.main([h.Key("new"), h.Class("app__page workspace workspace--new"), h.AriaLabel(source === null ? "New chat" : "New follow-up")], [
-    h.form([h.Class("new-thread"), h.OnSubmit(Message.SubmittedNewThread())], [
-      ...(source === null ? [] : [
+    chatComposer({
+      target: "new", settings: model.settings, selection: model.newThread.model, text, rows: 7, label: "Prompt",
+      placeholder: "What would you like to do?", busy: saving, submitDisabled: model.loadState === "loading",
+      submitLabel: saving ? "Creating…" : source === null ? "Start chat" : "Create follow-up",
+      onInput: (text) => Message.ChangedThreadPrompt({ text }), onSubmit: Message.SubmittedNewThread(),
+      beforeInput: source === null ? [] : [
         h.div([h.Class("new-thread__source")], [
           h.p([h.Class("new-thread__source-title")], [h.strong([], ["Follow-up to "]), sourceTask?.title ?? "Unavailable task"]),
           h.button([
@@ -68,22 +72,9 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ], ThreadRelation.literals.map((relation) =>
             h.option([h.Value(relation), h.Selected(source.relation === relation)], [relationLabels[relation]]))),
         ]),
-      ]),
-      h.textarea([
-        h.Class("task-field__control task-field__control--multiline"), h.AriaLabel("Prompt"),
-        h.Placeholder("What would you like to do?"), h.Rows(7), h.Maxlength(ThreadTextLimit), h.Required(true),
-        h.Value(text), h.Disabled(saving), h.OnInput((value) => Message.ChangedThreadPrompt({ text: value })),
-      ]),
-      ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
-      h.div([h.Class("new-thread__actions")], [
-        chatModelPicker(model.settings, model.newThread.model, saving, (key) => Message.ChangedNewThreadModel({ key }), h),
-        h.button([
-          h.Class("button button--primary"), h.Type("submit"),
-          h.Disabled(saving || model.loadState === "loading" || model.settings.busy || text.trim() === ""
-            || !chatModelAvailable(model.settings, model.newThread.model)),
-        ], [saving ? "Creating…" : source === null ? "Start chat" : "Create follow-up"]),
-      ]),
-    ]),
+      ],
+      feedback: error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])],
+    }, h),
   ])
 }
 
@@ -127,8 +118,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const followUps = model.tasks.filter(({ id, sourceTaskId }) => sourceTaskId === task.id && !waiting.has(id))
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
   const turnActive = thread.turnState === "queued" || thread.turnState === "running"
-  const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready" && !turnActive
-    && !model.settings.busy && chatModelAvailable(model.settings, thread.model)
+  const inputDisabled = status === "blocked" || status === "done" || thread.loadState !== "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
   const chatLabels = new Map(thread.chats.map((chat, index) => [chat.id, chatLabel(chat, index)]))
@@ -137,7 +127,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0)
   const turnHint = thread.turnState === "queued" ? status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
     : thread.turnState === "running" ? "OpenCode is working…"
-    : thread.turnState === "model_unavailable" ? "That model was unavailable. Choose an available model and send the message again."
+    : thread.turnState === "model_unavailable" ? "That model or reasoning level was unavailable. Change the selection and send the message again."
     : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
     : thread.turnState === "interrupted" ? "The last turn stopped. Send a message to continue this session." : ""
   return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
@@ -256,24 +246,17 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
     ]),
-    h.form([h.Class("thread__composer"), h.OnSubmit(Message.SubmittedThreadReply())], [
-      ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
-      h.textarea([
-        h.Class("task-field__control thread__reply"), h.AriaLabel("Message"), h.Rows(3), h.Maxlength(ThreadTextLimit),
-        h.Placeholder(status === "done" ? "Reopen this task to send a message."
-          : status === "blocked" ? "This task is blocked." : "Write a message…"),
-        h.Value(thread.reply), h.Disabled(status === "blocked" || status === "done" || thread.loadState !== "ready" || busy), h.Required(true),
-        h.OnInput((text) => Message.ChangedThreadReply({ text })),
-      ]),
-      ...(turnHint === "" ? [] : [h.p([h.Class("thread__hint"), h.Role("status")], [turnHint])]),
-      h.div([h.Class("thread__actions thread__actions--composer")], [
-        chatModelPicker(model.settings, thread.model, busy || thread.loadState !== "ready",
-          (key) => Message.ChangedTaskChatModel({ key }), h),
-        h.button([
-          h.Class("button button--primary"), h.Type("submit"),
-          h.Disabled(!canSend || busy || model.dirty || thread.reply.trim() === ""),
-        ], [thread.sending ? "Sending…" : "Send"]),
-      ]),
-    ]),
+    chatComposer({
+      target: "chat", settings: model.settings, selection: thread.model, text: thread.reply, rows: 3, label: "Message",
+      placeholder: status === "done" ? "Reopen this task to send a message."
+        : status === "blocked" ? "This task is blocked." : "Write a message…",
+      busy: busy || thread.loadState !== "ready", inputDisabled, submitDisabled: inputDisabled || turnActive || model.dirty,
+      submitLabel: thread.sending ? "Sending…" : "Send",
+      onInput: (text) => Message.ChangedThreadReply({ text }), onSubmit: Message.SubmittedThreadReply(),
+      feedback: [
+        ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
+        ...(turnHint === "" ? [] : [h.p([h.Class("thread__hint"), h.Role("status")], [turnHint])]),
+      ],
+    }, h),
   ])
 }

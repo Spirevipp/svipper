@@ -14,6 +14,21 @@ const storageUnavailable = (message: string, error: unknown) => Effect.logError(
 const handleStorage = (message: string) => <A, E>(operation: Effect.Effect<A, E | StorageError>) =>
   operation.pipe(Effect.catchTag("StorageError", (error) => storageUnavailable(message, error)))
 
+const validateSelectedModel = Effect.gen(function*() {
+  const settings = yield* OpenCodeSettingsService
+  const providers = yield* ProviderSettingsStore
+  return (model: OpenCodeModel | null | undefined) => model == null ? Effect.void : Effect.gen(function*() {
+    if ((yield* providers.disabled).includes(model.providerID)) return yield* new InvalidOpenCodeSelection({})
+    yield* settings.validate({ model })
+  }).pipe(
+    Effect.timeout("8 seconds"),
+    Effect.catchTags({
+      OpenCodeError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+      TimeoutError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+    }),
+  )
+})
+
 const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
   Effect.gen(function*() {
     const storage = yield* StorageStatus
@@ -27,19 +42,8 @@ const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
 export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
   Effect.gen(function*() {
     const tasks = yield* TaskStore
-    const settings = yield* OpenCodeSettingsService
-    const providers = yield* ProviderSettingsStore
     const handleTaskStorage = handleStorage("Task storage failed")
-    const validateChatModel = (model: OpenCodeModel | null | undefined) => model == null ? Effect.void : Effect.gen(function*() {
-      if ((yield* providers.disabled).includes(model.providerID)) return yield* new InvalidOpenCodeSelection({})
-      yield* settings.validate({ model })
-    }).pipe(
-      Effect.timeout("8 seconds"),
-      Effect.catchTags({
-        OpenCodeError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
-        TimeoutError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
-      }),
-    )
+    const validate = yield* validateSelectedModel
 
     return handlers
       .handle("list", () => tasks.list.pipe(handleTaskStorage))
@@ -47,7 +51,7 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       .handle("get", ({ params }) => tasks.get(params.id).pipe(handleTaskStorage))
       .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
       .handle("createThread", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(
-        validateChatModel(payload.model).pipe(Effect.andThen(tasks.createThread(payload)), handleTaskStorage),
+        validate(payload.model).pipe(Effect.andThen(tasks.createThread(payload)), handleTaskStorage),
       )))
       .handle("threadMessages", ({ params }) => tasks.threadMessages(params.id).pipe(handleTaskStorage))
       .handle("sendThreadMessage", ({ params, payload }) =>
@@ -56,7 +60,7 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       .handle("createTaskChat", ({ params, payload }) =>
         tasks.createTaskChat(params.id, payload.requestId).pipe(handleTaskStorage))
       .handle("setTaskChatModel", ({ params, payload }) => requireLocalRequest.pipe(Effect.andThen(
-        validateChatModel(payload.model).pipe(Effect.andThen(tasks.setTaskChatModel(params.id, params.chatId, payload.model)), handleTaskStorage),
+        validate(payload.model).pipe(Effect.andThen(tasks.setTaskChatModel(params.id, params.chatId, payload.model)), handleTaskStorage),
       )))
       .handle("sendTaskChatMessage", ({ params, payload }) =>
         requireLocalRequest.pipe(Effect.andThen(tasks.sendTaskChatMessage(params.id, params.chatId, payload).pipe(handleTaskStorage))))
@@ -92,12 +96,13 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
   Effect.gen(function*() {
     const improvements = yield* ImprovementStore
     const handleQueueStorage = handleStorage("Improve queue storage failed")
+    const validate = yield* validateSelectedModel
     return handlers
       .handle("list", () => requireLocalRequest.pipe(
         Effect.andThen(improvements.list.pipe(handleQueueStorage)),
       ))
       .handle("enqueue", ({ payload }) => requireLocalRequest.pipe(
-        Effect.andThen(improvements.enqueue(payload).pipe(handleQueueStorage)),
+        Effect.andThen(validate(payload.model).pipe(Effect.andThen(improvements.enqueue(payload)), handleQueueStorage)),
       ))
       .handle("retry", ({ params }) => requireLocalRequest.pipe(
         Effect.andThen(improvements.retry(params.id).pipe(handleQueueStorage)),

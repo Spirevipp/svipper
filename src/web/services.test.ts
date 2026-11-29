@@ -32,11 +32,13 @@ test("queue commands use an injected HTTP client and random source", async () =>
     assert.equal(url.pathname, "/api/improve")
     assert.equal(request.method, "POST")
     assert.equal(request.headers["x-svipper-intent"], "improve")
-    assert.deepEqual(jsonBody(request), { prompt, requestId })
+    assert.deepEqual(jsonBody(request), { prompt, requestId, model: { providerID: "test", id: "coder", variant: "high" } })
     return Response.json(queued, { status: 202 })
   })
   const random = Layer.succeed(SecureRandom.SecureRandom, SecureRandom.make((size) => new Uint8Array(size)))
-  const message = await Effect.runPromise(QueueImprovement({ prompt, requestId: null }).effect.pipe(
+  const message = await Effect.runPromise(QueueImprovement({
+    prompt, requestId: null, model: { providerID: "test", id: "coder", variant: "high" },
+  }).effect.pipe(
     Effect.provide([api, random]),
   ))
   assert.deepEqual(message, { _tag: "QueuedImprovement", request: queued })

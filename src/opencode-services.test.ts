@@ -12,6 +12,7 @@ import { InvalidOpenCodeSelection, type Improvement, type ImprovementPendingCont
 import { chatTurnStoreLayer } from "./chat-turn-store"
 import { databaseLayer } from "./db"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
+import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { processNextChatTurn } from "./run-chat"
@@ -79,12 +80,13 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
         }
       }),
     })) })
-    const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer).pipe(
+    const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(
       Layer.provide(databaseLayer(join(directory, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
       Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
     )
     const first = await Effect.runPromise(Effect.gen(function*() {
       const tasks = yield* TaskStore
+      yield* OpenCodeDefaultsStore.use((defaults) => defaults.write({ model }))
       const task = yield* tasks.create({
         title: "Build a calendar", description: "Keep keyboard navigation accessible.", status: "todo",
         priority: "normal", tags: [], prerequisiteIds: [],
@@ -111,7 +113,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
       yield* tasks.sendTaskChatMessage(first, other.chatId, { requestId: crypto.randomUUID(), text: "Check accessibility." })
       yield* processNextChatTurn(root)
       assert.equal((yield* tasks.taskChat(first, other.chatId)).messages.length, 2)
-      assert.equal((yield* tasks.taskChat(first, other.chatId)).model, null)
+      assert.deepEqual((yield* tasks.taskChat(first, other.chatId)).model, model)
       yield* ProviderSettingsStore.use((providers) => providers.setEnabled(alternate.providerID, false))
       yield* tasks.sendTaskChatMessage(first, first, { requestId: crypto.randomUUID(), text: "This provider is disabled." })
       yield* processNextChatTurn(root)
@@ -228,7 +230,7 @@ test("runner applies stored defaults and records a session before prompting a fa
       })),
     })
     const defaults = Layer.mock(OpenCodeDefaultsStore, { read: Effect.succeed({ model }) })
-    const layer = improvementRunnerLayer(root).pipe(Layer.provide([host, defaults]))
+    const layer = improvementRunnerLayer(root).pipe(Layer.provide([host, defaults, Layer.mock(ProviderSettingsStore, {})]))
     const result = yield* ImprovementRunner.use((runner) => runner.run(request, (id) => Effect.sync(() => {
       assert.equal(id, "session-test")
       steps.push("record")
@@ -281,7 +283,7 @@ test("runner interrupts and waits for OpenCode, then starts again with the saved
     const defaults = Layer.mock(OpenCodeDefaultsStore, { read: Effect.succeed({ model }) })
     const run = (entry: Improvement) => ImprovementRunner.use((runner) => runner.run(
       entry, (id) => Effect.sync(() => assert.equal(id, initialSession.id)), Ref.get(control),
-    )).pipe(Effect.provide(improvementRunnerLayer(root).pipe(Layer.provide([host, defaults]))))
+    )).pipe(Effect.provide(improvementRunnerLayer(root).pipe(Layer.provide([host, defaults, Layer.mock(ProviderSettingsStore, {})]))))
 
     const worker = yield* Effect.forkScoped(run(request))
     yield* Deferred.await(prompted)

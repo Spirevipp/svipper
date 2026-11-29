@@ -8,7 +8,7 @@ import { OpenCodeDefaultsStore } from "./services"
 
 const singleton = 1
 
-const readOpenCodeDefaults = (db: EffectSQLiteBunDatabase) =>
+export const readOpenCodeDefaults = (db: Pick<EffectSQLiteBunDatabase, "select">) =>
   db.select().from(opencodeSettings).get().pipe(
     Effect.map((settings): OpenCodeDefaults => ({
       model: settings === undefined ? null : {

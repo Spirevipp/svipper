@@ -2,7 +2,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
 
 import { ChatTurnStore, type ChatTurn } from "./chat-turn-store"
 import { hasOpenCodeModel, OpenCodeHost, type OpenCodeChatSession } from "./opencode-host"
-import { ProviderSettingsStore } from "./services"
+import { OpenCodeDefaultsStore, ProviderSettingsStore } from "./services"
 
 const interrupted = { state: "interrupted" } as const
 const failed = { state: "failed" } as const
@@ -41,10 +41,11 @@ const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
   const store = yield* ChatTurnStore
   const host = yield* OpenCodeHost
   const providers = yield* ProviderSettingsStore
+  const defaults = yield* OpenCodeDefaultsStore
   const run = Effect.gen(function*() {
     const client = yield* host.open(root)
     yield* client.ready
-    const model = turn.model ?? (yield* client.defaultModel)
+    const model = turn.model ?? (yield* defaults.read).model ?? (yield* client.defaultModel)
     if (model === null || (yield* providers.disabled).includes(model.providerID)
       || !hasOpenCodeModel(yield* client.models, model)) return modelUnavailable
     // Reuse the same ID if the SDK created it just before a crash while binding the chat.

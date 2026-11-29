@@ -3,7 +3,7 @@ import { SecureRandom } from "effect/crypto"
 import { Command, Subscription } from "foldkit"
 
 import {
-  Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementInput,
+  ChatModel, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementInput, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementNotFailed, ImprovementNotFound,
   ImprovementOrder, ImprovementOrderConflict, TaskId,
 } from "../api"
@@ -29,12 +29,12 @@ export const queuedImprovements = (requests: readonly Improvement[]) =>
   requests.filter((run) => run.status === "queued").toSorted((a, b) => a.queuePosition - b.queuePosition || a.id - b.id)
 
 export const QueueImprovement = Command.define("QueueImprovement", {
-  args: { prompt: Schema.String, requestId: Schema.NullOr(TaskId) },
+  args: { prompt: Schema.String, requestId: Schema.NullOr(TaskId), model: ChatModel },
   messages: [Message.QueuedImprovement, Message.FailedToQueueImprovement],
-  execute: ({ prompt, requestId }) => Effect.gen(function*() {
+  execute: ({ prompt, requestId, model }) => Effect.gen(function*() {
     const id = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
-      const payload = yield* Schema.decodeUnknownEffect(ImprovementInput)({ prompt, requestId: id })
+      const payload = yield* Schema.decodeUnknownEffect(ImprovementInput)({ prompt, requestId: id, model })
       const client = yield* BrowserApi
       const request = yield* client.improve.enqueue({ headers: { "x-svipper-intent": "improve" }, payload })
       return Message.QueuedImprovement({ request })
@@ -43,8 +43,9 @@ export const QueueImprovement = Command.define("QueueImprovement", {
       Effect.catch((error) => Effect.succeed(Message.FailedToQueueImprovement({
         requestId: id,
         error: error instanceof ImprovementAlreadySubmitted
-          ? "This request ID was already used with different text. Edit the prompt before submitting again."
+          ? "This request ID was already used with a different prompt or model. Edit the request and try again."
           : error instanceof ImprovementAlreadyQueued ? alreadyQueued(error)
+          : error instanceof InvalidOpenCodeSelection ? "That model or reasoning level is unavailable. Choose another model or level."
           : "Could not confirm submission. You can retry with the same prompt.",
       }))),
     )

@@ -61,6 +61,7 @@ const NewThreadState = Schema.Struct({
 })
 
 const ImproveModel = Schema.Struct({
+  model: ChatModel,
   requests: Schema.Array(Improvement),
   prompt: Schema.String,
   requestId: Schema.NullOr(TaskId),
@@ -118,6 +119,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
+  ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
   SelectedPage: { page: Page },
   TrackedTabIndicator: {},
@@ -161,7 +163,6 @@ export const Message = defineMessageUnion({
   ViewedThreadGraph: {},
   ClickedThreadDetails: { id: TaskId },
   ChangedThreadPrompt: { text: Schema.String },
-  ChangedNewThreadModel: { key: Schema.String },
   StartedFollowUp: { id: TaskId },
   ChangedThreadRelation: { relation: ThreadRelation },
   ClearedThreadSource: {},
@@ -177,7 +178,6 @@ export const Message = defineMessageUnion({
   ReceivedTaskChat: { conversation: TaskConversation, version: Schema.Int, background: Schema.Boolean },
   RevealedTaskChat: {},
   FailedToLoadTaskChat: { version: Schema.Int, background: Schema.Boolean },
-  ChangedTaskChatModel: { key: Schema.String },
   SavedTaskChatModel: { model: ChatModel, version: Schema.Int },
   FailedToSaveTaskChatModel: { error: Schema.String, version: Schema.Int },
   ChangedThreadReply: { text: Schema.String },

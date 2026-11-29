@@ -85,6 +85,7 @@ export const improvements = sqliteTable("improvements", {
   retryOf: integer("retry_of").references((): AnySQLiteColumn => improvements.id),
   requestId: text("request_id").notNull().unique(),
   prompt: text().notNull(),
+  model: text({ mode: "json" }).$type<OpenCodeModel>(),
   queuedAt: integer("queued_at").notNull(),
   sessionId: text("session_id"),
   outcome: text({ enum: ["succeeded", "failed", "interrupted", "skipped", "stopped", "cancelled"] }),

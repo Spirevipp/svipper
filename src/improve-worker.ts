@@ -6,13 +6,14 @@ import { configuredDatabaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
+import { providerSettingsStoreLayer } from "./provider-settings"
 import { improvementRunnerLayer } from "./run-improvement"
 import { runWorker } from "./worker"
 
 const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
-  const stores = Layer.merge(improvementStoreLayer, openCodeDefaultsStoreLayer)
+  const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
     .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
   const worker = improvementRunnerLayer(root).pipe(
     Layer.provide(openCodeHostLayer(root)),

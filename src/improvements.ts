@@ -48,7 +48,10 @@ const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput
   db.transaction((tx) => Effect.gen(function*() {
     const existing = yield* readImprovements(tx).where(eq(improvements.requestId, input.requestId)).get()
     if (existing !== undefined) {
-      if (existing.prompt !== input.prompt) return yield* new ImprovementAlreadySubmitted({})
+      if (existing.prompt !== input.prompt || existing.model?.providerID !== input.model?.providerID
+        || existing.model?.id !== input.model?.id || existing.model?.variant !== input.model?.variant) {
+        return yield* new ImprovementAlreadySubmitted({})
+      }
       return existing
     }
     yield* requireDistinctPrompt(tx, input.prompt)
@@ -67,7 +70,7 @@ const retryImprovement = (db: EffectSQLiteBunDatabase, id: number, newId: Effect
 
     yield* requireDistinctPrompt(tx, original.prompt)
     const requestId = yield* newId
-    return yield* insertImprovement(tx, { requestId, prompt: original.prompt }, id)
+    return yield* insertImprovement(tx, { requestId, prompt: original.prompt, model: original.model }, id)
   }))
 
 const claimImprovement = (db: EffectSQLiteBunDatabase) =>
