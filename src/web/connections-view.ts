@@ -20,6 +20,16 @@ type Connection = {
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 
+const curatedConnectionOrder = new Map([
+  chatGptConnectionKey,
+  ...[
+    "openai", "anthropic", "google", "openrouter", "mistral", "deepseek", "xai",
+    "amazon-bedrock", "groq", "perplexity", "lm-studio",
+  ].map(providerConnectionKey),
+].map((key, index) => [key, index]))
+
+const curatedRank = (connection: Connection) => curatedConnectionOrder.get(connection.key) ?? curatedConnectionOrder.size
+
 const catalogConnections = (catalog: OpenCodeCatalog): Connection[] => [
   ...(catalog.chatGptAvailable || catalog.chatGptConnected || catalog.chatGptNeedsAuth ? [{
     kind: "chatgpt" as const,
@@ -117,10 +127,12 @@ const search = (group: ConnectionGroup, model: SettingsModel, h: HtmlBuilder<Mes
 
 const canvas = (group: ConnectionGroup, model: SettingsModel, connections: readonly Connection[], h: HtmlBuilder<Message>): Html => {
   const query = model.connectionFilters[group].trim().toLowerCase()
-  const matches = connections.filter((connection) => {
-    const alias = connection.kind === "chatgpt" ? "chatgpt subscription" : connection.id.toLowerCase()
-    return connection.name.toLowerCase().includes(query) || alias.includes(query)
-  })
+  const matches = group === "available" && query === ""
+    ? connections.toSorted((left, right) => curatedRank(left) - curatedRank(right))
+    : connections.filter((connection) => {
+      const alias = connection.kind === "chatgpt" ? "chatgpt subscription" : connection.id.toLowerCase()
+      return connection.name.toLowerCase().includes(query) || alias.includes(query)
+    })
   const empty = model.data === null ? model.busy ? "Loading connections…" : "Connections are unavailable."
     : query !== "" ? "No matching connections."
     : group === "configured" ? "No configured connections yet." : "No connections available to add."
