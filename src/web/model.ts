@@ -124,6 +124,7 @@ export const Message = defineMessageUnion({
   SelectedPage: { page: Page },
   TrackedTabIndicator: {},
   ChangedImprovePrompt: { prompt: Schema.String },
+  StoredImproveModel: {},
   SubmittedImprove: {},
   RefreshImprove: {},
   ReceivedImprovements: { requests: Schema.Array(Improvement), version: Schema.Int },

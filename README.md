@@ -63,7 +63,7 @@ The web server processes messages in the background and saves replies in the cha
 
 ## Improve Svipper
 
-Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it. Improve starts with the Settings defaults and saves the composer’s model and reasoning level with each queued request.
+Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it. Improve remembers its last selected model and reasoning level in the browser. Select the default entry in the model picker to clear the override. Each queued request saves the model and reasoning level used when you submit it.
 
 The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. The web server and worker inherit the same SQLite configuration. For a standalone worker, run `bun run improve:worker` with the same `SVIPPER_DB_PATH` as the server.
 

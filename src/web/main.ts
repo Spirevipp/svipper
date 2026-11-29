@@ -1,8 +1,8 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
-import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
+import { ChatModel, InvalidPrerequisites, OpenCodeModel, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
@@ -19,16 +19,20 @@ export { Message, Model } from "./model"
 export { view } from "./view"
 
 const themeKey = "svipper-theme"
-export const Flags = Schema.Struct({ theme: Theme })
+const improveModelKey = "svipper-improve-model"
+const decodeImproveModel = Schema.decodeUnknownOption(Schema.fromJsonString(OpenCodeModel))
+export const Flags = Schema.Struct({ theme: Theme, improveModel: ChatModel })
 type Flags = typeof Flags.Type
 
 export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = Effect.gen(function*() {
   const store = yield* KeyValueStore.KeyValueStore
-  const theme = yield* store.get(themeKey)
-  return { theme: theme === "light" ? "light" as const : "dark" as const }
-}).pipe(
-  Effect.catch(() => Effect.succeed({ theme: "dark" as const })),
-)
+  const theme = yield* store.get(themeKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  const improveModel = yield* store.get(improveModelKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  return {
+    theme: theme === "light" ? "light" as const : "dark" as const,
+    improveModel: Option.getOrNull(decodeImproveModel(improveModel)),
+  }
+})
 
 const StoreTheme = Command.define("StoreTheme", {
   args: { theme: Theme },
@@ -39,6 +43,16 @@ const StoreTheme = Command.define("StoreTheme", {
   }).pipe(
     Effect.ignore,
     Effect.as(Message.StoredTheme()),
+  ),
+})
+
+const StoreImproveModel = Command.define("StoreImproveModel", {
+  args: { model: ChatModel },
+  messages: [Message.StoredImproveModel],
+  execute: ({ model }) => KeyValueStore.KeyValueStore.use((store) => model === null
+    ? store.remove(improveModelKey) : store.set(improveModelKey, JSON.stringify(model))).pipe(
+    Effect.ignore,
+    Effect.as(Message.StoredImproveModel()),
   ),
 })
 
@@ -110,7 +124,7 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme }) => ({
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, improveModel }) => ({
   model: {
     theme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     chatList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
@@ -120,7 +134,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
     improve: {
-      model: null,
+      model: improveModel,
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
       loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
       queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
@@ -266,8 +280,10 @@ export const update = (model: Model, message: Message) =>
       }
       if (target === "improve") {
         const selection = changeComposerModel(model.settings, model.improve.model, field, value)
-        return model.improve.sending || selection === undefined ? { model } : {
+        if (model.improve.sending || selection === undefined || sameDefaults({ model: selection }, { model: model.improve.model })) return { model }
+        return {
           model: { ...model, improve: { ...model.improve, model: selection, requestId: null, sendError: null } },
+          commands: [StoreImproveModel({ model: selection })],
         }
       }
       const { thread } = model
@@ -300,6 +316,7 @@ export const update = (model: Model, message: Message) =>
     ChangedImprovePrompt: ({ prompt }) => model.improve.sending
       ? { model }
       : { model: { ...model, improve: { ...model.improve, prompt, requestId: null, sendError: null } } },
+    StoredImproveModel: () => ({ model }),
     SubmittedImprove: () => {
       const { prompt, requestId, sending } = model.improve
       if (sending || model.settings.busy || !canSubmitText(prompt) || !composerModelAvailable(model.settings, model.improve.model)) return { model }
@@ -326,7 +343,6 @@ export const update = (model: Model, message: Message) =>
         ...model.improve,
         requests: [request, ...model.improve.requests.filter((previous) => previous.id !== request.id)],
         prompt: "",
-        model: null,
         requestId: null,
         sending: false,
         loaded: true,
