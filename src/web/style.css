@@ -982,6 +982,7 @@
 }
 .connections__empty { margin: 0; padding: 1rem 0.5rem; color: var(--muted); font-size: 0.875rem; }
 .connections__cards {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.75rem), 1fr));
   align-items: start;
@@ -1004,7 +1005,7 @@
 .connection-card--connected, .connection-card--pending, .connection-card--error {
   --connection-border: color-mix(in srgb, var(--connection-status-color) 62%, var(--control-border));
 }
-.connection-card--expanded { z-index: 1; }
+.connection-card--expanded { grid-row: var(--expanded-connection-row, auto); grid-column: 1 / -1; z-index: 1; }
 .connection-card__surface {
   position: absolute;
   z-index: -1;
