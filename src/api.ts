@@ -161,11 +161,17 @@ export class ImprovementOrderConflict extends Schema.TaggedError<ImprovementOrde
 ) {}
 
 const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+export const openAiProviderId = "openai"
 export const OpenCodeConnectionTarget = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("subscription") }),
   Schema.Struct({ kind: Schema.Literal("provider"), id: OpenCodeId }),
 ])
 export type OpenCodeConnectionTarget = typeof OpenCodeConnectionTarget.Type
+export const OpenCodeRemovalTarget = Schema.Union([
+  OpenCodeConnectionTarget,
+  Schema.Struct({ kind: Schema.Literal("all"), id: OpenCodeId }),
+])
+export type OpenCodeRemovalTarget = typeof OpenCodeRemovalTarget.Type
 export const OpenCodeAccountSelection = Schema.Struct({ target: OpenCodeConnectionTarget, accountId: OpenCodeId })
 export type OpenCodeAccountSelection = typeof OpenCodeAccountSelection.Type
 export const OpenCodeConnectionAccount = Schema.Struct({
@@ -210,6 +216,21 @@ export const ChatGptAuthorization = Schema.Struct({
 export type ChatGptAuthorization = typeof ChatGptAuthorization.Type
 
 export const ChatGptStatus = Schema.Literals(["pending", "complete", "failed", "expired"])
+const OpenCodeConnection = Schema.Struct({
+  connected: Schema.Boolean,
+  needsAuth: Schema.Boolean,
+  removable: Schema.Boolean,
+  active: Schema.Boolean,
+  accounts: Schema.Array(OpenCodeConnectionAccount),
+})
+export const OpenCodeProvider = Schema.Struct({
+  id: OpenCodeId,
+  name: Schema.String,
+  acceptsKey: Schema.Boolean,
+  connection: OpenCodeConnection,
+  subscription: Schema.NullOr(Schema.Struct({ available: Schema.Boolean, ...OpenCodeConnection.fields })),
+})
+export type OpenCodeProvider = typeof OpenCodeProvider.Type
 export const OpenCodeCatalog = Schema.Struct({
   models: Schema.Array(Schema.Struct({
     providerID: OpenCodeId,
@@ -218,25 +239,12 @@ export const OpenCodeCatalog = Schema.Struct({
     name: Schema.String,
     variants: Schema.Array(OpenCodeId),
   })),
-  providers: Schema.Array(Schema.Struct({
-    id: OpenCodeId,
-    name: Schema.String,
-    acceptsKey: Schema.Boolean,
-    connected: Schema.Boolean,
-    needsAuth: Schema.Boolean,
-    removable: Schema.Boolean,
-    active: Schema.Boolean,
-    accounts: Schema.Array(OpenCodeConnectionAccount),
-  })),
-  chatGptAvailable: Schema.Boolean,
-  chatGptConnected: Schema.Boolean,
-  chatGptNeedsAuth: Schema.Boolean,
-  chatGptAccounts: Schema.Array(OpenCodeConnectionAccount),
+  providers: Schema.Array(OpenCodeProvider),
   authorization: Schema.NullOr(ChatGptAuthorization),
 })
 export type OpenCodeCatalog = typeof OpenCodeCatalog.Type
 
-export const OpenCodeSettings = Schema.Struct({ defaults: OpenCodeDefaults, catalog: OpenCodeCatalog })
+export const OpenCodeSettings = Schema.Struct({ defaults: OpenCodeDefaults, catalog: OpenCodeCatalog, addedProviders: Schema.Array(OpenCodeId) })
 export type OpenCodeSettings = typeof OpenCodeSettings.Type
 
 export class InvalidOpenCodeSelection extends Schema.TaggedError<InvalidOpenCodeSelection>()(
@@ -389,9 +397,15 @@ export const Api = HttpApi.make("Svipper").add(
       success: HttpApiSchema.NoContent,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
     }),
+    HttpApiEndpoint.put("addProvider", "/api/settings/providers/:id", {
+      headers: SettingsIntent,
+      params: { id: OpenCodeId },
+      success: HttpApiSchema.NoContent,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
     HttpApiEndpoint.delete("removeConnection", "/api/settings/connection", {
       headers: SettingsIntent,
-      payload: OpenCodeConnectionTarget,
+      payload: OpenCodeRemovalTarget,
       success: HttpApiSchema.NoContent,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
     }),

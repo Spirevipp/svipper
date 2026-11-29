@@ -1069,6 +1069,43 @@
   animation: connection-details-in 300ms ease both;
 }
 .connection-card__form { display: grid; gap: 0.65rem; }
+.connection-card__methods { display: grid; gap: 0.75rem; }
+.connection-card__methods--dual { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.connection-card__method { display: grid; align-content: start; gap: 0.65rem; min-width: 0; }
+.connection-card__methods--dual .connection-card__method {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--inset);
+}
+.connection-card__method-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.5rem; }
+.connection-card__method-heading h3 { margin: 0; font-size: 0.85rem; }
+.connection-card__switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.connection-card__switch-label { color: var(--muted); font-size: 0.8rem; }
+.connection-card__segments {
+  display: inline-flex;
+  gap: 0.15rem;
+  padding: 0.15rem;
+  border: 1px solid var(--control-border);
+  border-radius: 0.4rem;
+  background: var(--inset);
+}
+.connection-card__segment {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--muted);
+  font: 600 0.8rem/1.25 system-ui, sans-serif;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.connection-card__segment:not(:disabled):hover { background: var(--hover); color: var(--text); }
+.connection-card__segment[aria-pressed="true"] { background: var(--surface); border-color: var(--control-border); color: var(--text); cursor: default; }
+.connection-card__segment:disabled { opacity: 0.65; cursor: default; }
+.connection-card__key-details > summary { width: fit-content; color: var(--muted); font-size: 0.8rem; cursor: pointer; }
+.connection-card__key-details > summary:hover { color: var(--text); }
+.connection-card__key-details[open] > summary { margin-bottom: 0.55rem; }
 .connection-card__removal { display: grid; gap: 0.55rem; }
 .connection-card__form .button, .connection-card__action { justify-self: start; }
 .connection-card__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -1076,6 +1113,7 @@
 .connection-card__error, .connection-card__hint { margin: 0; font-size: 0.8rem; }
 .connection-card__error { color: var(--error-text); }
 .connection-card__hint { color: var(--muted); }
+.connection-card__description { margin: 0; font-size: 0.85rem; }
 
 .connections--picker {
   width: min(46rem, calc(100% - 2rem));
@@ -1241,7 +1279,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .connections--picker[open], .connection-card__details { animation: none; }
-  .connection-card__surface, .connection-card__chevron { transition: none; }
+  .connection-card__surface, .connection-card__chevron, .connection-card__segment { transition: none; }
   .app__nav[data-tab-indicator]::after { transition: none; }
   .app__tab, .app__tab::before { transition: none; }
   .app__page { animation: none; }

@@ -4,7 +4,7 @@ import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
 import { Api, InvalidOpenCodeSelection } from "./api"
 import {
-  AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, StorageStatus, TaskStore, type StorageError,
+  AddedProviderStore, AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, StorageStatus, TaskStore, type StorageError,
 } from "./services"
 
 const storageUnavailable = (message: string, error: unknown) => Effect.logError(message, error).pipe(
@@ -97,6 +97,7 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
 const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
   Effect.gen(function*() {
     const defaults = yield* OpenCodeDefaultsStore
+    const providers = yield* AddedProviderStore
     const settings = yield* OpenCodeSettingsService
     const handleSettings = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
       Effect.andThen(operation.pipe(
@@ -114,12 +115,15 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
     )
 
     return handlers
-      .handle("read", () => readOnly(Effect.all({ defaults: defaults.read, catalog: settings.catalog })))
+      .handle("read", () => readOnly(Effect.all({ defaults: defaults.read, catalog: settings.catalog, addedProviders: providers.list })))
       .handle("save", ({ payload }) => handleSettings(settings.validate(payload).pipe(
         Effect.andThen(defaults.write(payload)),
       )))
       .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
-      .handle("removeConnection", ({ payload }) => handleSettings(settings.removeConnection(payload)))
+      .handle("addProvider", ({ params }) => handleSettings(settings.checkProvider(params.id).pipe(Effect.andThen(providers.add(params.id)))))
+      .handle("removeConnection", ({ payload }) => handleSettings(settings.removeConnection(payload).pipe(
+        Effect.andThen(payload.kind === "all" ? providers.remove(payload.id) : Effect.void),
+      )))
       .handle("activateConnection", ({ payload }) => handleSettings(settings.activateConnection(payload)))
       .handle("previewCredentialImport", () => readOnly(settings.previewCredentialImport))
       .handle("importCredentials", ({ payload }) => handleSettings(settings.importCredentials(payload.selections)))

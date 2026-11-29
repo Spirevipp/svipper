@@ -100,3 +100,7 @@ export const opencodeSettings = sqliteTable("opencode_settings", {
 }, (settings) => [
   check("opencode_settings_singleton", sql`${settings.singleton} = 1`),
 ])
+
+export const opencodeAddedProviders = sqliteTable("opencode_added_providers", {
+  id: text().primaryKey(),
+})

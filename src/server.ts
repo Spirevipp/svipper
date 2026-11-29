@@ -5,6 +5,7 @@ import { HttpRouter, HttpServer, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
 import { agentQueueLayer } from "./agent-queue"
+import { addedProviderStoreLayer } from "./added-providers"
 import { Api } from "./api"
 import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
@@ -29,7 +30,7 @@ const program = Effect.gen(function*() {
     return yield* Effect.fail(new Error("Missing dist/index.html. Run bun run build before bun run start."))
   }
 
-  const stores = Layer.mergeAll(storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer)
+  const stores = Layer.mergeAll(storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, addedProviderStoreLayer)
     .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCodeHostLayer(root)))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(

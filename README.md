@@ -59,11 +59,11 @@ Open the **Improve** tab to queue a code change for the Svipper task graph appli
 
 The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. The web server and worker inherit the same SQLite configuration. For a standalone worker, run `bun run improve:worker` with the same `SVIPPER_DB_PATH` as the server.
 
-In **Settings**, use **Sign in with ChatGPT**, then open the authorization link and finish sign-in in your browser. Settings can also save API keys for providers that use a single key. OpenCode stores these credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Improve defaults**, choose a model and one of its supported reasoning levels. Svipper stores that selection in SQLite and applies it when the worker starts each run. **Use OpenCode default** clears the selection. [OpenCode providers](https://opencode.ai/docs/providers/)
+In **Settings → Connections**, use **Add** to browse providers and see their sign-in methods. Adding a provider saves it as **Unconfigured** until you sign in or save its API key. The OpenAI card supports both **Sign in with ChatGPT** and API key entry. OpenCode stores credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Improve defaults**, choose a model and one of its supported reasoning levels. Svipper stores that selection in SQLite and applies it when the worker starts each run. **Use OpenCode default** clears the selection. [OpenCode providers](https://opencode.ai/docs/cli/providers/)
 
 Use **Settings → Connections → Import** to select saved API keys and sign-ins from the local OpenCode V1 CLI or V2 Desktop and CLI credential store. Svipper copies selected accounts into its own database and keeps existing active accounts.
 
-OpenCode uses one active account per provider. **In use** marks that connection in Settings. Expand another connection and choose **Use this connection** to switch, or choose an account if the card holds several.
+OpenCode uses one active account per provider. The provider card shows which method is in use. Use **Use for new runs** to switch between a subscription and an API key, or choose an account if a method has several saved accounts.
 
 In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
 

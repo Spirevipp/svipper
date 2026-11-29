@@ -3,8 +3,8 @@ import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope 
 import { isDeepStrictEqual } from "node:util"
 
 import {
-  InvalidOpenCodeSelection, type ChatGptAuthorization, type ChatGptStatus, type CredentialImportResult,
-  type OpenCodeAccountSelection, type OpenCodeConnectionAccount, type OpenCodeConnectionTarget, type OpenCodeModel,
+  InvalidOpenCodeSelection, openAiProviderId, type ChatGptAuthorization, type ChatGptStatus, type CredentialImportResult,
+  type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
 import { OpenCodeError } from "./services"
@@ -15,21 +15,6 @@ export type OpenCodeModelInfo = {
   readonly name: string
   readonly enabled: boolean
   readonly variants: readonly string[]
-}
-
-export type OpenCodeIntegrationInfo = {
-  readonly id: string
-  readonly name: string
-  readonly acceptsKey: boolean
-  readonly connected: boolean
-  readonly needsAuth: boolean
-  readonly removable: boolean
-  readonly active: boolean
-  readonly accounts: readonly OpenCodeConnectionAccount[]
-  readonly chatGptAvailable: boolean
-  readonly chatGptConnected: boolean
-  readonly chatGptNeedsAuth: boolean
-  readonly chatGptAccounts: readonly OpenCodeConnectionAccount[]
 }
 
 export type RunEvent = "connected" | "succeeded" | "failed" | "interrupted" | "permissionAsked"
@@ -50,9 +35,9 @@ export interface OpenCodeLocation {
   readonly ready: Effect.Effect<void, OpenCodeError>
   readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
-  readonly integrations: Effect.Effect<readonly OpenCodeIntegrationInfo[], OpenCodeError>
+  readonly integrations: Effect.Effect<readonly OpenCodeProvider[], OpenCodeError>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
-  readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError>
+  readonly removeConnection: (target: OpenCodeRemovalTarget) => Effect.Effect<void, OpenCodeError>
   readonly activateConnection: (selection: OpenCodeAccountSelection) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly importCredentials: (accounts: readonly ImportableCredential[]) => Effect.Effect<CredentialImportResult, OpenCodeError>
   readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
@@ -69,7 +54,7 @@ export class OpenCodeHost extends Context.Service<OpenCodeHost, {
   readonly open: (root: string) => Effect.Effect<OpenCodeLocation, OpenCodeError, Scope.Scope>
 }>()("svipper/OpenCodeHost") {}
 
-const integrationID = "openai"
+const integrationID = openAiProviderId
 const methodID = "chatgpt-token-sharing"
 type SdkIntegration = Awaited<ReturnType<OpenCode.Interface["integration"]["list"]>>["data"][number]
 type SavedCredential = Awaited<ReturnType<OpenCode.Interface["credential"]["list"]>>[number]
@@ -98,14 +83,22 @@ const splitConnections = ({ id, connections }: SdkIntegration) => {
   }
 }
 
-const connectionAccounts = (connections: SdkIntegration["connections"], active: SdkIntegration["connections"][number] | undefined) =>
-  connections.flatMap((connection) => connection.type === "credential" ? [{
+const connectionStatus = (
+  connections: SdkIntegration["connections"], active: SdkIntegration["connections"][number] | undefined,
+): OpenCodeProvider["connection"] => ({
+  connected: connections.some((connection) => connection.status === undefined),
+  needsAuth: connections.some((connection) => connection.status !== undefined),
+  removable: connections.some((connection) => connection.type === "credential"),
+  active: active !== undefined && connections.includes(active),
+  accounts: connections.flatMap((connection) => connection.type === "credential" ? [{
     id: connection.id, label: connection.label, active: connection === active, needsAuth: connection.status !== undefined,
-  }] : [])
+  }] : []),
+})
 
-const connectionGroup = (data: readonly SdkIntegration[], target: OpenCodeConnectionTarget) => {
+const connectionGroup = (data: readonly SdkIntegration[], target: OpenCodeRemovalTarget) => {
   const integration = data.find((entry) => entry.id === (target.kind === "subscription" ? integrationID : target.id))
   if (!integration) return []
+  if (target.kind === "all") return integration.connections
   const { subscriptions, provider } = splitConnections(integration)
   return target.kind === "subscription" ? subscriptions : provider
 }
@@ -195,18 +188,13 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
         const { subscriptions, provider } = splitConnections(integration)
         // The SDK orders connections the same way its provider resolver selects them.
         const active = integration.connections[0]
+        const subscriptionAvailable = id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID)
         return {
           id, name,
           acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
-          connected: provider.some((connection) => connection.status === undefined),
-          needsAuth: provider.some((connection) => connection.status !== undefined),
-          removable: provider.some((connection) => connection.type === "credential"),
-          active: active !== undefined && provider.includes(active),
-          accounts: connectionAccounts(provider, active),
-          chatGptAvailable: id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID),
-          chatGptConnected: subscriptions.some((connection) => connection.status === undefined),
-          chatGptNeedsAuth: subscriptions.some((connection) => connection.status !== undefined),
-          chatGptAccounts: connectionAccounts(subscriptions, active),
+          connection: connectionStatus(provider, active),
+          subscription: subscriptionAvailable || subscriptions.length > 0
+            ? { available: subscriptionAvailable, ...connectionStatus(subscriptions, active) } : null,
         }
       })),
     ),

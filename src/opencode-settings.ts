@@ -1,9 +1,12 @@
 import { Clock, Effect, Layer, Redacted, Ref, Scope, Semaphore } from "effect"
 
-import { InvalidOpenCodeSelection, type ChatGptAuthorization, type OpenCodeCatalog } from "./api"
+import { InvalidOpenCodeSelection, openAiProviderId, type ChatGptAuthorization, type OpenCodeCatalog, type OpenCodeProvider } from "./api"
 import { previewCredentialImport, readCredentialImport } from "./opencode-credential-import"
 import { hasOpenCodeModel, OpenCodeHost, type OpenCodeLocation } from "./opencode-host"
 import { OpenCodeSettingsService } from "./services"
+
+const canConfigure = (provider: Pick<OpenCodeProvider, "acceptsKey" | "subscription">) =>
+  provider.acceptsKey || provider.subscription?.available === true
 
 export const openCodeSettingsLayer = (root: string) => Layer.effect(
   OpenCodeSettingsService,
@@ -41,20 +44,13 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         providerID, id, name, variants,
         providerName: providerNames.get(providerID) ?? providerID,
       })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
-      const providers = integrations.filter((provider) => provider.acceptsKey || provider.connected || provider.needsAuth)
-        .map(({ id, name, acceptsKey, connected, needsAuth, removable, active, accounts }) => ({
-          id, name, acceptsKey, connected, needsAuth, removable, active, accounts,
-        }))
+      const providers = integrations.filter((provider) => canConfigure(provider) || provider.connection.active || provider.subscription?.active)
         .sort((a, b) => a.name.localeCompare(b.name))
       const active = yield* Ref.get(authorization)
       const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
       return {
         models,
         providers,
-        chatGptAvailable: integrations.some((entry) => entry.chatGptAvailable),
-        chatGptConnected: integrations.some((entry) => entry.chatGptConnected),
-        chatGptNeedsAuth: integrations.some((entry) => entry.chatGptNeedsAuth),
-        chatGptAccounts: integrations.flatMap((entry) => entry.chatGptAccounts),
         authorization: pending,
       } satisfies OpenCodeCatalog
     })
@@ -78,14 +74,20 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         }
         yield* client.connectKey(id, secret)
       }),
-      removeConnection: (target) => {
-        const remove = host.pipe(Effect.flatMap((client) => client.removeConnection(target)))
-        return target.kind === "provider" ? remove : authLock.withPermit(Effect.gen(function*() {
+      checkProvider: Effect.fn("OpenCodeSettings.checkProvider")(function*(id) {
+        const client = yield* host
+        if (!(yield* client.integrations).some((entry) => entry.id === id && canConfigure(entry))) {
+          return yield* new InvalidOpenCodeSelection({})
+        }
+      }),
+      removeConnection: (target) => authLock.withPermit(Effect.gen(function*() {
+        if (target.kind === "subscription" || target.kind === "all" && target.id === openAiProviderId) {
           const active = yield* Ref.get(authorization)
           if (active !== null && (yield* status(active.id)) === "pending") return yield* new InvalidOpenCodeSelection({})
-          yield* remove
-        }))
-      },
+        }
+        const client = yield* host
+        yield* client.removeConnection(target)
+      })),
       activateConnection: (selection) => authLock.withPermit(host.pipe(Effect.flatMap((client) => client.activateConnection(selection)))),
       previewCredentialImport: Effect.promise(previewCredentialImport),
       importCredentials: (selections) => authLock.withPermit(Effect.gen(function*() {
@@ -104,7 +106,7 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         const previous = yield* Ref.get(authorization)
         if (previous !== null && (yield* status(previous.id)) === "pending") return previous
         const client = yield* host
-        if (!(yield* client.integrations).some((entry) => entry.chatGptAvailable)) {
+        if (!(yield* client.integrations).some((entry) => entry.subscription?.available)) {
           return yield* new InvalidOpenCodeSelection({})
         }
         const { id, url, expiresAt, mode } = yield* client.beginChatGpt

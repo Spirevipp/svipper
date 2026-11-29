@@ -6,7 +6,7 @@ import type {
   CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeConnectionTarget, OpenCodeDefaults, Task, TaskChatActivity,
+  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeRemovalTarget, Task, TaskChatActivity,
   TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
 } from "./api"
@@ -70,12 +70,19 @@ export class OpenCodeDefaultsStore extends Context.Service<OpenCodeDefaultsStore
   readonly write: (defaults: OpenCodeDefaults) => Effect.Effect<OpenCodeDefaults, StorageError>
 }>()("svipper/OpenCodeDefaultsStore") {}
 
+export class AddedProviderStore extends Context.Service<AddedProviderStore, {
+  readonly list: Effect.Effect<readonly string[], StorageError>
+  readonly add: (id: string) => Effect.Effect<void, StorageError>
+  readonly remove: (id: string) => Effect.Effect<void, StorageError>
+}>()("svipper/AddedProviderStore") {}
+
 export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsService, {
   readonly catalog: Effect.Effect<OpenCodeCatalog, OpenCodeError>
   readonly validate: (defaults: OpenCodeDefaults) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) =>
     Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
-  readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
+  readonly checkProvider: (id: string) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
+  readonly removeConnection: (target: OpenCodeRemovalTarget) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly activateConnection: (selection: OpenCodeAccountSelection) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly previewCredentialImport: Effect.Effect<CredentialImportPreview>
   readonly importCredentials: (selections: readonly CredentialImportSelection[]) => Effect.Effect<CredentialImportResult, OpenCodeError>

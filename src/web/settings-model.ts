@@ -3,15 +3,15 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ChatGptAuthorization, ChatGptStatus, CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
-  OpenCodeAccountSelection, OpenCodeConnectionTarget, OpenCodeDefaults, OpenCodeSettings,
+  openAiProviderId, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, OpenCodeSettings,
 } from "../api"
 
 export const SettingsModel = Schema.Struct({
   data: Schema.NullOr(OpenCodeSettings),
   draft: OpenCodeDefaults,
-  connectionFilters: Schema.Struct({ configured: Schema.String, available: Schema.String }),
+  connectionFilters: Schema.Struct({ added: Schema.String, available: Schema.String }),
   expandedConnection: Schema.NullOr(Schema.String),
-  confirmingConnectionRemoval: Schema.NullOr(Schema.String),
+  confirmingConnectionRemoval: Schema.NullOr(OpenCodeRemovalTarget),
   connectionErrors: Schema.Record(Schema.String, Schema.String),
   connectionPickerOpen: Schema.Boolean,
   credentialImport: Schema.NullOr(Schema.Struct({
@@ -29,7 +29,7 @@ export type SettingsModel = typeof SettingsModel.Type
 
 export const initialSettings: SettingsModel = {
   data: null, draft: { model: null }, busy: false, polling: false,
-  connectionFilters: { configured: "", available: "" }, expandedConnection: null, confirmingConnectionRemoval: null,
+  connectionFilters: { added: "", available: "" }, expandedConnection: null, confirmingConnectionRemoval: null,
   connectionErrors: {}, connectionPickerOpen: false, credentialImport: null,
   authorization: null, notice: null, error: null,
 }
@@ -44,15 +44,17 @@ export const SettingsMessage = defineMessageUnion({
   MountedConnections: {},
   OpenedConnectionPicker: {},
   ClosedConnectionPicker: {},
-  ChangedConnectionFilter: { group: Schema.Literals(["configured", "available"]), text: Schema.String },
+  ChangedConnectionFilter: { group: Schema.Literals(["added", "available"]), text: Schema.String },
   ToggledConnection: { key: Schema.String },
+  RequestedProviderAddition: { id: Schema.String },
+  AddedProvider: { id: Schema.String },
   SelectedConnectionAccount: { selection: OpenCodeAccountSelection },
   ActivatedConnection: { key: Schema.String },
   CollapsedConnection: {},
-  RequestedConnectionRemoval: { key: Schema.String },
+  RequestedConnectionRemoval: { target: OpenCodeRemovalTarget },
   CancelledConnectionRemoval: {},
-  ConfirmedConnectionRemoval: { target: OpenCodeConnectionTarget },
-  RemovedConnection: { key: Schema.String },
+  ConfirmedConnectionRemoval: { target: OpenCodeRemovalTarget },
+  RemovedConnection: { target: OpenCodeRemovalTarget },
   FailedToRemoveConnection: { key: Schema.String },
   OpenedCredentialImport: {},
   ClosedCredentialImport: {},
@@ -75,10 +77,10 @@ export const SettingsMessage = defineMessageUnion({
 })
 export type SettingsMessage = typeof SettingsMessage.Type
 
-export const chatGptConnectionKey = "oauth:chatgpt"
-export const providerConnectionKey = (id: string) => `provider:${id}`
-export const connectionTargetKey = (target: OpenCodeConnectionTarget) =>
-  target.kind === "subscription" ? chatGptConnectionKey : providerConnectionKey(target.id)
+export const connectionTargetId = (target: OpenCodeRemovalTarget) => target.kind === "subscription" ? openAiProviderId : target.id
+
+export const sameRemoval = (left: OpenCodeRemovalTarget | null, right: OpenCodeRemovalTarget) =>
+  left?.kind === right.kind && connectionTargetId(left) === connectionTargetId(right)
 
 export const sameImportSelection = (left: CredentialImportSelection, right: CredentialImportSelection) =>
   left.source === right.source && left.id === right.id
