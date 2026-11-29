@@ -3,6 +3,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { OpenCodeCatalog, OpenCodeConnectionTarget } from "../api"
 import { AnimateConnectionCards, ShowConnectionPicker } from "./connection-motion"
+import { credentialImportView } from "./credential-import-view"
 import { Message } from "./model"
 import { apiKeyInputId } from "./services"
 import { chatGptConnectionKey, providerConnectionKey, SettingsMessage, type SettingsModel } from "./settings-model"
@@ -183,11 +184,16 @@ export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): 
       h.h2([h.Id("connections-title"), h.Class("panel__title")], ["Connections"]),
       search("configured", model, h),
       h.button([
+        h.Class("button button--compact"), h.Type("button"), h.AriaHasPopup("dialog"), h.Disabled(model.busy),
+        h.OnClick(emit(SettingsMessage.OpenedCredentialImport())),
+      ], ["Import"]),
+      h.button([
         h.Class("button button--compact"), h.Type("button"), h.AriaHasPopup("dialog"), h.Disabled(model.data === null),
         h.OnClick(emit(SettingsMessage.OpenedConnectionPicker())),
       ], ["Add"]),
     ]),
     canvas("configured", model, configured, h),
+    ...credentialImportView(model, h),
     ...(model.connectionPickerOpen ? [h.dialog([
       h.Class("panel connections connections--picker"), h.AriaLabelledBy("add-connection-title"),
       h.OnMount(ShowConnectionPicker()), h.OnCancel(closePicker),

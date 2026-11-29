@@ -167,6 +167,23 @@ export const OpenCodeConnectionTarget = Schema.Union([
 ])
 export type OpenCodeConnectionTarget = typeof OpenCodeConnectionTarget.Type
 
+export const CredentialImportSource = Schema.Literals(["legacy", "database"])
+export const CredentialImportSelection = Schema.Struct({ source: CredentialImportSource, id: OpenCodeId })
+export type CredentialImportSelection = typeof CredentialImportSelection.Type
+export const CredentialImportPreview = Schema.Array(Schema.Struct({
+  source: CredentialImportSource,
+  status: Schema.Literals(["ready", "missing", "unreadable"]),
+  accounts: Schema.Array(Schema.Struct({
+    id: OpenCodeId,
+    provider: OpenCodeId,
+    label: Schema.String,
+    method: Schema.Literals(["key", "oauth"]),
+  })),
+}))
+export type CredentialImportPreview = typeof CredentialImportPreview.Type
+export const CredentialImportResult = Schema.Struct({ imported: Schema.Int, skipped: Schema.Int, failed: Schema.Int })
+export type CredentialImportResult = typeof CredentialImportResult.Type
+
 export const OpenCodeModel = Schema.Struct({
   providerID: OpenCodeId,
   id: OpenCodeId,
@@ -365,6 +382,14 @@ export const Api = HttpApi.make("Svipper").add(
       payload: OpenCodeConnectionTarget,
       success: HttpApiSchema.NoContent,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.get("previewCredentialImport", "/api/settings/credential-import", {
+      success: CredentialImportPreview, error: SettingsErrors,
+    }),
+    HttpApiEndpoint.post("importCredentials", "/api/settings/credential-import", {
+      headers: SettingsIntent,
+      payload: Schema.Struct({ selections: Schema.Array(CredentialImportSelection) }),
+      success: CredentialImportResult, error: SettingsErrors,
     }),
     HttpApiEndpoint.post("startChatGpt", "/api/settings/chatgpt", {
       headers: SettingsIntent,

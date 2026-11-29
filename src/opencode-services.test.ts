@@ -22,6 +22,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   }]),
   connectKey: () => Effect.die("Unexpected key submission"),
   removeConnection: () => Effect.die("Unexpected credential removal"),
+  importCredentials: () => Effect.die("Unexpected credential import"),
   beginChatGpt: Effect.die("Unexpected authorization attempt"),
   chatGptStatus: () => Effect.die("Unexpected authorization check"),
   cancelChatGpt: () => Effect.die("Unexpected authorization cancellation"),

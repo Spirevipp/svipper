@@ -1083,6 +1083,27 @@
 }
 .connections--picker::backdrop { background: rgb(12 13 22 / 55%); }
 
+.credential-import { width: min(36rem, calc(100% - 2rem)); }
+.credential-import__form { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.credential-import__accounts { display: flex; flex-direction: column; gap: 1rem; border-radius: 0; }
+.credential-import__hint { margin: 0; color: var(--muted); font-size: 0.83rem; }
+.credential-import__source { min-width: 0; margin: 0; padding: 0.65rem; border: 1px solid var(--line); border-radius: 0.4rem; }
+.credential-import__legend { padding: 0 0.3rem; color: var(--text); font-size: 0.83rem; font-weight: 650; }
+.credential-import__account {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem;
+  border-radius: 0.3rem;
+  background: var(--surface);
+  cursor: pointer;
+}
+.credential-import__account + .credential-import__account { margin-top: 0.35rem; }
+.credential-import__account:hover { background: var(--hover); }
+.credential-import__label { display: grid; gap: 0.15rem; overflow-wrap: anywhere; color: var(--muted); font-size: 0.78rem; }
+.credential-import__label strong { color: var(--text); font-size: 0.875rem; }
+.credential-import__footer { display: flex; justify-content: flex-end; padding: 0.8rem 1rem; border-top: 1px solid var(--line); }
+
 @keyframes connection-details-in {
   0%, 20% { opacity: 0; translate: 0 -0.25rem; }
   to { opacity: 1; translate: 0 0; }

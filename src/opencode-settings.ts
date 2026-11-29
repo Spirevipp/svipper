@@ -1,6 +1,7 @@
 import { Clock, Effect, Layer, Redacted, Ref, Scope, Semaphore } from "effect"
 
 import { InvalidOpenCodeSelection, type ChatGptAuthorization, type OpenCodeCatalog } from "./api"
+import { previewCredentialImport, readCredentialImport } from "./opencode-credential-import"
 import { hasOpenCodeModel, OpenCodeHost, type OpenCodeLocation } from "./opencode-host"
 import { OpenCodeSettingsService } from "./services"
 
@@ -82,6 +83,19 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
           yield* remove
         }))
       },
+      previewCredentialImport: Effect.promise(previewCredentialImport),
+      importCredentials: (selections) => authLock.withPermit(Effect.gen(function*() {
+        const grouped = Map.groupBy(selections, ({ source }) => source)
+        const sources = yield* Effect.forEach([...grouped], ([source, items]) => Effect.promise(async () => {
+          const ids = new Set(items.map(({ id }) => id))
+          const { accounts } = await readCredentialImport(source)
+          return accounts.filter(({ id }) => ids.has(id))
+        }))
+        const accounts = sources.flat()
+        const client = yield* host
+        const result = yield* client.importCredentials(accounts)
+        return { ...result, skipped: result.skipped + selections.length - accounts.length }
+      })),
       begin: authLock.withPermit(Effect.gen(function*() {
         const previous = yield* Ref.get(authorization)
         if (previous !== null && (yield* status(previous.id)) === "pending") return previous

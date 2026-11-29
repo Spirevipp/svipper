@@ -1,7 +1,10 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
-import { ChatGptAuthorization, ChatGptStatus, OpenCodeConnectionTarget, OpenCodeDefaults, OpenCodeSettings } from "../api"
+import {
+  ChatGptAuthorization, ChatGptStatus, CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
+  OpenCodeConnectionTarget, OpenCodeDefaults, OpenCodeSettings,
+} from "../api"
 
 export const SettingsModel = Schema.Struct({
   data: Schema.NullOr(OpenCodeSettings),
@@ -11,6 +14,11 @@ export const SettingsModel = Schema.Struct({
   confirmingConnectionRemoval: Schema.NullOr(Schema.String),
   connectionErrors: Schema.Record(Schema.String, Schema.String),
   connectionPickerOpen: Schema.Boolean,
+  credentialImport: Schema.NullOr(Schema.Struct({
+    sources: Schema.NullOr(CredentialImportPreview),
+    selections: Schema.Array(CredentialImportSelection),
+    error: Schema.NullOr(Schema.String),
+  })),
   busy: Schema.Boolean,
   polling: Schema.Boolean,
   authorization: Schema.NullOr(ChatGptAuthorization),
@@ -22,7 +30,7 @@ export type SettingsModel = typeof SettingsModel.Type
 export const initialSettings: SettingsModel = {
   data: null, draft: { model: null }, busy: false, polling: false,
   connectionFilters: { configured: "", available: "" }, expandedConnection: null, confirmingConnectionRemoval: null,
-  connectionErrors: {}, connectionPickerOpen: false,
+  connectionErrors: {}, connectionPickerOpen: false, credentialImport: null,
   authorization: null, notice: null, error: null,
 }
 
@@ -44,6 +52,13 @@ export const SettingsMessage = defineMessageUnion({
   ConfirmedConnectionRemoval: { target: OpenCodeConnectionTarget },
   RemovedConnection: { key: Schema.String },
   FailedToRemoveConnection: { key: Schema.String },
+  OpenedCredentialImport: {},
+  ClosedCredentialImport: {},
+  ReceivedCredentialImport: { sources: CredentialImportPreview },
+  ToggledCredentialImportSelection: { selection: CredentialImportSelection },
+  SubmittedCredentialImport: {},
+  CompletedCredentialImport: { result: CredentialImportResult },
+  FailedCredentialImport: { error: Schema.String },
   SubmitKey: { id: Schema.String },
   ConnectedKey: { id: Schema.String },
   ConnectionFailed: { key: Schema.String, error: Schema.String },
@@ -62,6 +77,9 @@ export const chatGptConnectionKey = "oauth:chatgpt"
 export const providerConnectionKey = (id: string) => `provider:${id}`
 export const connectionTargetKey = (target: OpenCodeConnectionTarget) =>
   target.kind === "subscription" ? chatGptConnectionKey : providerConnectionKey(target.id)
+
+export const sameImportSelection = (left: CredentialImportSelection, right: CredentialImportSelection) =>
+  left.source === right.source && left.id === right.id
 
 export const modelKey = (providerID: string, id: string) => JSON.stringify([providerID, id])
 

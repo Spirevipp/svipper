@@ -1,10 +1,10 @@
 import { Effect, Schema, Stream } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 
-import { InvalidOpenCodeSelection, OpenCodeConnectionTarget, OpenCodeDefaults } from "../api"
+import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeConnectionTarget, OpenCodeDefaults } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
-import { chatGptConnectionKey, connectionTargetKey, modelKey, providerConnectionKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
+import { chatGptConnectionKey, connectionTargetKey, modelKey, providerConnectionKey, sameDefaults, sameImportSelection, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 const intent = { "x-svipper-intent": "settings" } as const
@@ -58,6 +58,30 @@ const RemoveConnection = Command.define("RemoveOpenCodeConnection", {
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.catch(() => Effect.succeed(emit(SettingsMessage.FailedToRemoveConnection({ key: connectionTargetKey(target) })))),
+  ),
+})
+
+const PreviewCredentialImport = Command.define("PreviewCredentialImport", {
+  messages: [Message.SettingsEvent],
+  execute: Effect.gen(function*() {
+    const client = yield* BrowserApi
+    return emit(SettingsMessage.ReceivedCredentialImport({ sources: yield* client.settings.previewCredentialImport() }))
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch(() => Effect.succeed(emit(SettingsMessage.FailedCredentialImport({ error: "Could not read the local OpenCode accounts." })))),
+  ),
+})
+
+const ImportCredentials = Command.define("ImportCredentials", {
+  args: { selections: Schema.Array(CredentialImportSelection) },
+  messages: [Message.SettingsEvent],
+  execute: ({ selections }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    const result = yield* client.settings.importCredentials({ payload: { selections }, headers: intent })
+    return emit(SettingsMessage.CompletedCredentialImport({ result }))
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch(() => Effect.succeed(emit(SettingsMessage.FailedCredentialImport({ error: "Could not complete the import. You can retry the selected accounts." })))),
   ),
 })
 
@@ -175,6 +199,48 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
     FailedToRemoveConnection: ({ key }) => refreshSettings({
       ...model, busy: false, notice: null,
       connectionErrors: { ...model.connectionErrors, [key]: "Could not complete removal. Check the connection and try again." },
+    }),
+    OpenedCredentialImport: () => model.busy ? { model } : {
+      model: { ...model, busy: true, credentialImport: { sources: null, selections: [], error: null } },
+      commands: [PreviewCredentialImport()],
+    },
+    ClosedCredentialImport: () => ({ model: { ...model, credentialImport: null } }),
+    ReceivedCredentialImport: ({ sources }) => ({
+      model: {
+        ...model, busy: false,
+        credentialImport: model.credentialImport === null ? null : { ...model.credentialImport, sources },
+      },
+    }),
+    ToggledCredentialImportSelection: ({ selection }) => {
+      const state = model.credentialImport
+      if (state === null || model.busy) return { model }
+      const selected = state.selections.some((item) => sameImportSelection(item, selection))
+      const selections = selected ? state.selections.filter((item) => !sameImportSelection(item, selection)) : [...state.selections, selection]
+      return { model: { ...model, credentialImport: { ...state, selections } } }
+    },
+    SubmittedCredentialImport: () => {
+      const state = model.credentialImport
+      if (model.busy || state === null || state.selections.length === 0) return { model }
+      return {
+        model: { ...model, busy: true, credentialImport: { ...state, error: null }, notice: null, error: null },
+        commands: [ImportCredentials({ selections: state.selections })],
+      }
+    },
+    CompletedCredentialImport: ({ result }) => {
+      const summary = `${result.imported} imported, ${result.skipped} skipped, ${result.failed} failed.`
+      const state = model.credentialImport
+      return refreshSettings({
+        ...model, busy: false,
+        notice: result.failed > 0 && state !== null ? null : summary,
+        credentialImport: result.failed > 0 && state !== null ? { ...state, error: summary } : null,
+      })
+    },
+    FailedCredentialImport: ({ error }) => ({
+      model: {
+        ...model, busy: false,
+        error: model.credentialImport === null ? error : model.error,
+        credentialImport: model.credentialImport === null ? null : { ...model.credentialImport, error },
+      },
     }),
     SubmitKey: ({ id }) => {
       const key = providerConnectionKey(id)

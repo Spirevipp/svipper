@@ -1,7 +1,9 @@
 import type { OpenCode } from "@opencode/sdk"
 import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope } from "effect"
+import { isDeepStrictEqual } from "node:util"
 
-import type { ChatGptAuthorization, ChatGptStatus, OpenCodeConnectionTarget, OpenCodeModel } from "./api"
+import type { ChatGptAuthorization, ChatGptStatus, CredentialImportResult, OpenCodeConnectionTarget, OpenCodeModel } from "./api"
+import type { ImportableCredential } from "./opencode-credential-import"
 import { OpenCodeError } from "./services"
 
 export type OpenCodeModelInfo = {
@@ -45,6 +47,7 @@ export interface OpenCodeLocation {
   readonly integrations: Effect.Effect<readonly OpenCodeIntegrationInfo[], OpenCodeError>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
   readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError>
+  readonly importCredentials: (accounts: readonly ImportableCredential[]) => Effect.Effect<CredentialImportResult, OpenCodeError>
   readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
   readonly chatGptStatus: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
   readonly cancelChatGpt: (id: string) => Effect.Effect<void, OpenCodeError>
@@ -62,6 +65,22 @@ export class OpenCodeHost extends Context.Service<OpenCodeHost, {
 const integrationID = "openai"
 const methodID = "chatgpt-token-sharing"
 type SdkIntegration = Awaited<ReturnType<OpenCode.Interface["integration"]["list"]>>["data"][number]
+type SavedCredential = Awaited<ReturnType<OpenCode.Interface["credential"]["list"]>>[number]
+
+const alreadySaved = (saved: SavedCredential, account: ImportableCredential) => {
+  if (saved.id === account.storedId) return true
+  if (saved.integrationID !== account.provider) return false
+  const value = Redacted.value(account.value)
+  const existing = saved.value
+  if (existing.type === "key" && value.type === "key") {
+    return existing.key === value.key && isDeepStrictEqual(existing.metadata ?? {}, value.metadata ?? {})
+  }
+  if (existing.type !== "oauth" || value.type !== "oauth") return false
+  const accountID = value.metadata?.accountID
+  return (value.refresh !== "" && existing.refresh === value.refresh)
+    || (value.access !== "" && existing.access === value.access)
+    || (existing.methodID === value.methodID && typeof accountID === "string" && accountID !== "" && existing.metadata?.accountID === accountID)
+}
 
 const splitConnections = ({ id, connections }: SdkIntegration) => {
   const isSubscription = (connection: SdkIntegration["connections"][number]) =>
@@ -183,6 +202,30 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
           yield* sdk((signal) => client.credential.remove({ credentialID: connection.id }, { signal }))
         }
       }
+    }),
+    importCredentials: (accounts) => Effect.gen(function*() {
+      if (accounts.length === 0) return { imported: 0, skipped: 0, failed: 0 }
+      const existing = yield* sdk((signal) => client.credential.list({ signal }))
+      let imported = 0
+      let skipped = 0
+      let failed = 0
+      // Copy the source's active account first when the destination has no account for that provider.
+      for (const account of accounts.toSorted((left, right) => Number(right.active) - Number(left.active))) {
+        if (existing.some((saved) => alreadySaved(saved, account))) {
+          skipped++
+          continue
+        }
+        const result = yield* sdk((signal) => client.credential.create({
+          ...(account.storedId === undefined ? {} : { id: account.storedId }),
+          // The SDK types JSON arrays as mutable. The imported values are decoded from JSON.
+          integrationID: account.provider, label: account.label, value: Redacted.value(account.value) as SavedCredential["value"], activate: false,
+        }, { signal })).pipe(Effect.option)
+        if (result._tag === "Some") {
+          existing.push(result.value)
+          imported++
+        } else failed++
+      }
+      return { imported, skipped, failed }
     }),
     beginChatGpt: sdk((signal) => client.integration.oauth.connect({
       location, integrationID, methodID,

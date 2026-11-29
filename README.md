@@ -61,6 +61,8 @@ The worker uses your configured OpenCode model and credentials. It runs the buil
 
 In **Settings**, use **Sign in with ChatGPT**, then open the authorization link and finish sign-in in your browser. Settings can also save API keys for providers that use a single key. OpenCode stores these credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Improve defaults**, choose a model and one of its supported reasoning levels. Svipper stores that selection in SQLite and applies it when the worker starts each run. **Use OpenCode default** clears the selection. [OpenCode providers](https://opencode.ai/docs/providers/)
 
+Use **Settings → Connections → Import** to select saved API keys and sign-ins from the local OpenCode V1 CLI or V2 Desktop and CLI credential store. Svipper copies selected accounts into its own database and keeps existing active accounts.
+
 In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
 
 Use **Stop** to pause a running request. **Start** puts it at the end of the queue and continues with the saved OpenCode session when its turn comes. **Cancel** removes a queued, running, or stopped request from the queue and records it in **Run history**. Both Stop and Cancel preserve edits already made in the working tree.
