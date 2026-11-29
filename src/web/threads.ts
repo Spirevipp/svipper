@@ -1,6 +1,6 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
-import { Command, Render } from "foldkit"
+import { Command, Render, Subscription } from "foldkit"
 
 import { ChatNotFound, NewThread, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput } from "../api"
 import { Message, type Model } from "./model"
@@ -9,6 +9,7 @@ import { BrowserApi } from "./services"
 export const emptyNewThread: Model["newThread"] = {
   text: "", source: null, requestId: null, saving: false, error: null,
 }
+const intent = { "x-svipper-intent": "chat" } as const
 
 const threadError = (error: unknown, fallback: string) => {
   if (error instanceof TaskNotFound) return "This task no longer exists. Refresh the task list."
@@ -35,7 +36,7 @@ export const CreateThread = Command.define("CreateThread", {
     return yield* Effect.gen(function*() {
       const payload = yield* Schema.decodeUnknownEffect(NewThread)({ text, requestId: id, source })
       const client = yield* BrowserApi
-      return Message.CreatedThread({ result: yield* client.tasks.createThread({ payload }) })
+      return Message.CreatedThread({ result: yield* client.tasks.createThread({ payload, headers: intent }) })
     }).pipe(
       Effect.timeout("10 seconds"),
       Effect.catch((error) => Effect.succeed(Message.FailedToCreateThread({
@@ -47,17 +48,17 @@ export const CreateThread = Command.define("CreateThread", {
 })
 
 export const FetchTaskChat = Command.define("FetchTaskChat", {
-  args: { taskId: TaskId, chatId: Schema.NullOr(TaskId), version: Schema.Int },
+  args: { taskId: TaskId, chatId: Schema.NullOr(TaskId), version: Schema.Int, background: Schema.Boolean },
   messages: [Message.ReceivedTaskChat, Message.FailedToLoadTaskChat],
-  execute: ({ taskId, chatId, version }) => Effect.gen(function*() {
+  execute: ({ taskId, chatId, version, background }) => Effect.gen(function*() {
     const client = yield* BrowserApi
     const conversation = yield* client.tasks.taskChat({
       params: { id: taskId }, query: chatId === null ? {} : { chatId },
     })
-    return Message.ReceivedTaskChat({ conversation, version })
+    return Message.ReceivedTaskChat({ conversation, version, background })
   }).pipe(
     Effect.timeout("10 seconds"),
-    Effect.catch(() => Effect.succeed(Message.FailedToLoadTaskChat({ version }))),
+    Effect.catch(() => Effect.succeed(Message.FailedToLoadTaskChat({ version, background }))),
   ),
 })
 
@@ -116,7 +117,7 @@ export const SendThreadReply = Command.define("SendThreadReply", {
     return yield* Effect.gen(function*() {
       const payload = yield* Schema.decodeUnknownEffect(ThreadMessageInput)({ text, requestId: replyId })
       const client = yield* BrowserApi
-      const message = yield* client.tasks.sendTaskChatMessage({ params: { id: taskId, chatId }, payload })
+      const message = yield* client.tasks.sendTaskChatMessage({ params: { id: taskId, chatId }, payload, headers: intent })
       return Message.SentThreadReply({ version, message })
     }).pipe(
       Effect.timeout("10 seconds"),
@@ -128,3 +129,14 @@ export const SendThreadReply = Command.define("SendThreadReply", {
     )
   }),
 })
+
+export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => ({
+  chatPoll: entry({ active: Schema.Boolean }, {
+    modelToDependencies: ({ page, thread }) => ({
+      active: page === "chats" && thread?.loadState === "ready" && (thread.turnState === "queued" || thread.turnState === "running"),
+    }),
+    dependenciesToStream: ({ active }) => active
+      ? Stream.tick("1 second").pipe(Stream.drop(1), Stream.map(Message.PollTaskChat))
+      : Stream.empty,
+  }),
+}))

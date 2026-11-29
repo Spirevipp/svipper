@@ -200,7 +200,8 @@ test("migrates original chats and snapshots only saved summaries from the same t
     }
 
     const original = await withDatabase(TaskStore.use((store) => store.taskChat(id)), filename)
-    expect(original).toEqual({
+    expect(original).toMatchObject({
+      task: { id, status: "todo" }, turnState: null,
       chats: [{ id, createdAt: 1, title: null }], chatId: id,
       context: { description: "Keep keyboard navigation accessible.", summaries: [] },
       messages: [{ id: 7, role: "assistant", text: "Original transcript", createdAt: 2 }],

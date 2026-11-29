@@ -53,6 +53,12 @@ Enqueue and claim both take `{"kind":"BUILD"}` or `{"kind":"DISCUSS"}`. Start wo
 
 Report completion when the agent has stopped. Completion can be retried for the same ID and returns `409` for queued entries and running Improve entries, or `404` for unknown IDs. Runs persist across server restarts. If an external worker exits without reporting completion, confirm its agent has stopped before completing the entry manually.
 
+## Chats
+
+Start a task in **New**, or use **New chat** inside a task to start a separate conversation. The first message opens an OpenCode session using OpenCode’s default model for the checkout. The session receives the task description and the prior chat summaries captured when the sub-chat was created. For chats without a saved summary, Svipper includes an excerpt from the latest agent reply.
+
+The web server processes messages in the background and saves replies in the chat. OpenCode stores its session history in `.data/opencode.sqlite`, and Svipper links each chat to that session in `.data/svipper.sqlite`. A queued message can run after a restart. If a running turn was interrupted, send a message to continue the same session.
+
 ## Improve Svipper
 
 Open the **Improve** tab to queue a code change for the Svipper task graph application. Describe what should change and how to verify it.

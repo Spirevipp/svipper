@@ -159,7 +159,7 @@ const unsavedTask = (model: Model) => ({
 
 const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.taskId)
 
-const emptyChat = { messages: [], context: null, reply: "", requestId: null, error: null } as const
+const emptyChat = { messages: [], context: null, turnState: null, reply: "", requestId: null, error: null, polling: false } as const
 
 const openThread = (
   model: Model, id: string,
@@ -179,7 +179,7 @@ const openThread = (
         loadState: "loading" as const, sending: false, creatingChat: false, createChatRequestId: null,
       },
     },
-    commands: [FetchTaskChat({ taskId: id, chatId, version })],
+    commands: [FetchTaskChat({ taskId: id, chatId, version, background: false })],
   }
 }
 
@@ -195,6 +195,14 @@ const mergeTasks = (tasks: Model["tasks"], ...updates: readonly Task[]) => {
   const byId = new Map(tasks.map((task) => [task.id, task]))
   for (const task of updates) byId.set(task.id, task)
   return [...byId.values()]
+}
+
+const syncConversationTask = (model: Model, task: Task): Model => {
+  if ((model.tasks.find(({ id }) => id === task.id)?.revision ?? 0) >= task.revision) return model
+  return {
+    ...model, tasks: mergeTasks(model.tasks, task),
+    draft: model.draft?.id === task.id && !model.dirty && model.taskAction === "idle" ? taskDraft(task) : model.draft,
+  }
 }
 
 const canSubmitText = (text: string) => text.trim().length > 0 && text.length <= ThreadTextLimit
@@ -475,7 +483,7 @@ export const update = (model: Model, message: Message) =>
         model: { ...model, threadVersion: version, thread: {
           ...thread, ...emptyChat, chatId: id, entrance: "none", loadState: "loading",
         } },
-        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: id, version })],
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: id, version, background: false })],
       }
     },
     ClickedNewTaskChat: () => {
@@ -488,12 +496,12 @@ export const update = (model: Model, message: Message) =>
         })],
       }
     },
-    CreatedTaskChat: ({ conversation, version }) => {
+    CreatedTaskChat: ({ conversation: { task, ...conversation }, version }) => {
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
       return {
         model: {
-          ...model, threadVersion: version + 1, thread: {
+          ...syncConversationTask(model, task), threadVersion: version + 1, thread: {
             ...thread, ...emptyChat, ...conversation,
             entrance: "none", loadState: "ready", creatingChat: false, createChatRequestId: null,
           },
@@ -508,17 +516,28 @@ export const update = (model: Model, message: Message) =>
       const { thread } = model
       return thread?.loadState !== "failed" ? { model } : {
         model: { ...model, thread: { ...thread, loadState: "loading" } },
-        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version: model.threadVersion })],
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version: model.threadVersion, background: false })],
       }
     },
-    ReceivedTaskChat: ({ conversation, version }) => model.thread === null || version !== model.threadVersion
-      ? { model } : {
-        model: { ...model, thread: { ...model.thread, ...conversation, loadState: "ready" } },
-        commands: [RevealTaskChat()],
-      },
+    PollTaskChat: () => {
+      const { thread } = model
+      if (model.page !== "chats" || thread?.loadState !== "ready" || thread.polling || hasActiveTaskAction(model)) return { model }
+      return {
+        model: { ...model, thread: { ...thread, polling: true } },
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version: model.threadVersion, background: true })],
+      }
+    },
+    ReceivedTaskChat: ({ conversation: { task, ...conversation }, version, background }) => {
+      const { thread } = model
+      if (thread === null || version !== model.threadVersion) return { model }
+      return {
+        model: { ...syncConversationTask(model, task), thread: { ...thread, ...conversation, loadState: "ready", polling: false } },
+        commands: background ? [] : [RevealTaskChat()],
+      }
+    },
     RevealedTaskChat: () => ({ model }),
-    FailedToLoadTaskChat: ({ version }) => model.thread === null || version !== model.threadVersion
-      ? { model } : { model: { ...model, thread: { ...model.thread, loadState: "failed" } } },
+    FailedToLoadTaskChat: ({ version, background }) => model.thread === null || version !== model.threadVersion
+      ? { model } : { model: { ...model, thread: { ...model.thread, polling: false, loadState: background ? "ready" : "failed" } } },
     ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending || model.thread.creatingChat ? { model } : ({
       model: { ...model, thread: { ...model.thread, reply: text, requestId: null, error: null } },
     }),
@@ -526,7 +545,7 @@ export const update = (model: Model, message: Message) =>
       const { thread } = model
       const task = currentTask(model)
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
-        || model.dirty || !canSubmitText(thread.reply)) return { model }
+        || model.dirty || !canSubmitText(thread.reply) || thread.turnState === "queued" || thread.turnState === "running") return { model }
       const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
       const status = taskStatus(task, waiting)
       if (status === "blocked" || status === "done") return { model }
@@ -541,7 +560,9 @@ export const update = (model: Model, message: Message) =>
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
       const messages = thread.messages.some(({ id }) => id === message.id) ? thread.messages : [...thread.messages, message]
-      return { model: { ...model, thread: { ...thread, messages, reply: "", sending: false, requestId: null } } }
+      return { model: { ...model, threadVersion: version + 1, thread: {
+        ...thread, messages, reply: "", sending: false, requestId: null, turnState: "queued", polling: false,
+      } } }
     },
     FailedToSendThreadReply: ({ error, requestId, version }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, error, requestId, sending: false } } },

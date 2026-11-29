@@ -123,7 +123,8 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const source = task.sourceTaskId === null ? undefined : byId.get(task.sourceTaskId)
   const followUps = model.tasks.filter(({ id, sourceTaskId }) => sourceTaskId === task.id && !waiting.has(id))
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
-  const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready"
+  const turnActive = thread.turnState === "queued" || thread.turnState === "running"
+  const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready" && !turnActive
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
   const chatLabels = new Map(thread.chats.map((chat, index) => [chat.id, chatLabel(chat, index)]))
@@ -252,11 +253,16 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         h.Class("task-field__control thread__reply"), h.AriaLabel("Message"), h.Rows(3), h.Maxlength(ThreadTextLimit),
         h.Placeholder(status === "done" ? "Reopen this task to send a message."
           : status === "blocked" ? "This task is blocked." : "Write a message…"),
-        h.Value(thread.reply), h.Disabled(!canSend || busy), h.Required(true),
+        h.Value(thread.reply), h.Disabled(status === "blocked" || status === "done" || thread.loadState !== "ready" || busy), h.Required(true),
         h.OnInput((text) => Message.ChangedThreadReply({ text })),
       ]),
       h.div([h.Class("thread__actions thread__actions--composer")], [
-        h.p([h.Class("thread__hint")], ["Messages are saved locally."]),
+        h.p([h.Class("thread__hint"), h.Role("status")], [
+          thread.turnState === "queued" ? status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
+            : thread.turnState === "running" ? "OpenCode is working…"
+            : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
+            : thread.turnState === "interrupted" ? "The last turn stopped. Send a message to continue this session." : "",
+        ]),
         h.button([
           h.Class("button button--primary"), h.Type("submit"),
           h.Disabled(!canSend || busy || model.dirty || thread.reply.trim() === ""),

@@ -69,11 +69,15 @@ export const ChatContext = Schema.Struct({
   summaries: Schema.Array(Schema.Struct({ chatId: TaskId, summary: Schema.String })),
 })
 export type ChatContext = typeof ChatContext.Type
+export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted"])
+export type ChatTurnState = typeof ChatTurnState.Type
 export const TaskConversation = Schema.Struct({
+  task: Task,
   chats: Schema.Array(TaskChat),
   chatId: TaskId,
   context: ChatContext,
   messages: Schema.Array(ThreadMessage),
+  turnState: Schema.NullOr(ChatTurnState),
 })
 export type TaskConversation = typeof TaskConversation.Type
 
@@ -270,6 +274,7 @@ export class AgentRunManagedByImprove extends Schema.TaggedError<AgentRunManaged
 }, { httpApiStatus: 409 }) {}
 
 const TaskPath = { id: TaskId }
+const ChatIntent = { "x-svipper-intent": Schema.Literal("chat") }
 const Unavailable = HttpApiError.ServiceUnavailable
 const SettingsIntent = { "x-svipper-intent": Schema.Literal("settings") }
 const SettingsErrors = [HttpApiError.Forbidden, Unavailable] as const
@@ -293,18 +298,20 @@ export const Api = HttpApi.make("Svipper").add(
       error: [InvalidPrerequisites, TaskConflict, Unavailable],
     }),
     HttpApiEndpoint.post("createThread", "/api/tasks/threads", {
+      headers: ChatIntent,
       payload: NewThread,
       success: CreatedThread.pipe(HttpApiSchema.status(201)),
-      error: [TaskNotFound, ThreadConflict, Unavailable],
+      error: [TaskNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.get("threadMessages", "/api/tasks/:id/messages", {
       params: TaskPath, success: Schema.Array(ThreadMessage), error: [TaskNotFound, Unavailable],
     }),
     HttpApiEndpoint.post("sendThreadMessage", "/api/tasks/:id/messages", {
+      headers: ChatIntent,
       params: TaskPath,
       payload: ThreadMessageInput,
       success: ThreadMessage.pipe(HttpApiSchema.status(201)),
-      error: [TaskNotFound, ThreadConflict, Unavailable],
+      error: [TaskNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.get("taskChat", "/api/tasks/:id/chats", {
       params: TaskPath,
@@ -319,10 +326,11 @@ export const Api = HttpApi.make("Svipper").add(
       error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable],
     }),
     HttpApiEndpoint.post("sendTaskChatMessage", "/api/tasks/:id/chats/:chatId/messages", {
+      headers: ChatIntent,
       params: { ...TaskPath, chatId: TaskId },
       payload: ThreadMessageInput,
       success: ThreadMessage.pipe(HttpApiSchema.status(201)),
-      error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable],
+      error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.put("update", "/api/tasks/:id", {
       params: TaskPath,

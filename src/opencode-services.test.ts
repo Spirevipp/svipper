@@ -1,13 +1,22 @@
 import { test } from "bun:test"
 import { Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect"
+import { BunServices } from "@effect/platform-bun"
+import { SecureRandom } from "effect/crypto"
 import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { InvalidOpenCodeSelection, type Improvement, type ImprovementPendingControl, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget } from "./api"
+import { chatTurnStoreLayer } from "./chat-turn-store"
+import { databaseLayer } from "./db"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
+import { processNextChatTurn } from "./run-chat"
 import { improvementRunnerLayer } from "./run-improvement"
-import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService } from "./services"
+import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService, TaskStore } from "./services"
+import { taskStoreLayer } from "./task-store"
 
 const root = "/sample/checkout"
 const model: OpenCodeModel = { providerID: "test", id: "coder", variant: "high" }
@@ -29,6 +38,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   cancelChatGpt: () => Effect.die("Unexpected authorization cancellation"),
   openSession: () => Effect.die("Unexpected session open"),
   createSession: () => Effect.die("Unexpected session creation"),
+  chatSession: () => Effect.die("Unexpected chat session access"),
   ...overrides,
 })
 
@@ -37,6 +47,75 @@ const request: Improvement = {
   status: "running", outcome: null, detail: null, sessionId: null, queuedAt: 0, finishedAt: null,
   queuePosition: 1, control: null,
 }
+
+test("chat turns seed their own OpenCode sessions and reopen the saved ID after restarting the stores", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "svipper-chat-test-"))
+  try {
+    const opens: { id: string; create: boolean }[] = []
+    const snapshots: string[] = []
+    const prompts: string[] = []
+    const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
+      chatSession: ({ id, create }) => Effect.gen(function*() {
+        opens.push({ id, create })
+        const prompted = yield* Deferred.make<void>()
+        return {
+          id,
+          setContext: (text) => Effect.sync(() => { snapshots.push(text) }),
+          subscribe: Effect.succeed({
+            events: Stream.concat(Stream.succeed("connected" as const), Stream.fromEffect(
+              Deferred.await(prompted).pipe(Effect.as("succeeded" as const)),
+            )), close: Effect.void,
+          }),
+          prompt: (text) => Effect.sync(() => { prompts.push(text) }).pipe(Effect.andThen(Deferred.succeed(prompted, undefined))),
+          replyTo: () => Effect.succeed("Remember the design decision."),
+          wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
+        }
+      }),
+    })) })
+    const stores = Layer.merge(taskStoreLayer, chatTurnStoreLayer).pipe(
+      Layer.provide(databaseLayer(join(directory, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
+      Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
+    )
+    const first = await Effect.runPromise(Effect.gen(function*() {
+      const tasks = yield* TaskStore
+      const task = yield* tasks.create({
+        title: "Build a calendar", description: "Keep keyboard navigation accessible.", status: "todo",
+        priority: "normal", tags: [], prerequisiteIds: [],
+      })
+      const message = { requestId: crypto.randomUUID(), text: "Design the calendar." }
+      yield* tasks.sendTaskChatMessage(task.id, task.id, message)
+      yield* processNextChatTurn(root)
+      yield* tasks.sendTaskChatMessage(task.id, task.id, message)
+      yield* processNextChatTurn(root)
+      const conversation = yield* tasks.taskChat(task.id, task.id)
+      assert.equal(conversation.turnState, "answered")
+      assert.equal(conversation.messages.length, 2)
+      assert.equal(conversation.task.status, "pending")
+      return task.id
+    }).pipe(Effect.provide([stores, host])))
+    await Effect.runPromise(Effect.gen(function*() {
+      const tasks = yield* TaskStore
+      yield* tasks.sendTaskChatMessage(first, first, { requestId: crypto.randomUUID(), text: "Keep the same design." })
+      yield* processNextChatTurn(root)
+      const other = yield* tasks.createTaskChat(first, crypto.randomUUID())
+      assert.deepEqual(other.context.summaries, [{ chatId: first, summary: "Remember the design decision." }])
+      yield* tasks.sendTaskChatMessage(first, other.chatId, { requestId: crypto.randomUUID(), text: "Check accessibility." })
+      yield* processNextChatTurn(root)
+      assert.equal((yield* tasks.taskChat(first, other.chatId)).messages.length, 2)
+    }).pipe(Effect.provide([stores, host])))
+    assert.deepEqual(opens.slice(0, 2), [
+      { id: `ses_svipper_${first}`, create: true }, { id: `ses_svipper_${first}`, create: false },
+    ])
+    assert.notEqual(opens[2]?.id, opens[0]?.id)
+    assert.equal(opens[2]?.create, true)
+    assert.equal(snapshots.length, 2)
+    assert.match(snapshots[0] ?? "", /Keep keyboard navigation accessible\./)
+    assert.match(snapshots[1] ?? "", /Remember the design decision\./)
+    assert.deepEqual(prompts, ["Design the calendar.", "Keep the same design.", "Check accessibility."])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
 
 test("settings reuse the scoped host and expire browser authorization with TestClock", async () => {
   let opens = 0

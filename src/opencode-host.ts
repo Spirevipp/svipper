@@ -25,10 +25,15 @@ export interface OpenCodeSession {
     readonly events: Stream.Stream<RunEvent, OpenCodeError>
     readonly close: Effect.Effect<void>
   }, never, Scope.Scope>
-  readonly prompt: (text: string) => Effect.Effect<void, OpenCodeError>
+  readonly prompt: (text: string, messageId?: string) => Effect.Effect<void, OpenCodeError>
   readonly wait: Effect.Effect<void, OpenCodeError>
   readonly interrupt: Effect.Effect<void, OpenCodeError>
   readonly summary: Effect.Effect<string, OpenCodeError>
+}
+
+export interface OpenCodeChatSession extends OpenCodeSession {
+  readonly setContext: (text: string) => Effect.Effect<void, OpenCodeError>
+  readonly replyTo: (messageId: string) => Effect.Effect<string, OpenCodeError>
 }
 
 export interface OpenCodeLocation {
@@ -48,6 +53,11 @@ export interface OpenCodeLocation {
     readonly title: string
     readonly model?: OpenCodeModel | undefined
   }) => Effect.Effect<OpenCodeSession, OpenCodeError>
+  readonly chatSession: (request: {
+    readonly id: string
+    readonly title: string
+    readonly create: boolean
+  }) => Effect.Effect<OpenCodeChatSession, OpenCodeError>
 }
 
 export class OpenCodeHost extends Context.Service<OpenCodeHost, {
@@ -147,7 +157,7 @@ const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession
     }),
     (subscription) => subscription.close,
   ),
-  prompt: (text) => sdk((signal) => client.sessions.prompt({ sessionID, text }, { signal })).pipe(Effect.asVoid),
+  prompt: (text, id) => sdk((signal) => client.sessions.prompt({ sessionID, text, id }, { signal })).pipe(Effect.asVoid),
   wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
   interrupt: sdk((signal) => client.sessions.interrupt({ sessionID, resume: false }, { signal })).pipe(Effect.asVoid),
   summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
@@ -161,9 +171,44 @@ const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession
   ),
 })
 
+const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeChatSession => ({
+  ...session(client, sessionID),
+  setContext: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
+    sessionID, key: "svipper-task-context", value: text,
+  }, { signal })),
+  replyTo: (messageId) => sdk(async (signal) => {
+    const reply: string[] = []
+    let cursor: string | undefined
+    // Follow the durable transcript so compaction or an older reply cannot satisfy this turn.
+    do {
+      const page = await client.message.list({ sessionID, order: "desc", limit: 50, cursor }, { signal })
+      for (const message of page.data) {
+        if (message.id === messageId) return reply.reverse().join("\n\n").trim()
+        if (message.type === "user") return ""
+        if (message.type === "assistant") {
+          const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n\n").trim()
+          if (text !== "") reply.push(text)
+        }
+      }
+      cursor = page.cursor.next ?? undefined
+    } while (cursor !== undefined)
+    return ""
+  }),
+})
+
 const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
   const location = { directory }
   const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
+  const createSession = ({ title, model, id }: { title: string; model?: OpenCodeModel | undefined; id?: string }) => sdk((signal) =>
+    client.sessions.create({
+      id, title, location, agent: "build",
+      model: model === undefined ? undefined : { ...model, variant: model.variant ?? undefined },
+      permissions: [
+        { action: "external_directory", resource: "*", effect: "deny" },
+        { action: "shell", resource: "git push *", effect: "deny" },
+        { action: "question", resource: "*", effect: "deny" },
+      ],
+    }, { signal }))
   return {
     ready: Effect.gen(function*() {
       // The SDK starts location plugins asynchronously on the first request.
@@ -255,17 +300,15 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
     openSession: (sessionID) => sdk((signal) => client.sessions.get({ sessionID }, { signal })).pipe(
       Effect.map(({ id }) => session(client, id)),
     ),
-    createSession: ({ title, model }) => sdk((signal) => client.sessions.create({
-      title,
-      location,
-      agent: "build",
-      model: model === undefined ? undefined : { ...model, variant: model.variant ?? undefined },
-      permissions: [
-        { action: "external_directory", resource: "*", effect: "deny" },
-        { action: "shell", resource: "git push *", effect: "deny" },
-        { action: "question", resource: "*", effect: "deny" },
-      ],
-    }, { signal })).pipe(Effect.map(({ id }) => session(client, id))),
+    createSession: (request) => createSession(request).pipe(Effect.map(({ id }) => session(client, id))),
+    chatSession: ({ id, title, create }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
+      Effect.catch((error) => {
+        const { cause } = error
+        return create && typeof cause === "object" && cause !== null && "_tag" in cause && cause._tag === "SessionNotFoundError"
+          ? createSession({ id, title }) : Effect.fail(error)
+      }),
+      Effect.map((info) => chatSession(client, info.id)),
+    ),
   }
 }
 

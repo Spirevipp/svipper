@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import type { ChatContext } from "./api"
+import { ChatTurnState, type ChatContext } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -44,8 +44,10 @@ export const taskChats = sqliteTable("task_chats", {
   context: text({ mode: "json" }).$type<ChatContext>().notNull(),
   summary: text(),
   title: text(),
+  sessionId: text("session_id"),
 }, (chat) => [
   index("task_chats_by_task").on(chat.taskId, chat.createdAt),
+  uniqueIndex("task_chats_by_session").on(chat.sessionId),
 ])
 
 export const threadMessages = sqliteTable("thread_messages", {
@@ -55,8 +57,11 @@ export const threadMessages = sqliteTable("thread_messages", {
   role: text({ enum: ["user", "assistant"] }).notNull(),
   text: text().notNull(),
   createdAt: integer("created_at").notNull(),
+  agentState: text("agent_state", { enum: ChatTurnState.literals }),
+  agentLeaseUntil: integer("agent_lease_until"),
 }, (message) => [
   uniqueIndex("thread_messages_by_request").on(message.chatId, message.requestId),
+  index("thread_messages_agent_queue").on(message.agentState, message.id),
   check("thread_messages_valid_role", sql`${message.role} in ('user', 'assistant')`),
   check("thread_messages_text_length", sql`length(trim(${message.text})) between 1 and 12000`),
 ])

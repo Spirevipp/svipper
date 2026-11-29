@@ -1,0 +1,91 @@
+import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
+
+import { ChatTurnStore, type ChatTurn } from "./chat-turn-store"
+import { OpenCodeHost, type OpenCodeChatSession } from "./opencode-host"
+
+const interrupted = { state: "interrupted" } as const
+const failed = { state: "failed" } as const
+
+const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(function*() {
+  const messageId = `msg_svipper_${turn.chatId}_${turn.id}`
+  const stop = session.interrupt.pipe(Effect.andThen(session.wait), Effect.timeout("10 seconds"), Effect.ignore)
+  return yield* Effect.gen(function*() {
+    const subscription = yield* session.subscribe
+    const connected = yield* Deferred.make<void>()
+    const terminal = subscription.events.pipe(
+      Stream.tap((event) => event === "connected" ? Deferred.succeed(connected, undefined) : Effect.void),
+      Stream.filter((event) => event !== "connected"), Stream.runHead,
+    )
+    const listener = yield* Effect.forkScoped(terminal, { startImmediately: true })
+    yield* Deferred.await(connected).pipe(Effect.timeout("15 seconds"))
+    yield* session.prompt(turn.text, messageId)
+    const outcome = yield* Fiber.join(listener)
+    if (outcome._tag === "None" || outcome.value === "permissionAsked") {
+      yield* stop
+      return failed
+    }
+    yield* session.wait
+    const text = yield* session.replyTo(messageId)
+    const state = outcome.value === "succeeded" ? "answered" : outcome.value
+    return { state, text } as const
+  }).pipe(
+    Effect.timeout("30 minutes"),
+    Effect.onExit((exit) => Exit.isFailure(exit) ? stop : Effect.void),
+    Effect.scoped,
+  )
+})
+
+const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
+  const store = yield* ChatTurnStore
+  const host = yield* OpenCodeHost
+  const run = Effect.gen(function*() {
+    const client = yield* host.open(root)
+    yield* client.ready
+    // Reuse the same ID if the SDK created it just before a crash while binding the chat.
+    const id = turn.sessionId ?? `ses_svipper_${turn.chatId}`
+    const session = yield* client.chatSession({ id, title: turn.title, create: turn.sessionId === null })
+    if (turn.sessionId === null) {
+      const history = yield* store.previousMessages(turn.chatId)
+      yield* session.setContext([
+        "The following task context and earlier messages are background for the current user request.",
+        JSON.stringify({
+          description: turn.context.description,
+          previousChatSummaries: turn.context.summaries,
+          earlierMessages: history.map(({ role, text }) => ({ role, text: text.slice(0, 3000) })),
+        }, null, 2),
+      ].join("\n\n"))
+      yield* store.bindSession(turn, session.id)
+    }
+    return (yield* store.renew(turn)) ? yield* send(session, turn) : interrupted
+  }).pipe(Effect.scoped)
+  const monitor = Effect.gen(function*() {
+    for (;;) {
+      yield* Effect.sleep("1 second")
+      if (!(yield* store.renew(turn))) return interrupted
+    }
+  })
+  return yield* Effect.raceFirst(run, monitor)
+})
+
+export const processNextChatTurn = (root: string) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
+  const store = yield* ChatTurnStore
+  yield* store.recover
+  const turn = yield* store.claim
+  if (turn === undefined) return
+  const exit = yield* restore(runTurn(root, turn)).pipe(Effect.exit)
+  if (Exit.isSuccess(exit)) {
+    yield* store.finish(turn, exit.value)
+  } else if (Cause.hasInterruptsOnly(exit.cause)) {
+    yield* store.finish(turn, interrupted)
+    return yield* Effect.failCause(exit.cause)
+  } else {
+    yield* store.finish(turn, failed)
+    yield* Effect.logWarning(`OpenCode did not finish chat turn ${turn.id}`)
+  }
+}))
+
+export const runChatWorker = (root: string) => processNextChatTurn(root).pipe(
+  Effect.catch(() => Effect.logWarning("Could not process the chat queue")),
+  Effect.andThen(Effect.sleep("500 millis")),
+  Effect.forever,
+)

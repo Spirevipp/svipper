@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, like, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
@@ -7,6 +7,7 @@ import {
   ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type NewThread, type Task, type TaskInput,
   type ThreadMessage, type ThreadMessageInput,
 } from "./api"
+import { activeChatTurnStates, interruptTaskChatTurns, unmetChatPrerequisites } from "./chat-turn-store"
 import { taskChats, taskDependencies, taskTags, tasks, threadMessages } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { TaskStore } from "./services"
@@ -64,7 +65,7 @@ const insertMessage = Effect.fn("insertMessage")(function*(
   db: Pick<EffectSQLiteBunDatabase, "insert">, chatId: string, input: ThreadMessageInput, createdAt: number,
 ) {
   const message: ThreadMessage | undefined = yield* db.insert(threadMessages)
-    .values({ chatId, requestId: input.requestId, role: "user", text: input.text, createdAt })
+    .values({ chatId, requestId: input.requestId, role: "user", text: input.text, createdAt, agentState: "queued" })
     .returning(messageFields).get()
   if (message === undefined) return yield* Effect.die("Thread message insert did not return a row")
   return message
@@ -100,10 +101,14 @@ const readChatActivity = (db: TaskReader) => db.select({
   .orderBy(asc(taskChats.createdAt), asc(taskChats.id))
 
 const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: TaskReader, id: string, requestedChatId?: string) {
+  const task = yield* requireTask(db, id)
   const chats = yield* listTaskChats(db, id)
   const chatId = requestedChatId ?? chats.at(-1)?.id ?? id
   const { context } = yield* requireChat(db, id, chatId)
-  return { chats, chatId, context, messages: yield* readMessages(db, chatId) }
+  const latestTurn = yield* db.select({ state: threadMessages.agentState }).from(threadMessages)
+    .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState)))
+    .orderBy(desc(inArray(threadMessages.agentState, activeChatTurnStates)), desc(threadMessages.id)).limit(1).get()
+  return { task, chats, chatId, context, messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null }
 })
 
 const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: string) =>
@@ -114,11 +119,16 @@ const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: stri
       if (existing.taskId !== id || requestId === id) return yield* new ThreadConflict({ reason: "request" })
       return yield* readTaskConversation(tx, id, requestId)
     }
+    const latestReply = tx.select({ text: threadMessages.text }).from(threadMessages)
+      .where(and(eq(threadMessages.chatId, taskChats.id), like(threadMessages.requestId, "agent:%:0")))
+      .orderBy(desc(threadMessages.id)).limit(1)
     const previous = yield* tx.select({
-      id: taskChats.id, createdAt: taskChats.createdAt, summary: taskChats.summary,
+      id: taskChats.id, createdAt: taskChats.createdAt, summary: taskChats.summary, reply: sql<string | null>`(${latestReply})`,
     }).from(taskChats).where(eq(taskChats.taskId, id)).orderBy(asc(taskChats.createdAt), asc(taskChats.id))
-    const summaries = previous.flatMap(({ id: chatId, summary }) =>
-      summary?.trim() ? [{ chatId, summary: summary.trim() }] : [])
+    const summaries = previous.flatMap(({ id: chatId, summary, reply }) => {
+      const text = summary?.trim() || reply?.trim().slice(0, 1800)
+      return text ? [{ chatId, summary: text }] : []
+    })
     const now = yield* Clock.currentTimeMillis
     yield* tx.insert(taskChats).values({
       id: requestId, taskId: id, createdAt: Math.max(now, (previous.at(-1)?.createdAt ?? 0) + 1),
@@ -176,9 +186,7 @@ const sendThreadMessage = (db: EffectSQLiteBunDatabase, id: string, chatId: stri
       return previous
     }
     if (task.status === "done") return yield* new ThreadConflict({ reason: "complete" })
-    const unmet = yield* tx.select({ id: tasks.id }).from(taskDependencies)
-      .innerJoin(tasks, eq(tasks.id, taskDependencies.prerequisiteId))
-      .where(and(eq(taskDependencies.taskId, id), sql`${tasks.status} <> 'done'`)).limit(1)
+    const unmet = yield* unmetChatPrerequisites(tx, id).limit(1)
     if (task.status === "blocked" || unmet.length > 0) return yield* new ThreadConflict({ reason: "blocked" })
     return yield* insertMessage(tx, chatId, input, yield* Clock.currentTimeMillis)
   }))
@@ -191,6 +199,8 @@ const saveTask = (
 ) => db.transaction((tx) => Effect.gen(function*() {
   const id = edit?.id ?? (yield* newId)
   const now = yield* Clock.currentTimeMillis
+  const beforePause = edit !== undefined && input.status === "pending"
+    ? yield* tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, id)).get() : undefined
   const values = {
     title: input.title,
     description: input.description,
@@ -235,6 +245,10 @@ const saveTask = (
   } else {
     yield* tx.delete(taskTags).where(eq(taskTags.taskId, id))
     yield* tx.delete(taskDependencies).where(eq(taskDependencies.taskId, id))
+    if (input.status === "done" || input.status === "blocked"
+      || beforePause?.status === "in_progress" || beforePause?.status === "waiting_on_input") {
+      yield* interruptTaskChatTurns(tx, id)
+    }
   }
   if (tags.length > 0) yield* tx.insert(taskTags).values(tags.map((tag) => ({ taskId: id, tag })))
   if (prerequisites.length > 0) {
@@ -275,8 +289,7 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     sendThreadMessage: (id, input) => mapStorageError(sendThreadMessage(db, id, id, input)).pipe(
       Effect.catchTag("ChatNotFound", () => Effect.fail(new TaskNotFound({ id }))),
     ),
-    taskChat: (id, chatId) => mapStorageError(db.transaction((tx) =>
-      requireTask(tx, id).pipe(Effect.andThen(readTaskConversation(tx, id, chatId))))),
+    taskChat: (id, chatId) => mapStorageError(db.transaction((tx) => readTaskConversation(tx, id, chatId))),
     createTaskChat: (id, requestId) => mapStorageError(createTaskChat(db, id, requestId)),
     sendTaskChatMessage: (id, chatId, input) => mapStorageError(sendThreadMessage(db, id, chatId, input)),
   })

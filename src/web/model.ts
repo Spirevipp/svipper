@@ -31,7 +31,9 @@ export const GraphChatOrigin = Schema.Struct({
 })
 
 const ThreadState = Schema.Struct({
-  ...TaskConversation.fields,
+  chats: TaskConversation.fields.chats,
+  messages: TaskConversation.fields.messages,
+  turnState: TaskConversation.fields.turnState,
   taskId: TaskId,
   chatId: Schema.NullOr(TaskId),
   context: Schema.NullOr(ChatContext),
@@ -41,6 +43,7 @@ const ThreadState = Schema.Struct({
   reply: Schema.String,
   requestId: Schema.NullOr(TaskId),
   sending: Schema.Boolean,
+  polling: Schema.Boolean,
   creatingChat: Schema.Boolean,
   createChatRequestId: Schema.NullOr(TaskId),
   error: Schema.NullOr(Schema.String),
@@ -166,9 +169,10 @@ export const Message = defineMessageUnion({
   CreatedTaskChat: { conversation: TaskConversation, version: Schema.Int },
   FailedToCreateTaskChat: { error: Schema.String, requestId: TaskId, version: Schema.Int },
   RetryTaskChat: {},
-  ReceivedTaskChat: { conversation: TaskConversation, version: Schema.Int },
+  PollTaskChat: {},
+  ReceivedTaskChat: { conversation: TaskConversation, version: Schema.Int, background: Schema.Boolean },
   RevealedTaskChat: {},
-  FailedToLoadTaskChat: { version: Schema.Int },
+  FailedToLoadTaskChat: { version: Schema.Int, background: Schema.Boolean },
   ChangedThreadReply: { text: Schema.String },
   SubmittedThreadReply: {},
   SentThreadReply: { message: ThreadMessage, version: Schema.Int },
