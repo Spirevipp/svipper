@@ -3,7 +3,7 @@ import { Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 
-import type { Improvement, ImprovementPendingControl, OpenCodeModel } from "./api"
+import { InvalidOpenCodeSelection, type Improvement, type ImprovementPendingControl, type OpenCodeConnectionTarget, type OpenCodeModel } from "./api"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { improvementRunnerLayer } from "./run-improvement"
@@ -17,10 +17,11 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
-    id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false,
+    id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false, removable: false,
     chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: false,
   }]),
   connectKey: () => Effect.die("Unexpected key submission"),
+  removeConnection: () => Effect.die("Unexpected credential removal"),
   beginChatGpt: Effect.die("Unexpected authorization attempt"),
   chatGptStatus: () => Effect.die("Unexpected authorization check"),
   cancelChatGpt: () => Effect.die("Unexpected authorization cancellation"),
@@ -39,18 +40,20 @@ test("settings reuse the scoped host and expire browser authorization with TestC
   let opens = 0
   let closes = 0
   let attempts = 0
+  const removed: OpenCodeConnectionTarget[] = []
   const fake = location({
     integrations: Effect.succeed([{
-      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true,
+      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true, removable: true,
       chatGptAvailable: false, chatGptConnected: false, chatGptNeedsAuth: false,
     }, {
-      id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false,
+      id: "openai", name: "OpenAI", acceptsKey: true, connected: false, needsAuth: false, removable: false,
       chatGptAvailable: true, chatGptConnected: false, chatGptNeedsAuth: true,
     }]),
     beginChatGpt: Effect.sync(() => ({
       id: `attempt-${++attempts}`, url: "https://auth.openai.com/authorize", expiresAt: 1_000, mode: "auto",
     })),
     chatGptStatus: () => Effect.succeed("pending"),
+    removeConnection: (target) => Effect.sync(() => { removed.push(target) }),
   })
   const host = Layer.mock(OpenCodeHost, {
     open: (directory) => Effect.acquireRelease(Effect.sync(() => {
@@ -67,7 +70,7 @@ test("settings reuse the scoped host and expire browser authorization with TestC
     const catalog = yield* settings.catalog
     assert.equal(catalog.models[0]?.providerName, "Test Models")
     assert.deepEqual(catalog.providers.find((provider) => provider.id === "test"), {
-      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true,
+      id: "test", name: "Test Models", acceptsKey: false, connected: false, needsAuth: true, removable: true,
     })
     assert.equal(catalog.chatGptNeedsAuth, true)
     yield* settings.validate({ model })
@@ -75,10 +78,14 @@ test("settings reuse the scoped host and expire browser authorization with TestC
     assert.deepEqual(yield* settings.begin, authorization)
     assert.equal(attempts, 1)
     assert.equal((yield* settings.catalog).authorization?.id, authorization.id)
+    assert.ok((yield* Effect.flip(settings.removeConnection({ kind: "subscription" }))) instanceof InvalidOpenCodeSelection)
+    yield* settings.removeConnection({ kind: "provider", id: "openai" })
     yield* TestClock.adjust("1 second")
     assert.equal(yield* settings.status(authorization.id), "expired")
     assert.equal((yield* settings.catalog).authorization, null)
+    yield* settings.removeConnection({ kind: "subscription" })
   }).pipe(Effect.provide([layer, TestClock.layer()])))
+  assert.deepEqual(removed, [{ kind: "provider", id: "openai" }, { kind: "subscription" }])
   assert.equal(opens, 1)
   assert.equal(closes, 1)
 })

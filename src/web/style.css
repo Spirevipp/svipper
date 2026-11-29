@@ -1059,6 +1059,7 @@
   animation: connection-details-in 300ms ease both;
 }
 .connection-card__form { display: grid; gap: 0.65rem; }
+.connection-card__removal { display: grid; gap: 0.55rem; }
 .connection-card__form .button, .connection-card__action { justify-self: start; }
 .connection-card__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .connection-card__link { display: inline-flex; align-items: center; text-decoration: none; }

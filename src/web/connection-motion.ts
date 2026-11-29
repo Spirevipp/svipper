@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Queue, Stream } from "effect"
 import { Mount } from "foldkit"
 
 import { Message } from "./model"
@@ -19,7 +19,7 @@ export const ShowConnectionPicker = Mount.define("ShowConnectionPicker", {
   }),
 })
 
-const animateCards = (canvas: HTMLElement) => {
+const animateCards = (canvas: HTMLElement, collapse: () => void) => {
   const listeners = new AbortController()
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
   const animations = new Set<Animation>()
@@ -44,24 +44,28 @@ const animateCards = (canvas: HTMLElement) => {
   }
 
   canvas.addEventListener("click", (event) => {
-    const toggle = event.target instanceof Element ? event.target.closest(".connection-card__toggle") : null
-    const card = toggle?.closest<HTMLElement>(".connection-card")
-    if (!card) return
+    if (!(event.target instanceof Element)) return
+    const card = event.target.closest<HTMLElement>(".connection-card")
+    if (card ? !event.target.closest(".connection-card__toggle") : !canvas.querySelector(".connection-card--expanded")) return
     const cards = [...canvas.querySelectorAll<HTMLElement>(".connection-card")]
-    const top = card.offsetTop
-    const rowsAbove = new Set(cards.filter((entry) => entry.offsetTop < top).map((entry) => entry.offsetTop))
-    clickedRow = { card, row: rowsAbove.size + 1 }
-    if (reducedMotion.matches || typeof canvas.animate !== "function") return
-    const viewport = canvas.getBoundingClientRect()
-    const visibleTop = Math.max(0, viewport.top)
-    const bottom = Math.min(window.innerHeight, viewport.bottom)
-    before = cards.flatMap((card) => {
-      const bounds = card.getBoundingClientRect()
-      const surface = card.querySelector<HTMLElement>(".connection-card__surface")
-      return surface && bounds.bottom > visibleTop && bounds.top < bottom
-        ? [{ card, surface, bounds, shape: surface.getBoundingClientRect() }]
-        : []
-    })
+    if (card) {
+      const top = card.offsetTop
+      const rowsAbove = new Set(cards.filter((entry) => entry.offsetTop < top).map((entry) => entry.offsetTop))
+      clickedRow = { card, row: rowsAbove.size + 1 }
+    }
+    if (!reducedMotion.matches && typeof canvas.animate === "function") {
+      const viewport = canvas.getBoundingClientRect()
+      const visibleTop = Math.max(0, viewport.top)
+      const bottom = Math.min(window.innerHeight, viewport.bottom)
+      before = cards.flatMap((card) => {
+        const bounds = card.getBoundingClientRect()
+        const surface = card.querySelector<HTMLElement>(".connection-card__surface")
+        return surface && bounds.bottom > visibleTop && bounds.top < bottom
+          ? [{ card, surface, bounds, shape: surface.getBoundingClientRect() }]
+          : []
+      })
+    }
+    if (card === null) collapse()
   }, { capture: true, signal: listeners.signal })
 
   const cancelAnimations = () => {
@@ -112,15 +116,16 @@ const animateCards = (canvas: HTMLElement) => {
   }
 }
 
-export const AnimateConnectionCards = Mount.define("AnimateConnectionCards", {
+export const AnimateConnectionCards = Mount.defineStream("AnimateConnectionCards", {
   messages: [Message.SettingsEvent],
-  execute: ({ element }) => Effect.gen(function*() {
-    if (element instanceof HTMLElement) {
+  execute: ({ element }) => element instanceof HTMLElement ? Stream.callback<typeof Message.SettingsEvent.Type>((queue) =>
+    Effect.gen(function*() {
       yield* Effect.acquireRelease(
-        Effect.sync(() => animateCards(element)),
+        Effect.sync(() => animateCards(element, () => {
+          Queue.offerUnsafe(queue, Message.SettingsEvent({ event: SettingsMessage.CollapsedConnection() }))
+        })),
         (cleanup) => Effect.sync(cleanup),
       )
-    }
-    return mounted()
-  }),
+      return yield* Effect.never
+    })) : Stream.empty,
 })

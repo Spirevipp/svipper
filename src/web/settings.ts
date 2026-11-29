@@ -1,10 +1,10 @@
 import { Effect, Schema, Stream } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 
-import { InvalidOpenCodeSelection, OpenCodeDefaults } from "../api"
+import { InvalidOpenCodeSelection, OpenCodeConnectionTarget, OpenCodeDefaults } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
-import { chatGptConnectionKey, modelKey, providerConnectionKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
+import { chatGptConnectionKey, connectionTargetKey, modelKey, providerConnectionKey, sameDefaults, SettingsMessage, type SettingsModel } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 const intent = { "x-svipper-intent": "settings" } as const
@@ -46,6 +46,19 @@ export const ConnectKey = Command.define("ConnectOpenCodeKey", {
     yield* client.settings.connectKey({ payload: { integrationID, key }, headers: intent })
     return emit(SettingsMessage.ConnectedKey({ id: integrationID }))
   }), "OpenCode could not save the API key.", providerConnectionKey(integrationID)),
+})
+
+const RemoveConnection = Command.define("RemoveOpenCodeConnection", {
+  args: { target: OpenCodeConnectionTarget },
+  messages: [Message.SettingsEvent],
+  execute: ({ target }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    yield* client.settings.removeConnection({ payload: target, headers: intent })
+    return emit(SettingsMessage.RemovedConnection({ key: connectionTargetKey(target) }))
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch(() => Effect.succeed(emit(SettingsMessage.FailedToRemoveConnection({ key: connectionTargetKey(target) })))),
+  ),
 })
 
 const BeginChatGpt = Command.define("BeginChatGpt", {
@@ -137,7 +150,31 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
       model: { ...model, connectionFilters: { ...model.connectionFilters, [group]: text } },
     }),
     ToggledConnection: ({ key }) => ({
-      model: { ...model, expandedConnection: model.expandedConnection === key ? null : key },
+      model: { ...model, expandedConnection: model.expandedConnection === key ? null : key, confirmingConnectionRemoval: null },
+    }),
+    CollapsedConnection: () => ({ model: { ...model, expandedConnection: null, confirmingConnectionRemoval: null } }),
+    RequestedConnectionRemoval: ({ key }) => model.busy || model.expandedConnection !== key ? { model } : {
+      model: { ...model, confirmingConnectionRemoval: key },
+    },
+    CancelledConnectionRemoval: () => ({ model: { ...model, confirmingConnectionRemoval: null } }),
+    ConfirmedConnectionRemoval: ({ target }) => {
+      const key = connectionTargetKey(target)
+      if (model.busy || model.confirmingConnectionRemoval !== key || target.kind === "subscription" && model.authorization !== null) {
+        return { model }
+      }
+      return {
+        model: { ...model, busy: true, notice: null, connectionErrors: clearConnectionError(model, key) },
+        commands: [RemoveConnection({ target })],
+      }
+    },
+    RemovedConnection: ({ key }) => refreshSettings({
+      ...model, busy: false, notice: "Saved credentials removed.", confirmingConnectionRemoval: null,
+      expandedConnection: model.expandedConnection === key ? null : model.expandedConnection,
+      connectionErrors: clearConnectionError(model, key),
+    }),
+    FailedToRemoveConnection: ({ key }) => refreshSettings({
+      ...model, busy: false, notice: null,
+      connectionErrors: { ...model.connectionErrors, [key]: "Could not complete removal. Check the connection and try again." },
     }),
     SubmitKey: ({ id }) => {
       const key = providerConnectionKey(id)

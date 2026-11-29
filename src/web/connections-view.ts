@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import type { OpenCodeCatalog } from "../api"
+import type { OpenCodeCatalog, OpenCodeConnectionTarget } from "../api"
 import { AnimateConnectionCards, ShowConnectionPicker } from "./connection-motion"
 import { Message } from "./model"
 import { apiKeyInputId } from "./services"
@@ -12,6 +12,7 @@ type Connection = {
   readonly name: string
   readonly connected: boolean
   readonly needsAuth: boolean
+  readonly removable: boolean
 } & ({ readonly kind: "chatgpt" } | {
   readonly kind: "provider"
   readonly id: string
@@ -37,6 +38,7 @@ const catalogConnections = (catalog: OpenCodeCatalog): Connection[] => [
     name: "OpenAI Subscription",
     connected: catalog.chatGptConnected,
     needsAuth: catalog.chatGptNeedsAuth,
+    removable: catalog.chatGptConnected || catalog.chatGptNeedsAuth,
   }] : []),
   ...catalog.providers.map((provider) => ({
     ...provider,
@@ -86,6 +88,31 @@ const providerDetails = (
   ], [isConfigured(connection) ? "Update API key" : "Save API key"]),
 ]) : h.p([h.Class("connection-card__hint")], ["Managed by OpenCode."])
 
+const removeConnectionAction = (model: SettingsModel, connection: Connection, h: HtmlBuilder<Message>): Html => {
+  const confirming = model.confirmingConnectionRemoval === connection.key
+  const disabled = model.busy || connection.kind === "chatgpt" && model.authorization !== null
+  const target: OpenCodeConnectionTarget = connection.kind === "chatgpt"
+    ? { kind: "subscription" } : { kind: "provider", id: connection.id }
+  return h.div([h.Class("connection-card__removal")], [
+    ...(confirming ? [h.p([
+      h.Key("confirmation"), h.Id("connection-removal-confirmation"), h.Class("connection-card__error"), h.Role("alert"),
+    ], [
+      `Remove the saved credentials for ${connection.name} from OpenCode?`,
+    ])] : []),
+    h.div([h.Key("actions"), h.Class("connection-card__actions")], [
+      h.button([
+        h.Class(`button button--compact${confirming ? "" : " button--danger"}`), h.Type("button"),
+        h.Disabled(confirming ? model.busy : disabled),
+        h.OnClick(emit(confirming ? SettingsMessage.CancelledConnectionRemoval() : SettingsMessage.RequestedConnectionRemoval({ key: connection.key }))),
+      ], [confirming ? "Cancel" : "Remove"]),
+      ...(confirming ? [h.button([
+        h.Class("button button--compact button--danger"), h.Type("button"), h.Disabled(disabled),
+        h.AriaDescribedBy("connection-removal-confirmation"), h.OnClick(emit(SettingsMessage.ConfirmedConnectionRemoval({ target }))),
+      ], [model.busy ? "Removing…" : "Remove connection"])] : []),
+    ]),
+  ])
+}
+
 const connectionCard = (model: SettingsModel, connection: Connection, h: HtmlBuilder<Message>): Html => {
   const expanded = model.expandedConnection === connection.key
   const error = model.connectionErrors[connection.key]
@@ -110,6 +137,7 @@ const connectionCard = (model: SettingsModel, connection: Connection, h: HtmlBui
         h.p([h.Class("connection-card__hint")], ["OpenCode needs fresh credentials for this connection."]),
       ] : []),
       ...(connection.kind === "chatgpt" ? chatGptDetails(model, connection, h) : [providerDetails(model, connection, h)]),
+      ...(connection.removable ? [removeConnectionAction(model, connection, h)] : []),
     ])] : []),
   ])
 }

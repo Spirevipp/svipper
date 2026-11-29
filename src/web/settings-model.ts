@@ -1,13 +1,14 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
-import { ChatGptAuthorization, ChatGptStatus, OpenCodeDefaults, OpenCodeSettings } from "../api"
+import { ChatGptAuthorization, ChatGptStatus, OpenCodeConnectionTarget, OpenCodeDefaults, OpenCodeSettings } from "../api"
 
 export const SettingsModel = Schema.Struct({
   data: Schema.NullOr(OpenCodeSettings),
   draft: OpenCodeDefaults,
   connectionFilters: Schema.Struct({ configured: Schema.String, available: Schema.String }),
   expandedConnection: Schema.NullOr(Schema.String),
+  confirmingConnectionRemoval: Schema.NullOr(Schema.String),
   connectionErrors: Schema.Record(Schema.String, Schema.String),
   connectionPickerOpen: Schema.Boolean,
   busy: Schema.Boolean,
@@ -20,7 +21,8 @@ export type SettingsModel = typeof SettingsModel.Type
 
 export const initialSettings: SettingsModel = {
   data: null, draft: { model: null }, busy: false, polling: false,
-  connectionFilters: { configured: "", available: "" }, expandedConnection: null, connectionErrors: {}, connectionPickerOpen: false,
+  connectionFilters: { configured: "", available: "" }, expandedConnection: null, confirmingConnectionRemoval: null,
+  connectionErrors: {}, connectionPickerOpen: false,
   authorization: null, notice: null, error: null,
 }
 
@@ -36,6 +38,12 @@ export const SettingsMessage = defineMessageUnion({
   ClosedConnectionPicker: {},
   ChangedConnectionFilter: { group: Schema.Literals(["configured", "available"]), text: Schema.String },
   ToggledConnection: { key: Schema.String },
+  CollapsedConnection: {},
+  RequestedConnectionRemoval: { key: Schema.String },
+  CancelledConnectionRemoval: {},
+  ConfirmedConnectionRemoval: { target: OpenCodeConnectionTarget },
+  RemovedConnection: { key: Schema.String },
+  FailedToRemoveConnection: { key: Schema.String },
   SubmitKey: { id: Schema.String },
   ConnectedKey: { id: Schema.String },
   ConnectionFailed: { key: Schema.String, error: Schema.String },
@@ -52,6 +60,8 @@ export type SettingsMessage = typeof SettingsMessage.Type
 
 export const chatGptConnectionKey = "oauth:chatgpt"
 export const providerConnectionKey = (id: string) => `provider:${id}`
+export const connectionTargetKey = (target: OpenCodeConnectionTarget) =>
+  target.kind === "subscription" ? chatGptConnectionKey : providerConnectionKey(target.id)
 
 export const modelKey = (providerID: string, id: string) => JSON.stringify([providerID, id])
 

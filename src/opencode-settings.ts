@@ -41,7 +41,7 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         providerName: providerNames.get(providerID) ?? providerID,
       })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
       const providers = integrations.filter((provider) => provider.acceptsKey || provider.connected || provider.needsAuth)
-        .map(({ id, name, acceptsKey, connected, needsAuth }) => ({ id, name, acceptsKey, connected, needsAuth }))
+        .map(({ id, name, acceptsKey, connected, needsAuth, removable }) => ({ id, name, acceptsKey, connected, needsAuth, removable }))
         .sort((a, b) => a.name.localeCompare(b.name))
       const active = yield* Ref.get(authorization)
       const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
@@ -74,6 +74,14 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         }
         yield* client.connectKey(id, secret)
       }),
+      removeConnection: (target) => {
+        const remove = host.pipe(Effect.flatMap((client) => client.removeConnection(target)))
+        return target.kind === "provider" ? remove : authLock.withPermit(Effect.gen(function*() {
+          const active = yield* Ref.get(authorization)
+          if (active !== null && (yield* status(active.id)) === "pending") return yield* new InvalidOpenCodeSelection({})
+          yield* remove
+        }))
+      },
       begin: authLock.withPermit(Effect.gen(function*() {
         const previous = yield* Ref.get(authorization)
         if (previous !== null && (yield* status(previous.id)) === "pending") return previous

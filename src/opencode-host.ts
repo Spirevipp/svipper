@@ -1,7 +1,7 @@
 import type { OpenCode } from "@opencode/sdk"
 import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope } from "effect"
 
-import type { ChatGptAuthorization, ChatGptStatus, OpenCodeModel } from "./api"
+import type { ChatGptAuthorization, ChatGptStatus, OpenCodeConnectionTarget, OpenCodeModel } from "./api"
 import { OpenCodeError } from "./services"
 
 export type OpenCodeModelInfo = {
@@ -18,6 +18,7 @@ export type OpenCodeIntegrationInfo = {
   readonly acceptsKey: boolean
   readonly connected: boolean
   readonly needsAuth: boolean
+  readonly removable: boolean
   readonly chatGptAvailable: boolean
   readonly chatGptConnected: boolean
   readonly chatGptNeedsAuth: boolean
@@ -43,6 +44,7 @@ export interface OpenCodeLocation {
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
   readonly integrations: Effect.Effect<readonly OpenCodeIntegrationInfo[], OpenCodeError>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
+  readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError>
   readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
   readonly chatGptStatus: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
   readonly cancelChatGpt: (id: string) => Effect.Effect<void, OpenCodeError>
@@ -59,6 +61,17 @@ export class OpenCodeHost extends Context.Service<OpenCodeHost, {
 
 const integrationID = "openai"
 const methodID = "chatgpt-token-sharing"
+type SdkIntegration = Awaited<ReturnType<OpenCode.Interface["integration"]["list"]>>["data"][number]
+
+const splitConnections = ({ id, connections }: SdkIntegration) => {
+  const isSubscription = (connection: SdkIntegration["connections"][number]) =>
+    id === integrationID && connection.type === "credential" && connection.method === "oauth"
+  return {
+    subscriptions: connections.filter(isSubscription),
+    provider: connections.filter((connection) => !isSubscription(connection)),
+  }
+}
+
 const eventNames = {
   "server.connected": "connected",
   "session.execution.succeeded": "succeeded",
@@ -119,6 +132,7 @@ const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession
 
 const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
   const location = { directory }
+  const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
   return {
     ready: Effect.gen(function*() {
       // The SDK starts location plugins asynchronously on the first request.
@@ -137,26 +151,39 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
     providers: sdk((signal) => client.provider.list({ location }, { signal })).pipe(
       Effect.map(({ data }) => data.map(({ id, name }) => ({ id, name }))),
     ),
-    integrations: sdk((signal) => client.integration.list({ location }, { signal })).pipe(
-      Effect.map(({ data }) => data.map(({ id, name, methods, connections }) => {
-        const chatGpt = id === integrationID
-          ? connections.filter((connection) => connection.type === "credential" && connection.method === "oauth")
-          : []
-        const provider = connections.filter((connection) => !chatGpt.some((entry) => entry === connection))
+    integrations: integrations.pipe(
+      Effect.map(({ data }) => data.map((integration) => {
+        const { id, name, methods } = integration
+        const { subscriptions, provider } = splitConnections(integration)
         return {
           id, name,
           acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
           connected: provider.some((connection) => connection.status === undefined),
           needsAuth: provider.some((connection) => connection.status !== undefined),
+          removable: provider.some((connection) => connection.type === "credential"),
           chatGptAvailable: id === integrationID && methods.some((method) => method.type === "oauth" && method.id === methodID),
-          chatGptConnected: chatGpt.some((connection) => connection.status === undefined),
-          chatGptNeedsAuth: chatGpt.some((connection) => connection.status !== undefined),
+          chatGptConnected: subscriptions.some((connection) => connection.status === undefined),
+          chatGptNeedsAuth: subscriptions.some((connection) => connection.status !== undefined),
         }
       })),
     ),
     connectKey: (id, secret) => sdk((signal) => client.integration.connect.key({
       location, integrationID: id, key: Redacted.value(secret).trim(),
     }, { signal })),
+    removeConnection: (target) => Effect.gen(function*() {
+      const { data } = yield* integrations
+      const id = target.kind === "subscription" ? integrationID : target.id
+      const integration = data.find((entry) => entry.id === id)
+      if (!integration) return
+
+      const { subscriptions, provider } = splitConnections(integration)
+      const connections = target.kind === "subscription" ? subscriptions : provider
+      for (const connection of connections) {
+        if (connection.type === "credential") {
+          yield* sdk((signal) => client.credential.remove({ credentialID: connection.id }, { signal }))
+        }
+      }
+    }),
     beginChatGpt: sdk((signal) => client.integration.oauth.connect({
       location, integrationID, methodID,
     }, { signal })).pipe(Effect.map(({ data }) => ({

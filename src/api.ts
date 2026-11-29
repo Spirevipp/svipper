@@ -161,6 +161,12 @@ export class ImprovementOrderConflict extends Schema.TaggedError<ImprovementOrde
 ) {}
 
 const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+export const OpenCodeConnectionTarget = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("subscription") }),
+  Schema.Struct({ kind: Schema.Literal("provider"), id: OpenCodeId }),
+])
+export type OpenCodeConnectionTarget = typeof OpenCodeConnectionTarget.Type
+
 export const OpenCodeModel = Schema.Struct({
   providerID: OpenCodeId,
   id: OpenCodeId,
@@ -192,6 +198,7 @@ export const OpenCodeCatalog = Schema.Struct({
     acceptsKey: Schema.Boolean,
     connected: Schema.Boolean,
     needsAuth: Schema.Boolean,
+    removable: Schema.Boolean,
   })),
   chatGptAvailable: Schema.Boolean,
   chatGptConnected: Schema.Boolean,
@@ -350,6 +357,12 @@ export const Api = HttpApi.make("Svipper").add(
         integrationID: OpenCodeId,
         key: Schema.RedactedFromValue(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
       }),
+      success: HttpApiSchema.NoContent,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.delete("removeConnection", "/api/settings/connection", {
+      headers: SettingsIntent,
+      payload: OpenCodeConnectionTarget,
       success: HttpApiSchema.NoContent,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
     }),

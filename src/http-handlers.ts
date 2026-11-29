@@ -119,6 +119,7 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
         Effect.andThen(defaults.write(payload)),
       )))
       .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
+      .handle("removeConnection", ({ payload }) => handleSettings(settings.removeConnection(payload)))
       .handle("startChatGpt", () => handleSettings(settings.begin))
       .handle("chatGptStatus", ({ params }) => readOnly(settings.status(params.id).pipe(
         Effect.map((status) => ({ status })),

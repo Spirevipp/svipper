@@ -5,7 +5,7 @@ import type {
   ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeDefaults, Task, TaskChatActivity,
+  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeCatalog, OpenCodeConnectionTarget, OpenCodeDefaults, Task, TaskChatActivity,
   TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
 } from "./api"
@@ -74,6 +74,7 @@ export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsSer
   readonly validate: (defaults: OpenCodeDefaults) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) =>
     Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
+  readonly removeConnection: (target: OpenCodeConnectionTarget) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly begin: Effect.Effect<ChatGptAuthorization, OpenCodeError | InvalidOpenCodeSelection>
   readonly status: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
   readonly cancel: (id: string) => Effect.Effect<void, OpenCodeError>
