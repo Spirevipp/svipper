@@ -35,8 +35,8 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
 
     const catalog = Effect.gen(function*() {
       const client = yield* host
-      const [integrations, providerList, modelList] = yield* Effect.all(
-        [client.integrations, client.providers, client.models],
+      const [integrations, providerList, modelList, defaultModel] = yield* Effect.all(
+        [client.integrations, client.providers, client.models, client.defaultModel],
         { concurrency: "unbounded" },
       )
       const providerNames = new Map(providerList.map((provider) => [provider.id, provider.name]))
@@ -60,6 +60,7 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
       const pending = active !== null && (yield* status(active.id)) === "pending" ? active : null
       return {
         models,
+        defaultModel,
         providers: [...providers.values()].sort((a, b) => a.name.localeCompare(b.name)),
         authorization: pending,
       } satisfies OpenCodeCatalog

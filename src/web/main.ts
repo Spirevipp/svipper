@@ -3,6 +3,7 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
 import { InvalidPrerequisites, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
+import { chatModelAvailable, chatModelFromKey } from "./chat-model-picker"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
 import {
@@ -10,10 +11,10 @@ import {
 } from "./improve"
 import { Draft, Message, Model, Page, taskDraft, Theme } from "./model"
 import { refreshSettings, updateSettings } from "./settings"
-import { initialSettings } from "./settings-model"
+import { initialSettings, sameDefaults } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, RevealTaskChat, SendThreadReply } from "./threads"
+import { CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -145,6 +146,7 @@ const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
 
 const hasActiveTaskAction = (model: Model) =>
   model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true || model.thread?.creatingChat === true
+  || model.thread?.savingModel === true
 
 const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(model)
 const navigateToPage = (model: Model, page: Model["page"]): Model => page === model.page ? model : {
@@ -159,7 +161,12 @@ const unsavedTask = (model: Model) => ({
 
 const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.taskId)
 
-const emptyChat = { messages: [], context: null, turnState: null, reply: "", requestId: null, error: null, polling: false } as const
+const emptyChat = { messages: [], context: null, model: null, turnState: null, reply: "", requestId: null, error: null, polling: false, savingModel: false } as const
+
+const refreshModelCatalog = (model: Model) => {
+  const settings = refreshSettings(model.settings)
+  return { ...settings, model: { ...model, settings: settings.model } }
+}
 
 const openThread = (
   model: Model, id: string,
@@ -169,9 +176,11 @@ const openThread = (
   } = {},
 ) => {
   const version = model.threadVersion + 1
+  const settings = refreshSettings(model.settings)
   return {
     model: {
       ...navigateToPage(model, "chats"), draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
+      settings: settings.model,
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
@@ -179,7 +188,7 @@ const openThread = (
         loadState: "loading" as const, sending: false, creatingChat: false, createChatRequestId: null,
       },
     },
-    commands: [FetchTaskChat({ taskId: id, chatId, version, background: false })],
+    commands: [FetchTaskChat({ taskId: id, chatId, version, background: false }), ...(settings.commands ?? [])],
   }
 }
 
@@ -257,10 +266,7 @@ export const update = (model: Model, message: Message) =>
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
       }
-      if (page === "settings") {
-        const settings = refreshSettings(model.settings)
-        return { ...settings, model: { ...next, settings: settings.model } }
-      }
+      if (page === "settings" || page === "new") return refreshModelCatalog(next)
       if (page === "chats") return refreshChatActivity(next)
       return page === "improve" ? refreshImprovements(next) : { model: next }
     },
@@ -439,13 +445,19 @@ export const update = (model: Model, message: Message) =>
     ChangedThreadPrompt: ({ text }) => model.newThread.saving ? { model } : ({
       model: { ...model, newThread: { ...model.newThread, text, requestId: null, error: null } },
     }),
+    ChangedNewThreadModel: ({ key }) => {
+      const selection = chatModelFromKey(model.settings, key)
+      return model.newThread.saving || selection === undefined ? { model } : {
+        model: { ...model, newThread: { ...model.newThread, model: selection, requestId: null, error: null } },
+      }
+    },
     StartedFollowUp: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (currentTask(model)?.id !== id) return { model }
-      return { model: {
+      return refreshModelCatalog({
         ...navigateToPage(model, "new"), thread: null, draft: null, error: null,
         newThread: { ...emptyNewThread, source: { id, relation: "follow_up" } },
-      } }
+      })
     },
     ChangedThreadRelation: ({ relation }) => {
       const { newThread } = model
@@ -459,11 +471,12 @@ export const update = (model: Model, message: Message) =>
     }),
     SubmittedNewThread: () => {
       const { newThread } = model
-      if (hasActiveTaskAction(model) || model.loadState === "loading" || !canSubmitText(newThread.text)) return { model }
+      if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(newThread.text)
+        || !chatModelAvailable(model.settings, newThread.model)) return { model }
       const { text, source, requestId } = newThread
       return {
         model: { ...model, newThread: { ...newThread, saving: true, error: null } },
-        commands: [CreateThread({ text, source, requestId })],
+        commands: [CreateThread({ text, source, requestId, model: newThread.model })],
       }
     },
     CreatedThread: ({ result: { task, sourceTask } }) => {
@@ -530,14 +543,33 @@ export const update = (model: Model, message: Message) =>
     ReceivedTaskChat: ({ conversation: { task, ...conversation }, version, background }) => {
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
+      const next: Model = { ...syncConversationTask(model, task), thread: { ...thread, ...conversation, loadState: "ready", polling: false } }
+      if (conversation.turnState === "model_unavailable" && thread.turnState !== "model_unavailable") {
+        const refreshed = refreshModelCatalog(next)
+        return { ...refreshed, commands: [...(refreshed.commands ?? []), ...(background ? [] : [RevealTaskChat()])] }
+      }
       return {
-        model: { ...syncConversationTask(model, task), thread: { ...thread, ...conversation, loadState: "ready", polling: false } },
+        model: next,
         commands: background ? [] : [RevealTaskChat()],
       }
     },
     RevealedTaskChat: () => ({ model }),
     FailedToLoadTaskChat: ({ version, background }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, polling: false, loadState: background ? "ready" : "failed" } } },
+    ChangedTaskChatModel: ({ key }) => {
+      const { thread } = model
+      if (thread === null || thread.chatId === null || thread.loadState !== "ready" || hasActiveTaskAction(model)) return { model }
+      const selection = chatModelFromKey(model.settings, key)
+      if (selection === undefined || sameDefaults({ model: selection }, { model: thread.model })) return { model }
+      return {
+        model: { ...model, thread: { ...thread, savingModel: true, error: null } },
+        commands: [SetTaskChatModel({ taskId: thread.taskId, chatId: thread.chatId, model: selection, version: model.threadVersion })],
+      }
+    },
+    SavedTaskChatModel: ({ model: selection, version }) => model.thread === null || version !== model.threadVersion
+      ? { model } : { model: { ...model, threadVersion: version + 1, thread: { ...model.thread, model: selection, savingModel: false, polling: false } } },
+    FailedToSaveTaskChatModel: ({ error, version }) => model.thread === null || version !== model.threadVersion
+      ? { model } : refreshModelCatalog({ ...model, thread: { ...model.thread, savingModel: false, error } }),
     ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending || model.thread.creatingChat ? { model } : ({
       model: { ...model, thread: { ...model.thread, reply: text, requestId: null, error: null } },
     }),
@@ -545,7 +577,8 @@ export const update = (model: Model, message: Message) =>
       const { thread } = model
       const task = currentTask(model)
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
-        || model.dirty || !canSubmitText(thread.reply) || thread.turnState === "queued" || thread.turnState === "running") return { model }
+        || model.dirty || !canSubmitText(thread.reply) || thread.turnState === "queued" || thread.turnState === "running"
+        || model.settings.busy || !chatModelAvailable(model.settings, thread.model)) return { model }
       const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
       const status = taskStatus(task, waiting)
       if (status === "blocked" || status === "done") return { model }

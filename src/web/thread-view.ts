@@ -3,6 +3,7 @@ import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ThreadRelation, ThreadTextLimit, type Task, type TaskChat } from "../api"
+import { chatModelAvailable, chatModelPicker } from "./chat-model-picker"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
@@ -75,9 +76,11 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
       ]),
       ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
       h.div([h.Class("new-thread__actions")], [
+        chatModelPicker(model.settings, model.newThread.model, saving, (key) => Message.ChangedNewThreadModel({ key }), h),
         h.button([
           h.Class("button button--primary"), h.Type("submit"),
-          h.Disabled(saving || model.loadState === "loading" || text.trim() === ""),
+          h.Disabled(saving || model.loadState === "loading" || model.settings.busy || text.trim() === ""
+            || !chatModelAvailable(model.settings, model.newThread.model)),
         ], [saving ? "Creating…" : source === null ? "Start chat" : "Create follow-up"]),
       ]),
     ]),
@@ -96,7 +99,7 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
 
 export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h: HtmlBuilder<Message>): Html => {
   const task = model.tasks.find(({ id }) => id === thread.taskId)
-  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat
+  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat || thread.savingModel
   const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Chat navigation")], [
     h.button([
       h.Class("button button--compact"), h.Type("button"),
@@ -125,12 +128,18 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
   const turnActive = thread.turnState === "queued" || thread.turnState === "running"
   const canSend = status !== "blocked" && status !== "done" && thread.loadState === "ready" && !turnActive
+    && !model.settings.busy && chatModelAvailable(model.settings, thread.model)
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
   const chatLabels = new Map(thread.chats.map((chat, index) => [chat.id, chatLabel(chat, index)]))
   const chatOptions = [...chatLabels]
   const { context } = thread
   const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0)
+  const turnHint = thread.turnState === "queued" ? status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
+    : thread.turnState === "running" ? "OpenCode is working…"
+    : thread.turnState === "model_unavailable" ? "That model was unavailable. Choose an available model and send the message again."
+    : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
+    : thread.turnState === "interrupted" ? "The last turn stopped. Send a message to continue this session." : ""
   return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
     h.header([h.Class("thread__header")], [
       h.div([h.Class("thread__toolbar")], [
@@ -256,13 +265,10 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         h.Value(thread.reply), h.Disabled(status === "blocked" || status === "done" || thread.loadState !== "ready" || busy), h.Required(true),
         h.OnInput((text) => Message.ChangedThreadReply({ text })),
       ]),
+      ...(turnHint === "" ? [] : [h.p([h.Class("thread__hint"), h.Role("status")], [turnHint])]),
       h.div([h.Class("thread__actions thread__actions--composer")], [
-        h.p([h.Class("thread__hint"), h.Role("status")], [
-          thread.turnState === "queued" ? status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
-            : thread.turnState === "running" ? "OpenCode is working…"
-            : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
-            : thread.turnState === "interrupted" ? "The last turn stopped. Send a message to continue this session." : "",
-        ]),
+        chatModelPicker(model.settings, thread.model, busy || thread.loadState !== "ready",
+          (key) => Message.ChangedTaskChatModel({ key }), h),
         h.button([
           h.Class("button button--primary"), h.Type("submit"),
           h.Disabled(!canSend || busy || model.dirty || thread.reply.trim() === ""),

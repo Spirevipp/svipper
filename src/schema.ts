@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatTurnState, type ChatContext } from "./api"
+import { ChatTurnState, type ChatContext, type OpenCodeModel } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -45,6 +45,7 @@ export const taskChats = sqliteTable("task_chats", {
   summary: text(),
   title: text(),
   sessionId: text("session_id"),
+  model: text({ mode: "json" }).$type<OpenCodeModel>(),
 }, (chat) => [
   index("task_chats_by_task").on(chat.taskId, chat.createdAt),
   uniqueIndex("task_chats_by_session").on(chat.sessionId),

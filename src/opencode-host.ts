@@ -39,6 +39,7 @@ export interface OpenCodeChatSession extends OpenCodeSession {
 export interface OpenCodeLocation {
   readonly ready: Effect.Effect<void, OpenCodeError>
   readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
+  readonly defaultModel: Effect.Effect<OpenCodeModel | null, OpenCodeError>
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
   readonly integrations: Effect.Effect<readonly OpenCodeProvider[], OpenCodeError>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
@@ -57,6 +58,7 @@ export interface OpenCodeLocation {
     readonly id: string
     readonly title: string
     readonly create: boolean
+    readonly model: OpenCodeModel
   }) => Effect.Effect<OpenCodeChatSession, OpenCodeError>
 }
 
@@ -133,6 +135,8 @@ const sdk = <A>(request: (signal: AbortSignal) => Promise<A>) => Effect.tryPromi
   catch: (cause) => new OpenCodeError({ cause }),
 })
 
+const sdkModel = ({ id, providerID, variant }: OpenCodeModel) => ({ id, providerID, variant: variant ?? undefined })
+
 export const hasOpenCodeModel = (
   models: readonly Pick<OpenCodeModelInfo, "id" | "providerID" | "enabled" | "variants">[],
   selection: OpenCodeModel,
@@ -202,7 +206,7 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
   const createSession = ({ title, model, id }: { title: string; model?: OpenCodeModel | undefined; id?: string }) => sdk((signal) =>
     client.sessions.create({
       id, title, location, agent: "build",
-      model: model === undefined ? undefined : { ...model, variant: model.variant ?? undefined },
+      model: model === undefined ? undefined : sdkModel(model),
       permissions: [
         { action: "external_directory", resource: "*", effect: "deny" },
         { action: "shell", resource: "git push *", effect: "deny" },
@@ -223,6 +227,9 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       Effect.map(({ data }) => data.map(({ id, providerID, name, enabled, variants }) => ({
         id, providerID, name, enabled, variants: variants.map((variant) => variant.id),
       }))),
+    ),
+    defaultModel: sdk((signal) => client.model.default({ location }, { signal })).pipe(
+      Effect.map(({ data }) => data === null ? null : { id: data.id, providerID: data.providerID, variant: null }),
     ),
     providers: sdk((signal) => client.provider.list({ location }, { signal })).pipe(
       Effect.map(({ data }) => data.map(({ id, name }) => ({ id, name }))),
@@ -301,12 +308,15 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       Effect.map(({ id }) => session(client, id)),
     ),
     createSession: (request) => createSession(request).pipe(Effect.map(({ id }) => session(client, id))),
-    chatSession: ({ id, title, create }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
+    chatSession: ({ id, title, create, model }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
       Effect.catch((error) => {
         const { cause } = error
         return create && typeof cause === "object" && cause !== null && "_tag" in cause && cause._tag === "SessionNotFoundError"
-          ? createSession({ id, title }) : Effect.fail(error)
+          ? createSession({ id, title, model }) : Effect.fail(error)
       }),
+      Effect.tap((info) => info.model?.id === model.id && info.model.providerID === model.providerID
+        && (info.model.variant ?? null) === model.variant ? Effect.void
+        : sdk((signal) => client.sessions.switchModel({ sessionID: info.id, model: sdkModel(model) }, { signal }))),
       Effect.map((info) => chatSession(client, info.id)),
     ),
   }

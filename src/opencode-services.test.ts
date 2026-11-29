@@ -13,9 +13,10 @@ import { chatTurnStoreLayer } from "./chat-turn-store"
 import { databaseLayer } from "./db"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
+import { providerSettingsStoreLayer } from "./provider-settings"
 import { processNextChatTurn } from "./run-chat"
 import { improvementRunnerLayer } from "./run-improvement"
-import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService, TaskStore } from "./services"
+import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, TaskStore } from "./services"
 import { taskStoreLayer } from "./task-store"
 
 const root = "/sample/checkout"
@@ -25,6 +26,7 @@ const disconnected: OpenCodeProvider["connection"] = { connected: false, needsAu
 const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   ready: Effect.void,
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
+  defaultModel: Effect.succeed(model),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
     id: "openai", name: "OpenAI", acceptsKey: true, connection: disconnected, subscription: { available: true, ...disconnected },
@@ -51,12 +53,17 @@ const request: Improvement = {
 test("chat turns seed their own OpenCode sessions and reopen the saved ID after restarting the stores", async () => {
   const directory = await mkdtemp(join(tmpdir(), "svipper-chat-test-"))
   try {
-    const opens: { id: string; create: boolean }[] = []
+    const alternate = { providerID: "alternate", id: "writer", variant: null }
+    const opens: { id: string; create: boolean; model: OpenCodeModel }[] = []
     const snapshots: string[] = []
     const prompts: string[] = []
     const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
-      chatSession: ({ id, create }) => Effect.gen(function*() {
-        opens.push({ id, create })
+      models: Effect.succeed([
+        { providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] },
+        { ...alternate, name: "Writer", enabled: true, variants: [] },
+      ]),
+      chatSession: ({ id, create, model }) => Effect.gen(function*() {
+        opens.push({ id, create, model })
         const prompted = yield* Deferred.make<void>()
         return {
           id,
@@ -72,7 +79,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
         }
       }),
     })) })
-    const stores = Layer.merge(taskStoreLayer, chatTurnStoreLayer).pipe(
+    const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer).pipe(
       Layer.provide(databaseLayer(join(directory, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
       Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
     )
@@ -95,23 +102,30 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
     }).pipe(Effect.provide([stores, host])))
     await Effect.runPromise(Effect.gen(function*() {
       const tasks = yield* TaskStore
-      yield* tasks.sendTaskChatMessage(first, first, { requestId: crypto.randomUUID(), text: "Keep the same design." })
+      yield* tasks.setTaskChatModel(first, first, alternate)
+      assert.deepEqual((yield* tasks.taskChat(first, first)).model, alternate)
+      yield* tasks.sendTaskChatMessage(first, first, { requestId: crypto.randomUUID(), text: "Keep the same design with another model." })
       yield* processNextChatTurn(root)
       const other = yield* tasks.createTaskChat(first, crypto.randomUUID())
       assert.deepEqual(other.context.summaries, [{ chatId: first, summary: "Remember the design decision." }])
       yield* tasks.sendTaskChatMessage(first, other.chatId, { requestId: crypto.randomUUID(), text: "Check accessibility." })
       yield* processNextChatTurn(root)
       assert.equal((yield* tasks.taskChat(first, other.chatId)).messages.length, 2)
+      assert.equal((yield* tasks.taskChat(first, other.chatId)).model, null)
+      yield* ProviderSettingsStore.use((providers) => providers.setEnabled(alternate.providerID, false))
+      yield* tasks.sendTaskChatMessage(first, first, { requestId: crypto.randomUUID(), text: "This provider is disabled." })
+      yield* processNextChatTurn(root)
+      assert.equal((yield* tasks.taskChat(first, first)).turnState, "model_unavailable")
     }).pipe(Effect.provide([stores, host])))
     assert.deepEqual(opens.slice(0, 2), [
-      { id: `ses_svipper_${first}`, create: true }, { id: `ses_svipper_${first}`, create: false },
+      { id: `ses_svipper_${first}`, create: true, model }, { id: `ses_svipper_${first}`, create: false, model: alternate },
     ])
     assert.notEqual(opens[2]?.id, opens[0]?.id)
     assert.equal(opens[2]?.create, true)
     assert.equal(snapshots.length, 2)
     assert.match(snapshots[0] ?? "", /Keep keyboard navigation accessible\./)
     assert.match(snapshots[1] ?? "", /Remember the design decision\./)
-    assert.deepEqual(prompts, ["Design the calendar.", "Keep the same design.", "Check accessibility."])
+    assert.deepEqual(prompts, ["Design the calendar.", "Keep the same design with another model.", "Check accessibility."])
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

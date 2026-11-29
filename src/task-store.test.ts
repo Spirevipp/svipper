@@ -140,9 +140,11 @@ test("concurrent edits cannot introduce a cycle or overwrite a newer revision", 
 test("thread creation and follow-up dependencies are atomic and safe to retry", async () => {
   await withDatabase(Effect.gen(function*() {
     const store = yield* TaskStore
-    const rootInput = { requestId: crypto.randomUUID(), text: "Build a calendar\nKeep it accessible.", source: null }
+    const model = { providerID: "fixture", id: "coder", variant: null }
+    const rootInput = { requestId: crypto.randomUUID(), text: "Build a calendar\nKeep it accessible.", source: null, model }
     const { task: root } = yield* store.createThread(rootInput)
     expect(root.title).toBe("Build a calendar Keep it accessible.")
+    expect((yield* store.taskChat(root.id)).model).toEqual(model)
     expect(yield* store.threadMessages(root.id)).toMatchObject([{ role: "user", text: rootInput.text }])
 
     const invalid = { requestId: crypto.randomUUID(), text: "Orphan", source: { id: crypto.randomUUID(), relation: "dependent" as const } }
@@ -201,7 +203,7 @@ test("migrates original chats and snapshots only saved summaries from the same t
 
     const original = await withDatabase(TaskStore.use((store) => store.taskChat(id)), filename)
     expect(original).toMatchObject({
-      task: { id, status: "todo" }, turnState: null,
+      task: { id, status: "todo" }, turnState: null, model: null,
       chats: [{ id, createdAt: 1, title: null }], chatId: id,
       context: { description: "Keep keyboard navigation accessible.", summaries: [] },
       messages: [{ id: 7, role: "assistant", text: "Original transcript", createdAt: 2 }],

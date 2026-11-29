@@ -2,7 +2,7 @@ import { Effect, Layer } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
-import { Api, InvalidOpenCodeSelection } from "./api"
+import { Api, InvalidOpenCodeSelection, type OpenCodeModel } from "./api"
 import {
   AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, StorageStatus, TaskStore, type StorageError,
 } from "./services"
@@ -27,20 +27,37 @@ const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
 export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
   Effect.gen(function*() {
     const tasks = yield* TaskStore
+    const settings = yield* OpenCodeSettingsService
+    const providers = yield* ProviderSettingsStore
     const handleTaskStorage = handleStorage("Task storage failed")
+    const validateChatModel = (model: OpenCodeModel | null | undefined) => model == null ? Effect.void : Effect.gen(function*() {
+      if ((yield* providers.disabled).includes(model.providerID)) return yield* new InvalidOpenCodeSelection({})
+      yield* settings.validate({ model })
+    }).pipe(
+      Effect.timeout("8 seconds"),
+      Effect.catchTags({
+        OpenCodeError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+        TimeoutError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+      }),
+    )
 
     return handlers
       .handle("list", () => tasks.list.pipe(handleTaskStorage))
       .handle("chatActivity", () => tasks.chatActivity.pipe(handleTaskStorage))
       .handle("get", ({ params }) => tasks.get(params.id).pipe(handleTaskStorage))
       .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
-      .handle("createThread", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(tasks.createThread(payload).pipe(handleTaskStorage))))
+      .handle("createThread", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(
+        validateChatModel(payload.model).pipe(Effect.andThen(tasks.createThread(payload)), handleTaskStorage),
+      )))
       .handle("threadMessages", ({ params }) => tasks.threadMessages(params.id).pipe(handleTaskStorage))
       .handle("sendThreadMessage", ({ params, payload }) =>
         requireLocalRequest.pipe(Effect.andThen(tasks.sendThreadMessage(params.id, payload).pipe(handleTaskStorage))))
       .handle("taskChat", ({ params, query }) => tasks.taskChat(params.id, query.chatId).pipe(handleTaskStorage))
       .handle("createTaskChat", ({ params, payload }) =>
         tasks.createTaskChat(params.id, payload.requestId).pipe(handleTaskStorage))
+      .handle("setTaskChatModel", ({ params, payload }) => requireLocalRequest.pipe(Effect.andThen(
+        validateChatModel(payload.model).pipe(Effect.andThen(tasks.setTaskChatModel(params.id, params.chatId, payload.model)), handleTaskStorage),
+      )))
       .handle("sendTaskChatMessage", ({ params, payload }) =>
         requireLocalRequest.pipe(Effect.andThen(tasks.sendTaskChatMessage(params.id, params.chatId, payload).pipe(handleTaskStorage))))
       .handle("update", ({ params, payload }) =>

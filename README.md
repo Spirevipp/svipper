@@ -55,7 +55,9 @@ Report completion when the agent has stopped. Completion can be retried for the 
 
 ## Chats
 
-Start a task in **New**, or use **New chat** inside a task to start a separate conversation. The first message opens an OpenCode session using OpenCode’s default model for the checkout. The session receives the task description and the prior chat summaries captured when the sub-chat was created. For chats without a saved summary, Svipper includes an excerpt from the latest agent reply.
+Start a task in **New**, or use **New chat** inside a task to start a separate conversation. Choose an OpenCode model on **New** or beside the message composer in a chat. Each chat saves its own choice. Changing it applies to the next turn in the same session. The pickers show models from enabled providers, including the OpenCode default when its provider is enabled.
+
+The first message opens the OpenCode session with the task description and the prior chat summaries captured when the sub-chat was created. For chats without a saved summary, Svipper includes an excerpt from the latest agent reply.
 
 The web server processes messages in the background and saves replies in the chat. OpenCode stores its session history in `.data/opencode.sqlite`, and Svipper links each chat to that session in `.data/svipper.sqlite`. A queued message can run after a restart. If a running turn was interrupted, send a message to continue the same session.
 

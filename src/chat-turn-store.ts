@@ -3,7 +3,7 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Clock, Context, Effect, Layer } from "effect"
 
-import { ThreadTextLimit, type ChatContext, type ChatTurnState, type ThreadMessage } from "./api"
+import { ThreadTextLimit, type ChatContext, type ChatTurnState, type OpenCodeModel, type ThreadMessage } from "./api"
 import { Database, mapStorageError } from "./db"
 import { taskChats, taskDependencies, tasks, threadMessages } from "./schema"
 import type { StorageError } from "./services"
@@ -19,10 +19,11 @@ export type ChatTurn = {
   readonly chatId: string
   readonly sessionId: string | null
   readonly context: ChatContext
+  readonly model: OpenCodeModel | null
   readonly text: string
 }
 
-type ChatTurnResult = { readonly state: Extract<ChatTurnState, "answered" | "failed" | "interrupted">; readonly text?: string }
+type ChatTurnResult = { readonly state: Exclude<ChatTurnState, "queued" | "running">; readonly text?: string }
 
 export class ChatTurnStore extends Context.Service<ChatTurnStore, {
   readonly claim: Effect.Effect<ChatTurn | undefined, StorageError>
@@ -60,7 +61,7 @@ const claimTurn = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect
   const now = yield* Clock.currentTimeMillis
   const [turn] = yield* tx.select({
     id: threadMessages.id, taskId: tasks.id, title: sql<string>`coalesce(${taskChats.title}, ${tasks.title})`,
-    chatId: taskChats.id, context: taskChats.context, sessionId: taskChats.sessionId, text: threadMessages.text,
+    chatId: taskChats.id, context: taskChats.context, sessionId: taskChats.sessionId, text: threadMessages.text, model: taskChats.model,
   }).from(threadMessages).innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).innerJoin(tasks, eq(tasks.id, taskChats.taskId))
     .where(and(eq(threadMessages.agentState, "queued"), sql`${tasks.status} not in ('done', 'blocked')`,
       notExists(unmetChatPrerequisites(tx, tasks.id)), notExists(runningForTask(tx))))

@@ -2,18 +2,19 @@ import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Render, Subscription } from "foldkit"
 
-import { ChatNotFound, NewThread, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput } from "../api"
+import { ChatModel, ChatNotFound, InvalidOpenCodeSelection, NewThread, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
 
 export const emptyNewThread: Model["newThread"] = {
-  text: "", source: null, requestId: null, saving: false, error: null,
+  text: "", source: null, model: null, requestId: null, saving: false, error: null,
 }
 const intent = { "x-svipper-intent": "chat" } as const
 
 const threadError = (error: unknown, fallback: string) => {
   if (error instanceof TaskNotFound) return "This task no longer exists. Refresh the task list."
   if (error instanceof ChatNotFound) return "This chat is no longer available. Reopen the task to refresh its chats."
+  if (error instanceof InvalidOpenCodeSelection) return "That model is unavailable. Choose a model from an enabled provider."
   if (Schema.isSchemaError(error)) return error.message
   if (error instanceof ThreadConflict) {
     switch (error.reason) {
@@ -28,13 +29,13 @@ const threadError = (error: unknown, fallback: string) => {
 
 export const CreateThread = Command.define("CreateThread", {
   args: {
-    text: Schema.String, requestId: Schema.NullOr(TaskId), source: NewThread.fields.source,
+    text: Schema.String, requestId: Schema.NullOr(TaskId), source: NewThread.fields.source, model: ChatModel,
   },
   messages: [Message.CreatedThread, Message.FailedToCreateThread],
-  execute: ({ text, requestId, source }) => Effect.gen(function*() {
+  execute: ({ text, requestId, source, model }) => Effect.gen(function*() {
     const id = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
-      const payload = yield* Schema.decodeUnknownEffect(NewThread)({ text, requestId: id, source })
+      const payload = yield* Schema.decodeUnknownEffect(NewThread)({ text, requestId: id, source, model })
       const client = yield* BrowserApi
       return Message.CreatedThread({ result: yield* client.tasks.createThread({ payload, headers: intent }) })
     }).pipe(
@@ -45,6 +46,21 @@ export const CreateThread = Command.define("CreateThread", {
       }))),
     )
   }),
+})
+
+export const SetTaskChatModel = Command.define("SetTaskChatModel", {
+  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int, model: ChatModel },
+  messages: [Message.SavedTaskChatModel, Message.FailedToSaveTaskChatModel],
+  execute: ({ taskId, chatId, version, model }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    yield* client.tasks.setTaskChatModel({ params: { id: taskId, chatId }, payload: { model }, headers: intent })
+    return Message.SavedTaskChatModel({ model, version })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => Effect.succeed(Message.FailedToSaveTaskChatModel({
+      version, error: threadError(error, "Could not save the chat model. Try again."),
+    }))),
+  ),
 })
 
 export const FetchTaskChat = Command.define("FetchTaskChat", {

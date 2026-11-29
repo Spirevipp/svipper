@@ -4,7 +4,7 @@ import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
 import {
-  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type NewThread, type Task, type TaskInput,
+  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type NewThread, type OpenCodeModel, type Task, type TaskInput,
   type ThreadMessage, type ThreadMessageInput,
 } from "./api"
 import { activeChatTurnStates, interruptTaskChatTurns, unmetChatPrerequisites } from "./chat-turn-store"
@@ -72,14 +72,15 @@ const insertMessage = Effect.fn("insertMessage")(function*(
 })
 
 // The original chat keeps the task ID for callers of the task-level message API.
-const insertInitialChat = (db: Pick<EffectSQLiteBunDatabase, "insert">, task: TaskRow) =>
+const insertInitialChat = (db: Pick<EffectSQLiteBunDatabase, "insert">, task: TaskRow, model: OpenCodeModel | null = null) =>
   db.insert(taskChats).values({
     id: task.id, taskId: task.id, createdAt: task.createdAt,
     context: { description: task.description, summaries: [] },
+    model,
   })
 
 const requireChat = Effect.fn("requireChat")(function*(db: TaskReader, taskId: string, chatId: string) {
-  const chat = yield* db.select({ context: taskChats.context }).from(taskChats)
+  const chat = yield* db.select({ context: taskChats.context, model: taskChats.model }).from(taskChats)
     .where(and(eq(taskChats.taskId, taskId), eq(taskChats.id, chatId))).get()
   if (chat === undefined) return yield* new ChatNotFound({ chatId })
   return chat
@@ -104,11 +105,11 @@ const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: Tas
   const task = yield* requireTask(db, id)
   const chats = yield* listTaskChats(db, id)
   const chatId = requestedChatId ?? chats.at(-1)?.id ?? id
-  const { context } = yield* requireChat(db, id, chatId)
+  const { context, model } = yield* requireChat(db, id, chatId)
   const latestTurn = yield* db.select({ state: threadMessages.agentState }).from(threadMessages)
     .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState)))
     .orderBy(desc(inArray(threadMessages.agentState, activeChatTurnStates)), desc(threadMessages.id)).limit(1).get()
-  return { task, chats, chatId, context, messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null }
+  return { task, chats, chatId, context, model, messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null }
 })
 
 const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: string) =>
@@ -161,7 +162,7 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.trans
     id, title, sourceTaskId: sourceTask?.id ?? null, createdAt: now, updatedAt: now,
   }).returning().get()
   if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
-  yield* insertInitialChat(tx, task)
+  yield* insertInitialChat(tx, task, input.model ?? null)
   yield* insertMessage(tx, id, input, now)
 
   const prerequisites = source?.relation === "dependent" ? [source.id] : []
@@ -291,6 +292,11 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     ),
     taskChat: (id, chatId) => mapStorageError(db.transaction((tx) => readTaskConversation(tx, id, chatId))),
     createTaskChat: (id, requestId) => mapStorageError(createTaskChat(db, id, requestId)),
+    setTaskChatModel: (id, chatId, model) => mapStorageError(Effect.gen(function*() {
+      const chat = yield* db.update(taskChats).set({ model }).where(and(eq(taskChats.taskId, id), eq(taskChats.id, chatId)))
+        .returning({ id: taskChats.id }).get()
+      if (chat === undefined) return yield* new ChatNotFound({ chatId })
+    })),
     sendTaskChatMessage: (id, chatId, input) => mapStorageError(sendThreadMessage(db, id, chatId, input)),
   })
 }))

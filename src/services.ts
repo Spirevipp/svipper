@@ -6,7 +6,7 @@ import type {
   CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeRemovalTarget, Task, TaskChatActivity,
+  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
   TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
 } from "./api"
@@ -34,6 +34,8 @@ export class TaskStore extends Context.Service<TaskStore, {
     Effect.Effect<TaskConversation, StorageError | TaskNotFound | ChatNotFound>
   readonly createTaskChat: (id: string, requestId: string) =>
     Effect.Effect<TaskConversation, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
+  readonly setTaskChatModel: (id: string, chatId: string, model: OpenCodeModel | null) =>
+    Effect.Effect<void, StorageError | ChatNotFound>
   readonly sendTaskChatMessage: (id: string, chatId: string, input: ThreadMessageInput) =>
     Effect.Effect<ThreadMessage, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
 }>()("svipper/TaskStore") {}

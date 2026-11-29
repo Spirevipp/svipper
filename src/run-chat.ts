@@ -1,10 +1,12 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
 
 import { ChatTurnStore, type ChatTurn } from "./chat-turn-store"
-import { OpenCodeHost, type OpenCodeChatSession } from "./opencode-host"
+import { hasOpenCodeModel, OpenCodeHost, type OpenCodeChatSession } from "./opencode-host"
+import { ProviderSettingsStore } from "./services"
 
 const interrupted = { state: "interrupted" } as const
 const failed = { state: "failed" } as const
+const modelUnavailable = { state: "model_unavailable" } as const
 
 const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(function*() {
   const messageId = `msg_svipper_${turn.chatId}_${turn.id}`
@@ -38,12 +40,16 @@ const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(functi
 const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
   const store = yield* ChatTurnStore
   const host = yield* OpenCodeHost
+  const providers = yield* ProviderSettingsStore
   const run = Effect.gen(function*() {
     const client = yield* host.open(root)
     yield* client.ready
+    const model = turn.model ?? (yield* client.defaultModel)
+    if (model === null || (yield* providers.disabled).includes(model.providerID)
+      || !hasOpenCodeModel(yield* client.models, model)) return modelUnavailable
     // Reuse the same ID if the SDK created it just before a crash while binding the chat.
     const id = turn.sessionId ?? `ses_svipper_${turn.chatId}`
-    const session = yield* client.chatSession({ id, title: turn.title, create: turn.sessionId === null })
+    const session = yield* client.chatSession({ id, title: turn.title, create: turn.sessionId === null, model })
     if (turn.sessionId === null) {
       const history = yield* store.previousMessages(turn.chatId)
       yield* session.setContext([

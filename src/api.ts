@@ -36,6 +36,15 @@ export const Task = Schema.Struct({
 })
 export type Task = typeof Task.Type
 
+const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+export const OpenCodeModel = Schema.Struct({
+  providerID: OpenCodeId,
+  id: OpenCodeId,
+  variant: Schema.NullOr(OpenCodeId),
+})
+export type OpenCodeModel = typeof OpenCodeModel.Type
+export const ChatModel = Schema.NullOr(OpenCodeModel)
+
 export const ThreadRelation = Schema.Literals(["follow_up", "prerequisite", "dependent"])
 export const ThreadTextLimit = 12_000
 const ThreadText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(ThreadTextLimit))
@@ -43,6 +52,7 @@ export const ThreadMessageInput = Schema.Struct({ requestId: TaskId, text: Threa
 export type ThreadMessageInput = typeof ThreadMessageInput.Type
 export const NewThread = Schema.Struct({
   ...ThreadMessageInput.fields,
+  model: Schema.optionalKey(ChatModel),
   source: Schema.NullOr(Schema.Struct({ id: TaskId, relation: ThreadRelation })),
 })
 export type NewThread = typeof NewThread.Type
@@ -69,13 +79,14 @@ export const ChatContext = Schema.Struct({
   summaries: Schema.Array(Schema.Struct({ chatId: TaskId, summary: Schema.String })),
 })
 export type ChatContext = typeof ChatContext.Type
-export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted"])
+export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted", "model_unavailable"])
 export type ChatTurnState = typeof ChatTurnState.Type
 export const TaskConversation = Schema.Struct({
   task: Task,
   chats: Schema.Array(TaskChat),
   chatId: TaskId,
   context: ChatContext,
+  model: ChatModel,
   messages: Schema.Array(ThreadMessage),
   turnState: Schema.NullOr(ChatTurnState),
 })
@@ -164,7 +175,6 @@ export class ImprovementOrderConflict extends Schema.TaggedError<ImprovementOrde
   "ImprovementOrderConflict", {}, { httpApiStatus: 409 },
 ) {}
 
-const OpenCodeId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
 export const openAiProviderId = "openai"
 export const builtInOpenCodeProviderId = "opencode"
 export const OpenCodeConnectionTarget = Schema.Union([
@@ -204,12 +214,6 @@ export type CredentialImportPreview = typeof CredentialImportPreview.Type
 export const CredentialImportResult = Schema.Struct({ imported: Schema.Int, skipped: Schema.Int, failed: Schema.Int })
 export type CredentialImportResult = typeof CredentialImportResult.Type
 
-export const OpenCodeModel = Schema.Struct({
-  providerID: OpenCodeId,
-  id: OpenCodeId,
-  variant: Schema.NullOr(OpenCodeId),
-})
-export type OpenCodeModel = typeof OpenCodeModel.Type
 export const OpenCodeDefaults = Schema.Struct({ model: Schema.NullOr(OpenCodeModel) })
 export type OpenCodeDefaults = typeof OpenCodeDefaults.Type
 
@@ -237,6 +241,7 @@ export const OpenCodeProvider = Schema.Struct({
 })
 export type OpenCodeProvider = typeof OpenCodeProvider.Type
 export const OpenCodeCatalog = Schema.Struct({
+  defaultModel: ChatModel,
   models: Schema.Array(Schema.Struct({
     providerID: OpenCodeId,
     providerName: Schema.String,
@@ -301,7 +306,7 @@ export const Api = HttpApi.make("Svipper").add(
       headers: ChatIntent,
       payload: NewThread,
       success: CreatedThread.pipe(HttpApiSchema.status(201)),
-      error: [TaskNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
+      error: [TaskNotFound, ThreadConflict, InvalidOpenCodeSelection, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.get("threadMessages", "/api/tasks/:id/messages", {
       params: TaskPath, success: Schema.Array(ThreadMessage), error: [TaskNotFound, Unavailable],
@@ -324,6 +329,13 @@ export const Api = HttpApi.make("Svipper").add(
       payload: Schema.Struct({ requestId: TaskId }),
       success: TaskConversation.pipe(HttpApiSchema.status(201)),
       error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable],
+    }),
+    HttpApiEndpoint.put("setTaskChatModel", "/api/tasks/:id/chats/:chatId/model", {
+      headers: ChatIntent,
+      params: { ...TaskPath, chatId: TaskId },
+      payload: Schema.Struct({ model: ChatModel }),
+      success: HttpApiSchema.NoContent,
+      error: [ChatNotFound, InvalidOpenCodeSelection, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.post("sendTaskChatMessage", "/api/tasks/:id/chats/:chatId/messages", {
       headers: ChatIntent,
