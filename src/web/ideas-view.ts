@@ -103,8 +103,13 @@ const ideaDetail = (h: HtmlBuilder<Message>, idea: Idea, all: readonly Idea[], l
   return h.article([h.Class("panel ideas__detail"), h.AriaLabel(idea.title)], [
     h.div([h.Class("ideas__detail-body")], [
       h.div([h.Class("ideas__detail-top")], [
-        h.div([h.Class("ideas__file")], [
-          h.span([h.Class("ideas__number")], [ideaLabel(idea.id)]), h.code([], [idea.file]),
+        h.div([h.Class("ideas__detail-start")], [
+          h.button([
+            h.Id(ideaBackId), h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.ClearedIdeaSelection()),
+          ], ["Back to Ideas"]),
+          h.div([h.Class("ideas__file")], [
+            h.span([h.Class("ideas__number")], [ideaLabel(idea.id)]), h.code([], [idea.file]),
+          ]),
         ]),
         ideaStatus(idea.status, h),
       ]),
@@ -291,6 +296,12 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const hasDetail = detail !== null
   const kanban = ideas.preferences.view === "kanban"
   const split = !kanban && hasDetail
+  const editing = ideas.editor !== null || ideas.saving
+  const projectOptions = projects.length === 0 ? [{
+    value: "Svipper", label: model.projects.data !== null ? "Svipper" : model.projects.error === null ? "Loading projects…" : "Projects unavailable",
+  }] : projects.map(({ name, directory, available }) => ({
+    value: name, label: available ? name : `${name} (unavailable)`, keywords: directory,
+  }))
   const preview = kanban ? shown.find((item) => item.id === ideas.preview?.id) : undefined
   const detailPane = detail === null ? [] : [
     h.div([h.Key(`detail-${selected?.id ?? "new"}`), h.Class("ideas__full-view")], [detail]),
@@ -302,22 +313,19 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   return h.main([h.Key("ideas"), h.Class(`app__page workspace ideas${kanban ? " ideas--kanban" : split ? " ideas--split" : ""}`), h.AriaLabel("Ideas")], [
     h.div([h.Class("ideas__toolbar")], [
       h.h1([h.Class("workspace__title")], ["Ideas"]),
-      ...(hasDetail ? ideas.editor !== null ? [] : [h.button([
-        h.Id(ideaBackId), h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.ClearedIdeaSelection()),
-      ], ["Back to Ideas"])] : [h.div([h.Class("ideas__tools")], [
+      h.div([h.Class("ideas__tools")], [
         h.div([h.Class("ideas__view-picker"), h.Role("group"), h.AriaLabel("Ideas view")], IdeasPreferences.fields.view.literals.map((view) => h.button([
           h.Key(view), h.Class("button button--compact ideas__view-option"), h.Type("button"),
-          h.AriaPressed(String(ideas.preferences.view === view)), h.OnClick(Message.SelectedIdeasView({ view })),
+          h.AriaPressed(String(ideas.preferences.view === view)), h.Disabled(editing), h.OnClick(Message.SelectedIdeasView({ view })),
         ], [view === "list" ? "List" : "Kanban"]))),
-        ...(projects.length === 0 ? [] : [searchSelect({
-          id: "ideas-project", label: "Ideas project", value: ideas.projectName ?? "", className: "ideas__project-select",
-          disabled: ideas.editor !== null || ideas.saving,
-          options: projects.map(({ name, directory, available }) => ({ value: name, label: available ? name : `${name} (unavailable)`, keywords: directory })),
+        searchSelect({
+          id: "ideas-project", label: "Ideas project", value: projects.length === 0 ? "Svipper" : ideas.projectName ?? "", className: "ideas__project-select",
+          disabled: editing || projects.length === 0, options: projectOptions,
           onChange: (name) => Message.SelectedIdeasProject({ name }),
-        }, h)]),
-        button(h, "Refresh", Message.RefreshIdeas(), ideas.loading || ideas.saving || model.projects.loading),
-        button(h, "New Idea", Message.StartedIdea(), ideas.data === null || ideas.loading || ideas.saving, true),
-      ])]),
+        }, h),
+        button(h, "Refresh", Message.RefreshIdeas(), editing || ideas.loading || model.projects.loading),
+        button(h, "New Idea", Message.StartedIdea(), editing || ideas.data === null || ideas.loading, true),
+      ]),
     ]),
     ...([ideas.error, model.projects.error].filter((message): message is string => message !== null)
       .map((message) => h.p([h.Class("workspace__error"), h.Role("alert"), h.Key(message)], [message]))),

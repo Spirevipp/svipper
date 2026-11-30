@@ -1647,6 +1647,7 @@
 .ideas {
   --workspace-list-max: 70rem;
   --workspace-detail-width: 44rem;
+  --workspace-padding: clamp(0.75rem, 2vw, 1.5rem);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1657,15 +1658,14 @@
   padding-inline: var(--workspace-padding);
   padding-block: clamp(0.75rem, 2vw, 1.5rem);
 }
-.ideas--split { --workspace-padding: clamp(0.65rem, 2vw, 1.5rem); }
-.ideas:not(.ideas--kanban, .ideas--split) > :is(.ideas__toolbar, .ideas__issues, .workspace__error) {
+.ideas:not(.ideas--kanban, .ideas--split) > :is(.ideas__issues, .workspace__error) {
   box-sizing: border-box;
   width: 100%;
   max-width: var(--workspace-list-max);
   margin-inline: auto;
 }
 
-.ideas__toolbar, .ideas__tools, .ideas__detail-top, .ideas__actions, .ideas__file {
+.ideas__toolbar, .ideas__tools, .ideas__detail-top, .ideas__detail-start, .ideas__actions, .ideas__file {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1673,7 +1673,7 @@
 }
 .ideas__toolbar, .ideas__detail-top { justify-content: space-between; }
 .ideas__toolbar { flex: none; }
-.ideas__project-select { width: min(14rem, 100%); }
+.ideas__project-select { flex: none; width: min(14rem, 100%); }
 .ideas__workspace, .ideas__full-view { flex: 1; min-height: 0; }
 .ideas__workspace--list {
   position: relative;
@@ -1809,8 +1809,6 @@
   .ideas__project-select { width: 100%; }
   .ideas__fields { grid-template-columns: minmax(0, 1fr); }
 }
-
-.ideas--kanban { max-width: none; padding-inline: clamp(0.75rem, 2vw, 1.5rem); }
 
 .ideas__view-picker {
   display: inline-flex;
