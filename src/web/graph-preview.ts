@@ -151,6 +151,7 @@ export const graphTaskPreview = (
           h.span([], [`${priorityLabels[task.priority]} priority`]),
         ]),
         ...(description ? [h.p([h.Class("graph-preview__description")], [description])] : []),
+        ...(task.project == null ? [] : [h.p([h.Title(task.project.directory)], [h.strong([], ["Project "]), task.project.name])]),
         ...(source === undefined ? [] : [h.p([], [h.strong([], ["Source "]), source.title])]),
         ...(status === "blocked" && waitingFor.length > 0 ? [
           h.p([], [h.strong([], ["Waiting for "]), waitingFor.map(({ title }) => title).join(", ")]),

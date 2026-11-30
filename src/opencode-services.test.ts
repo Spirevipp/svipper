@@ -209,8 +209,11 @@ test("settings reuse the scoped host and expire browser authorization with TestC
   assert.equal(closes, 1)
 })
 
-test("runner applies stored defaults and records a session before prompting a fake host", async () => {
+test("Improve keeps its source working directory and passes the attached project to the session", async () => {
   await Effect.runPromise(Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "svipper-improve-scope-" })
+    const directory = yield* fs.realPath(folder)
     const prompted = yield* Deferred.make<void>()
     const steps: string[] = []
     const session: OpenCodeSession = {
@@ -223,6 +226,7 @@ test("runner applies stored defaults and records a session before prompting a fa
       }),
       prompt: (text) => Effect.gen(function*() {
         assert.match(text, /Change graph labels\./)
+        assert.ok(text.includes(`attached project folder at ${directory}`))
         steps.push("prompt")
         yield* Deferred.succeed(prompted, undefined)
       }),
@@ -231,22 +235,25 @@ test("runner applies stored defaults and records a session before prompting a fa
       summary: Effect.succeed("Updated graph labels."),
     }
     const host = Layer.mock(OpenCodeHost, {
-      open: () => Effect.succeed(location({
-        createSession: (input) => Effect.sync(() => {
-          assert.deepEqual(input, { title: "Svipper Improve #1", model })
-          return session
-        }),
-      })),
+      open: (cwd) => Effect.sync(() => {
+        assert.equal(cwd, root)
+        return location({
+          createSession: (input) => Effect.sync(() => {
+            assert.deepEqual(input, { title: "Svipper Improve #1", model, projectDirectory: directory })
+            return session
+          }),
+        })
+      }),
     })
     const defaults = Layer.mock(OpenCodeDefaultsStore, { read: Effect.succeed({ model }) })
     const layer = improvementRunnerLayer(root).pipe(Layer.provide([host, defaults, Layer.mock(ProviderSettingsStore, {})]))
-    const result = yield* ImprovementRunner.use((runner) => runner.run(request, (id) => Effect.sync(() => {
+    const result = yield* ImprovementRunner.use((runner) => runner.run({ ...request, project: { name: "Product", directory } }, (id) => Effect.sync(() => {
       assert.equal(id, "session-test")
       steps.push("record")
     }), Effect.succeed(null))).pipe(Effect.provide(layer))
     assert.deepEqual(result, { outcome: "succeeded", detail: "Updated graph labels." })
     assert.deepEqual(steps, ["record", "prompt", "wait", "close events"])
-  }))
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 })
 
 test("runner interrupts and waits for OpenCode, then starts again with the saved session", async () => {
@@ -309,7 +316,7 @@ test("runner interrupts and waits for OpenCode, then starts again with the saved
       outcome: "succeeded", detail: "Finished the remaining work.",
     })
     assert.equal(closed, 2)
-  }).pipe(Effect.scoped, Effect.provide(TestClock.layer())))
+  }).pipe(Effect.scoped, Effect.provide([TestClock.layer(), BunServices.layer])))
 })
 
 test("metadata prepares new requests, preserves manual titles, and carries task summaries in both directions", async () => {

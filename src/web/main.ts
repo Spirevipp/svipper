@@ -2,7 +2,10 @@ import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
-import { ChatModel, InvalidPrerequisites, OpenCodeModel, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task, type TitleChange } from "../api"
+import {
+  ChatModel, InvalidPrerequisites, OpenCodeModel, ProjectName, ProjectPath, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit,
+  type Task, type TitleChange,
+} from "../api"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
@@ -10,6 +13,7 @@ import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
 import { Draft, Message, Model, Page, taskDraft, Theme } from "./model"
+import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameDefaults } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
@@ -20,18 +24,41 @@ export { view } from "./view"
 
 const themeKey = "svipper-theme"
 const improveModelKey = "svipper-improve-model"
+const setupDismissedKey = "svipper-setup-dismissed"
+const preferredProjectKey = "svipper-preferred-project"
 const decodeImproveModel = Schema.decodeUnknownOption(Schema.fromJsonString(OpenCodeModel))
-export const Flags = Schema.Struct({ theme: Theme, improveModel: ChatModel })
+export const Flags = Schema.Struct({
+  theme: Theme, improveModel: ChatModel, setupDismissed: Schema.Boolean, preferredProject: Schema.NullOr(ProjectName),
+})
 type Flags = typeof Flags.Type
 
 export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = Effect.gen(function*() {
   const store = yield* KeyValueStore.KeyValueStore
   const theme = yield* store.get(themeKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   const improveModel = yield* store.get(improveModelKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  const setupDismissed = yield* store.get(setupDismissedKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  const preferred = yield* store.get(preferredProjectKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   return {
     theme: theme === "light" ? "light" as const : "dark" as const,
     improveModel: Option.getOrNull(decodeImproveModel(improveModel)),
+    setupDismissed: setupDismissed === "true",
+    preferredProject: Schema.is(ProjectName)(preferred) ? preferred : null,
   }
+})
+
+const StoreSetupPreference = Command.define("StoreSetupPreference", {
+  messages: [Message.StoredSetupPreference],
+  execute: KeyValueStore.KeyValueStore.use((store) => store.set(setupDismissedKey, "true")).pipe(
+    Effect.ignore, Effect.as(Message.StoredSetupPreference()),
+  ),
+})
+
+const StorePreferredProject = Command.define("StorePreferredProject", {
+  args: { name: ProjectName },
+  messages: [Message.StoredPreferredProject],
+  execute: ({ name }) => KeyValueStore.KeyValueStore.use((store) => store.set(preferredProjectKey, name)).pipe(
+    Effect.ignore, Effect.as(Message.StoredPreferredProject()),
+  ),
 })
 
 const StoreTheme = Command.define("StoreTheme", {
@@ -125,7 +152,7 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, improveModel }) => ({
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, improveModel, setupDismissed, preferredProject }) => ({
   model: {
     theme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
@@ -134,14 +161,17 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
+    projects: { data: null, loading: true, saving: false, error: null, name: "", path: "", preferred: preferredProject },
+    setup: { step: null, dismissed: setupDismissed, layout: "", projectName: null, error: null },
     improve: {
       model: improveModel,
+      project: null,
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
       loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
       queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
     },
   },
-  commands: [FetchTasks({ background: false })],
+  commands: [FetchTasks({ background: false }), FetchProjects()],
 })
 
 const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
@@ -186,6 +216,25 @@ const refreshModelCatalog = (model: Model) => {
   const settings = refreshSettings(model.settings)
   return { ...settings, model: { ...model, settings: settings.model } }
 }
+
+const refreshProjects = (model: Model) => model.projects.loading || model.projects.saving
+  ? { model, commands: [] }
+  : { model: { ...model, projects: { ...model.projects, loading: true, error: null } }, commands: [FetchProjects()] }
+
+const refreshSetupData = (model: Model) => {
+  const project = refreshProjects(model)
+  const catalog = refreshModelCatalog(project.model)
+  return { model: catalog.model, commands: [...project.commands, ...(catalog.commands ?? [])] }
+}
+
+const openSetup = (model: Model) => refreshSetupData({
+  ...navigateToPage(model, "settings"), setup: { ...model.setup, step: "connections", error: null },
+})
+
+const checkFirstRun = (model: Model) =>
+  model.page === "graph" && model.pageEntrance === "initial" && model.loadState === "ready" &&
+    model.tasks.length === 0 && model.projects.data !== null && !model.setup.dismissed
+    ? openSetup(model) : { model }
 
 const openThread = (
   model: Model, id: string,
@@ -303,6 +352,77 @@ export const update = (model: Model, message: Message) =>
     },
     TrackedTabIndicator: () => ({ model }),
     MountedSearchSelect: () => ({ model }),
+    RefreshProjectSettings: () => refreshProjects(model),
+    ReceivedProjects: ({ data }) => checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } }),
+    FailedProjectSettings: ({ error }) => ({
+      model: { ...model, projects: { ...model.projects, loading: false, saving: false, error } },
+    }),
+    ChangedProjectDraft: ({ field, value }) => ({
+      model: { ...model, projects: { ...model.projects, [field]: value, error: null } },
+    }),
+    EditedProject: ({ name }) => {
+      const project = model.projects.data?.projects.find((entry) => entry.name === name)
+      return project === undefined ? { model } : {
+        model: { ...model, projects: { ...model.projects, name, path: project.path, error: null } },
+      }
+    },
+    SubmittedProject: () => {
+      const { name, path, saving, loading } = model.projects
+      const candidate = { name: name.trim(), path: path.trim() }
+      if (saving || loading || !Schema.is(ProjectName)(candidate.name) || !Schema.is(ProjectPath)(candidate.path)) return { model }
+      return {
+        model: { ...model, projects: { ...model.projects, saving: true, error: null } },
+        commands: [SaveProject(candidate)],
+      }
+    },
+    RemovedProjectOverride: ({ name }) => model.projects.loading || model.projects.saving ? { model } : {
+      model: { ...model, projects: { ...model.projects, saving: true, error: null } },
+      commands: [SaveProject({ name, path: null })],
+    },
+    SavedProjectSettings: ({ data }) => ({
+      model: { ...model, projects: { ...model.projects, data, saving: false, error: null, name: "", path: "" } },
+    }),
+    SelectedThreadProject: ({ name }) => {
+      if (model.newThread.saving) return { model }
+      const remember = name !== null && model.newThread.source === null
+      return {
+        model: {
+          ...model, newThread: { ...model.newThread, projectName: name, requestId: null, error: null },
+          projects: remember ? { ...model.projects, preferred: name } : model.projects,
+        },
+        commands: remember ? [StorePreferredProject({ name })] : [],
+      }
+    },
+    StoredPreferredProject: () => ({ model }),
+    OpenedSetup: () => canLeaveTask(model) ? openSetup(model) : unsavedTask(model),
+    SelectedSetupStep: ({ step }) => ({ model: { ...model, setup: { ...model.setup, step, error: null } } }),
+    ChangedSetupLayout: ({ text }) => ({ model: { ...model, setup: { ...model.setup, layout: text, error: null } } }),
+    SelectedSetupProject: ({ name }) => ({ model: { ...model, setup: { ...model.setup, projectName: name, error: null } } }),
+    StoredSetupPreference: () => ({ model }),
+    DismissedSetup: () => ({
+      model: { ...model, setup: { ...model.setup, step: null, dismissed: true } },
+      commands: [StoreSetupPreference()],
+    }),
+    FinishedSetup: () => {
+      const next = refreshSetupData({
+        ...navigateToPage(model, "new"), setup: { ...model.setup, step: null, dismissed: true },
+      })
+      return { ...next, commands: [...next.commands, StoreSetupPreference()] }
+    },
+    DraftedSetupImprovement: () => {
+      if (model.improve.sending || model.improve.prompt.trim() !== "") {
+        return { model: { ...model, setup: { ...model.setup, error: "Save or clear your existing Improve draft first." } } }
+      }
+      const prompt = integrationPrompt(model)
+      const project = selectedSetupProject(model)
+      if (prompt === null || project === undefined || !canSubmitText(prompt)) return { model }
+      const selection = composerModelAvailable(model.settings, model.improve.model) ? model.improve.model : null
+      const next = refreshImprovements({
+        ...navigateToPage(model, "improve"), setup: { ...model.setup, step: null, dismissed: true },
+        improve: { ...model.improve, prompt, project: { name: project.name, directory: project.directory }, model: selection, requestId: null, sendError: null },
+      })
+      return { ...next, commands: [...(next.commands ?? []), StoreSetupPreference()] }
+    },
     SelectedPage: ({ page }) => {
       if (page === "graph" && model.page === "graph") return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)
@@ -313,7 +433,7 @@ export const update = (model: Model, message: Message) =>
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
       }
-      if (page === "settings" || page === "new") return refreshModelCatalog(next)
+      if (page === "settings" || page === "new") return refreshSetupData(next)
       if (page === "tasks") {
         const activity = refreshChatActivity(next)
         return { ...activity, commands: [...activity.commands, FetchTasks({ background: true })] }
@@ -327,13 +447,19 @@ export const update = (model: Model, message: Message) =>
     ChangedImprovePrompt: ({ prompt }) => model.improve.sending
       ? { model }
       : { model: { ...model, improve: { ...model.improve, prompt, requestId: null, sendError: null } } },
+    RemovedImproveProject: () => model.improve.sending ? { model } : {
+      model: { ...model, improve: { ...model.improve, project: null, requestId: null, sendError: null } },
+    },
     StoredImproveModel: () => ({ model }),
     SubmittedImprove: () => {
-      const { prompt, requestId, sending } = model.improve
+      const { prompt, project, requestId, sending } = model.improve
       if (sending || model.settings.busy || !canSubmitText(prompt) || !composerModelAvailable(model.settings, model.improve.model)) return { model }
       return {
         model: { ...model, improve: { ...model.improve, sending: true, sendError: null } },
-        commands: [QueueImprovement({ prompt, requestId, model: effectiveComposerModel(model.settings, model.improve.model) })],
+        commands: [QueueImprovement({
+          prompt, requestId, model: effectiveComposerModel(model.settings, model.improve.model),
+          ...(project === null ? {} : { project }),
+        })],
       }
     },
     RefreshImprove: () => model.page === "improve" ? refreshImprovements(model) : { model },
@@ -354,6 +480,7 @@ export const update = (model: Model, message: Message) =>
         ...model.improve,
         requests: [request, ...model.improve.requests.filter((previous) => previous.id !== request.id)],
         prompt: "",
+        project: null,
         requestId: null,
         sending: false,
         loaded: true,
@@ -548,7 +675,7 @@ export const update = (model: Model, message: Message) =>
     StartedFollowUp: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (currentTask(model)?.id !== id) return { model }
-      return refreshModelCatalog({
+      return refreshSetupData({
         ...navigateToPage(model, "new"), thread: null, draft: null, error: null,
         newThread: { ...emptyNewThread, source: { id, relation: "follow_up" } },
       })
@@ -566,16 +693,25 @@ export const update = (model: Model, message: Message) =>
     SubmittedNewThread: () => {
       const { newThread } = model
       if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(newThread.text)
-        || !composerModelAvailable(model.settings, newThread.model)) return { model }
+        || !composerModelAvailable(model.settings, newThread.model) || !canStartInProject(model)) return { model }
       const { text, source, requestId } = newThread
       return {
         model: { ...model, newThread: { ...newThread, saving: true, error: null } },
-        commands: [CreateThread({ text, source, requestId, model: effectiveComposerModel(model.settings, newThread.model) })],
+        commands: [CreateThread({
+          text, source, requestId, model: effectiveComposerModel(model.settings, newThread.model), projectName: selectedThreadProject(model),
+        })],
       }
     },
     CreatedThread: ({ result: { task, sourceTask } }) => {
       const tasks = mergeTasks(model.tasks, ...(sourceTask === null ? [task] : [sourceTask, task]))
-      return openThread({ ...withTasks(model, tasks), newThread: emptyNewThread }, task.id)
+      const opened = openThread({ ...withTasks(model, tasks), newThread: emptyNewThread }, task.id)
+      const preference = task.project?.name
+      if (model.newThread.source !== null || preference === undefined ||
+        !model.projects.data?.projects.some(({ name }) => name === preference)) return opened
+      return {
+        model: { ...opened.model, projects: { ...opened.model.projects, preferred: preference } },
+        commands: [...opened.commands, StorePreferredProject({ name: preference })],
+      }
     },
     FailedToCreateThread: ({ error, requestId }) => ({
       model: { ...model, newThread: { ...model.newThread, saving: false, error, requestId } },
@@ -742,7 +878,7 @@ export const update = (model: Model, message: Message) =>
       const draft = model.draft !== null && !model.dirty
         ? current === undefined ? null : taskDraft(current)
         : model.draft
-      return { model: { ...withTasks(model, tasks), loadState: "ready", draft } }
+      return checkFirstRun({ ...withTasks(model, tasks), loadState: "ready", draft })
     },
     FailedToLoadTasks: ({ background }) => background ? { model } : { model: { ...model, loadState: "failed" } },
     SavedTask: ({ task, keepEditor }) => {

@@ -1,0 +1,1 @@
+ALTER TABLE `improvements` ADD `project` text;

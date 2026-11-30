@@ -5,6 +5,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { ThreadRelation, type Task, type TaskChat } from "../api"
 import { chatComposer } from "./chat-composer"
 import { Message, type Model } from "./model"
+import { canStartInProject, selectedThreadProject } from "./projects"
+import { searchSelect } from "./search-select"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 
@@ -49,13 +51,34 @@ const FollowNewMessages = Mount.define("FollowNewMessages", {
 export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { text, source, saving, error } = model.newThread
   const sourceTask = source === null ? undefined : model.tasks.find(({ id }) => id === source.id)
+  const projects = model.projects.data?.projects ?? []
+  const projectName = selectedThreadProject(model)
+  const projectOptions = projects.map(({ name, directory, available }) => ({
+    value: name, label: available ? name : `${name} (unavailable)`, keywords: directory, disabled: !available,
+  }))
   return h.main([h.Key("new"), h.Class("app__page workspace workspace--new"), h.AriaLabel(source === null ? "New chat" : "New follow-up")], [
     chatComposer({
       target: "new", settings: model.settings, selection: model.newThread.model, text, rows: 7, label: "Prompt",
-      placeholder: "What would you like to do?", busy: saving, submitDisabled: model.loadState === "loading",
+      placeholder: "What would you like to do?", busy: saving, submitDisabled: model.loadState === "loading" || !canStartInProject(model),
       submitLabel: saving ? "Creating…" : source === null ? "Start chat" : "Create follow-up",
       onInput: (text) => Message.ChangedThreadPrompt({ text }), onSubmit: Message.SubmittedNewThread(),
-      beforeInput: source === null ? [] : [
+      beforeInput: [
+        ...(projects.length === 0 ? [] : [
+          h.div([h.Class("task-field")], [
+            h.span([], ["Project"]),
+            searchSelect({
+              id: "new-thread-project", label: "Project", value: projectName ?? "", disabled: saving,
+              options: [
+                ...(source === null ? [{ value: "", label: "Choose a project", disabled: true }] : [
+                  { value: "", label: `Inherit · ${sourceTask?.project?.name ?? "Svipper"}` },
+                ]),
+                ...projectOptions,
+              ],
+              onChange: (name) => Message.SelectedThreadProject({ name: name || null }),
+            }, h),
+          ]),
+        ]),
+        ...(source === null ? [] : [
         h.div([h.Class("new-thread__source")], [
           h.p([h.Class("new-thread__source-title")], [h.strong([], ["Follow-up to "]), sourceTask?.title ?? "Unavailable task"]),
           h.button([
@@ -73,8 +96,19 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ], ThreadRelation.literals.map((relation) =>
             h.option([h.Value(relation), h.Selected(source.relation === relation)], [relationLabels[relation]]))),
         ]),
+        ]),
       ],
-      feedback: error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])],
+      feedback: [
+        ...(model.projects.data === null && model.projects.error !== null ? [
+          h.div([h.Class("workspace__error"), h.Role("alert")], [
+            h.span([], [model.projects.error]),
+            h.button([
+              h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RefreshProjectSettings()),
+            ], ["Retry projects"]),
+          ]),
+        ] : []),
+        ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
+      ],
     }, h),
   ])
 }
@@ -136,6 +170,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
     ? thread.metadataPending ? "Preparing…" : status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
     : thread.turnState === "running" ? "OpenCode is working…"
     : thread.turnState === "model_unavailable" ? "That model or reasoning level was unavailable. Change the selection and send the message again."
+    : thread.turnState === "project_unavailable" ? `Restore the project folder at ${task.project?.directory ?? "its saved location"} and send the message again.`
     : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
     : thread.turnState === "interrupted" ? "The last turn stopped. Send a message to continue this session." : ""
   return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
@@ -155,6 +190,9 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
       h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
+      ...(task.project == null ? [] : [
+        h.p([h.Class("thread__project"), h.Title(task.project.directory)], [`Project · ${task.project.name}`]),
+      ]),
       h.div([h.Class("thread__toolbar")], [
         taskStatusTag(status, h, true),
         ...(thread.metadataPending && !turnActive ? [h.span([h.Class("thread__metadata-status"), h.Role("status")], ["Preparing metadata…"])] : []),

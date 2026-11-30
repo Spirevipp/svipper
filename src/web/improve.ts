@@ -5,7 +5,7 @@ import { Command, Subscription } from "foldkit"
 import {
   ChatModel, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementInput, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementNotFailed, ImprovementNotFound,
-  ImprovementOrder, ImprovementOrderConflict, TaskId,
+  ImprovementOrder, ImprovementOrderConflict, ProjectError, ProjectTarget, TaskId,
 } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
@@ -29,12 +29,14 @@ export const queuedImprovements = (requests: readonly Improvement[]) =>
   requests.filter((run) => run.status === "queued").toSorted((a, b) => a.queuePosition - b.queuePosition || a.id - b.id)
 
 export const QueueImprovement = Command.define("QueueImprovement", {
-  args: { prompt: Schema.String, requestId: Schema.NullOr(TaskId), model: ChatModel },
+  args: { prompt: Schema.String, requestId: Schema.NullOr(TaskId), model: ChatModel, project: Schema.optionalKey(ProjectTarget) },
   messages: [Message.QueuedImprovement, Message.FailedToQueueImprovement],
-  execute: ({ prompt, requestId, model }) => Effect.gen(function*() {
+  execute: ({ prompt, requestId, model, project }) => Effect.gen(function*() {
     const id = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
-      const payload = yield* Schema.decodeUnknownEffect(ImprovementInput)({ prompt, requestId: id, model })
+      const payload = yield* Schema.decodeUnknownEffect(ImprovementInput)({
+        prompt, requestId: id, model, ...(project === undefined ? {} : { project }),
+      })
       const client = yield* BrowserApi
       const request = yield* client.improve.enqueue({ headers: { "x-svipper-intent": "improve" }, payload })
       return Message.QueuedImprovement({ request })
@@ -46,6 +48,7 @@ export const QueueImprovement = Command.define("QueueImprovement", {
           ? "This request ID was already used with a different prompt or model. Edit the request and try again."
           : error instanceof ImprovementAlreadyQueued ? alreadyQueued(error)
           : error instanceof InvalidOpenCodeSelection ? "That model or reasoning level is unavailable. Choose another model or level."
+          : error instanceof ProjectError ? error.message
           : "Could not confirm submission. You can retry with the same prompt.",
       }))),
     )

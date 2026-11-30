@@ -6,12 +6,13 @@ import { SecureRandom } from "effect/crypto"
 import { agentRunPosition, claimAgentRun, nextAgentRunPosition } from "./agent-queue"
 import {
   ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementNotFailed, ImprovementNotFound,
-  ImprovementControlConflict, ImprovementOrderConflict, cancelledImprovementDetail,
+  ImprovementControlConflict, ImprovementOrderConflict, ProjectError, cancelledImprovementDetail,
   type Improvement, type ImprovementAction, type ImprovementInput, type ImprovementOrder, type ImprovementOutcome,
 } from "./api"
 import { agentRuns, improvements, metadataJobs } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { queueMetadata, temporaryTitle } from "./metadata-store"
+import { projectPermissionResource, type ResolveProject } from "./projects"
 import { ImprovementStore } from "./services"
 
 const readImprovements = (db: Pick<EffectSQLiteBunDatabase, "select">) =>
@@ -52,15 +53,25 @@ const insertImprovement = Effect.fn("insertImprovement")(function*(
   return { ...request, status: run.status, queuePosition: run.position, preparing: title === null } satisfies Improvement
 })
 
-const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput) =>
+const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput, resolveProject?: ResolveProject) =>
   db.transaction((tx) => Effect.gen(function*() {
     const existing = yield* readImprovements(tx).where(eq(improvements.requestId, input.requestId)).get()
     if (existing !== undefined) {
       if (existing.prompt !== input.prompt || existing.model?.providerID !== input.model?.providerID
-        || existing.model?.id !== input.model?.id || existing.model?.variant !== input.model?.variant) {
+        || existing.model?.id !== input.model?.id || existing.model?.variant !== input.model?.variant
+        || existing.project?.name !== input.project?.name || existing.project?.directory !== input.project?.directory) {
         return yield* new ImprovementAlreadySubmitted({})
       }
       return existing
+    }
+    if (input.project !== undefined) {
+      const selected = yield* (resolveProject?.(input.project.name) ?? Effect.succeed(null))
+      if (selected?.directory !== input.project.directory) {
+        return yield* new ProjectError({ message: "The project folder changed. Review the project again before queueing this request." })
+      }
+      if (projectPermissionResource(selected.directory) === null) {
+        return yield* new ProjectError({ message: "Choose a project subfolder with a path OpenCode can grant access to." })
+      }
     }
     yield* requireDistinctPrompt(tx, input.prompt)
     return yield* insertImprovement(tx, input)
@@ -78,7 +89,9 @@ const retryImprovement = (db: EffectSQLiteBunDatabase, id: number, newId: Effect
 
     yield* requireDistinctPrompt(tx, original.prompt)
     const requestId = yield* newId
-    return yield* insertImprovement(tx, { requestId, prompt: original.prompt, model: original.model }, id, original.title)
+    return yield* insertImprovement(tx, {
+      requestId, prompt: original.prompt, model: original.model, ...(original.project === null ? {} : { project: original.project }),
+    }, id, original.title)
   }))
 
 const claimImprovement = (db: EffectSQLiteBunDatabase) =>
@@ -178,7 +191,7 @@ export const improvementStoreLayer = Layer.effect(ImprovementStore, Effect.gen(f
   const newId = random.uuidV4()
   return ImprovementStore.of({
     list: mapStorageError(listImprovements(db)),
-    enqueue: (input) => mapStorageError(enqueueImprovement(db, input)),
+    enqueue: (input, resolveProject) => mapStorageError(enqueueImprovement(db, input, resolveProject)),
     retry: (id) => mapStorageError(retryImprovement(db, id, newId)),
     control: (id, action) => mapStorageError(controlImprovement(db, id, action)),
     readControl: (id) => mapStorageError(readControl(db, id)),

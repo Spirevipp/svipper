@@ -303,7 +303,7 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
     case "new": return newThreadView(model, h)
     case "tasks": return tasksView(model, model.draft === null ? null : taskEditor(model, model.draft, h), h)
     case "improve": return improveView(model, h)
-    case "settings": return settingsView(model.settings, h)
+    case "settings": return settingsView(model, h)
   }
 }
 

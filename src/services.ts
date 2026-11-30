@@ -57,8 +57,8 @@ export class AgentQueue extends Context.Service<AgentQueue, {
 
 export class ImprovementStore extends Context.Service<ImprovementStore, {
   readonly list: Effect.Effect<readonly Improvement[], StorageError>
-  readonly enqueue: (input: ImprovementInput) =>
-    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ImprovementAlreadyQueued>
+  readonly enqueue: (input: ImprovementInput, resolveProject?: ResolveProject) =>
+    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ImprovementAlreadyQueued | ProjectError>
   readonly retry: (id: number) =>
     Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed | ImprovementAlreadyQueued>
   readonly control: (id: number, action: ImprovementAction) =>

@@ -1,4 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Path, Semaphore } from "effect"
+import { isAbsolute, parse, sep } from "node:path"
 
 import { ProjectError, type ProjectEdit, type ProjectFolder, type ProjectSettings, type ProjectTarget } from "./api"
 import { readInstanceConfig } from "./instance-config"
@@ -9,6 +10,13 @@ export const projectDirectory = (directory: string) => Effect.gen(function*() {
   const info = yield* fs.stat(resolved)
   return info.type === "Directory" ? resolved : null
 }).pipe(Effect.catch(() => Effect.succeed(null)))
+
+// OpenCode's permission patterns treat * and ? as wildcards.
+export const projectPermissionResource = (directory: string) => {
+  const normalized = directory.split(sep).join("/")
+  return !isAbsolute(directory) || directory === parse(directory).root || /[*?\\]/u.test(normalized)
+    ? null : `${normalized}/*`
+}
 
 export type ResolveProject = (name?: string) => Effect.Effect<ProjectTarget, ProjectError>
 

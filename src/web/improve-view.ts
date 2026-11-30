@@ -107,6 +107,9 @@ const runView = (
         ...(run.retryOf === null ? [] : [
           h.p([h.Class("improve-run__meta")], [`Retry of run #${run.retryOf}`]),
         ]),
+        ...(run.project == null ? [] : [
+          h.p([h.Class("improve-run__meta")], [`Project · ${run.project.name} · `, h.code([], [run.project.directory])]),
+        ]),
         h.p([h.Class("improve-run__text")], [run.prompt]),
         ...(run.detail === null ? [] : [h.p([h.Class("improve-run__result")], [run.detail])]),
         ...(run.sessionId === null ? [] : [
@@ -159,6 +162,14 @@ export const improveView = ({ improve, settings }: Model, h: HtmlBuilder<Message
           label: "What should change?", placeholder: "What should change?", busy: improve.sending,
           onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
           submitLabel: improve.sending ? "Queuing…" : "Queue request",
+          beforeInput: improve.project === null ? [] : [
+            h.div([h.Class("improve__project")], [
+              h.p([], [h.strong([], [`Project access · ${improve.project.name}`]), h.code([], [improve.project.directory])]),
+              h.button([
+                h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.sending), h.OnClick(Message.RemovedImproveProject()),
+              ], ["Remove project"]),
+            ]),
+          ],
           feedback: improve.sendError === null ? [] : [
             h.p([h.Class("improve__error"), h.Role("alert")], [improve.sendError]),
           ],

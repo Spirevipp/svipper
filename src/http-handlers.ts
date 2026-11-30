@@ -100,6 +100,7 @@ const requireLocalRequest = Effect.gen(function*() {
 const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
   Effect.gen(function*() {
     const improvements = yield* ImprovementStore
+    const projects = yield* Projects
     const handleQueueStorage = handleStorage("Improve queue storage failed")
     const validate = yield* validateSelectedModel
     return handlers
@@ -107,7 +108,7 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
         Effect.andThen(improvements.list.pipe(handleQueueStorage)),
       ))
       .handle("enqueue", ({ payload }) => requireLocalRequest.pipe(
-        Effect.andThen(validate(payload.model).pipe(Effect.andThen(improvements.enqueue(payload)), handleQueueStorage)),
+        Effect.andThen(validate(payload.model).pipe(Effect.andThen(improvements.enqueue(payload, projects.resolve)), handleQueueStorage)),
       ))
       .handle("retry", ({ params }) => requireLocalRequest.pipe(
         Effect.andThen(improvements.retry(params.id).pipe(handleQueueStorage)),

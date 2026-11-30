@@ -248,3 +248,25 @@ test("cancel removes queued jobs and takes precedence over a pending stop", asyn
     expect(yield* store.claim).toBeNull()
   }))
 })
+
+test("Improve pins a reviewed project folder and rejects a changed mapping", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* ImprovementStore
+    const project = { name: "Product", directory: join(import.meta.dir, "..") }
+    const input = { requestId: crypto.randomUUID(), prompt: "Prepare the project integration", project }
+    const changed = { ...project, directory: join(project.directory, "different") }
+
+    expect(yield* Effect.flip(store.enqueue(input, () => Effect.succeed(changed)))).toMatchObject({
+      _tag: "ProjectError", message: "The project folder changed. Review the project again before queueing this request.",
+    })
+    expect(yield* store.list).toHaveLength(0)
+    const accepted = yield* store.enqueue(input, () => Effect.succeed(project))
+    expect((yield* store.enqueue(input, () => Effect.succeed(changed))).project).toEqual(project)
+    expect(yield* Effect.flip(store.enqueue({ ...input, project: changed }, () => Effect.succeed(changed))))
+      .toBeInstanceOf(ImprovementAlreadySubmitted)
+    yield* prepareQueuedTitles
+    expect((yield* store.claim)?.project).toEqual(project)
+    yield* store.finish(accepted.id, "failed", "Retry fixture")
+    expect((yield* store.retry(accepted.id)).project).toEqual(project)
+  }))
+})

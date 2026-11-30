@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ChatContext, ChatModel, CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
-  TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
+  ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
@@ -22,6 +22,7 @@ export type Draft = typeof Draft.Type
 export const Theme = Schema.Literals(["dark", "light"])
 export const Page = Schema.Literals(["new", "tasks", "graph", "improve", "settings"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
+export const SetupStep = Schema.Literals(["connections", "models", "projects", "layout"])
 export const GraphChatOrigin = Schema.Struct({
   left: Schema.Number,
   top: Schema.Number,
@@ -58,6 +59,7 @@ const ThreadState = Schema.Struct({
 const NewThreadState = Schema.Struct({
   model: ChatModel,
   text: Schema.String,
+  projectName: Schema.NullOr(ProjectName),
   source: NewThread.fields.source,
   requestId: Schema.NullOr(TaskId),
   saving: Schema.Boolean,
@@ -66,6 +68,7 @@ const NewThreadState = Schema.Struct({
 
 const ImproveModel = Schema.Struct({
   model: ChatModel,
+  project: Schema.NullOr(ProjectTarget),
   requests: Schema.Array(Improvement),
   prompt: Schema.String,
   requestId: Schema.NullOr(TaskId),
@@ -100,6 +103,22 @@ export const Model = Schema.Struct({
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
   settings: SettingsModel,
+  projects: Schema.Struct({
+    data: Schema.NullOr(ProjectSettings),
+    loading: Schema.Boolean,
+    saving: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+    name: Schema.String,
+    path: Schema.String,
+    preferred: Schema.NullOr(ProjectName),
+  }),
+  setup: Schema.Struct({
+    step: Schema.NullOr(SetupStep),
+    dismissed: Schema.Boolean,
+    layout: Schema.String,
+    projectName: Schema.NullOr(ProjectName),
+    error: Schema.NullOr(Schema.String),
+  }),
   tasks: Schema.Array(Task),
   taskList: Schema.Struct({
     activity: Schema.Array(TaskChatActivity),
@@ -126,9 +145,28 @@ export const Message = defineMessageUnion({
   ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
   SelectedPage: { page: Page },
+  RefreshProjectSettings: {},
+  ReceivedProjects: { data: ProjectSettings },
+  FailedProjectSettings: { error: Schema.String },
+  ChangedProjectDraft: { field: Schema.Literals(["name", "path"]), value: Schema.String },
+  EditedProject: { name: ProjectName },
+  SubmittedProject: {},
+  RemovedProjectOverride: { name: ProjectName },
+  SavedProjectSettings: { data: ProjectSettings },
+  SelectedThreadProject: { name: Schema.NullOr(ProjectName) },
+  OpenedSetup: {},
+  SelectedSetupStep: { step: SetupStep },
+  ChangedSetupLayout: { text: Schema.String },
+  SelectedSetupProject: { name: ProjectName },
+  DismissedSetup: {},
+  FinishedSetup: {},
+  DraftedSetupImprovement: {},
+  StoredSetupPreference: {},
+  StoredPreferredProject: {},
   TrackedTabIndicator: {},
   MountedSearchSelect: {},
   ChangedImprovePrompt: { prompt: Schema.String },
+  RemovedImproveProject: {},
   StoredImproveModel: {},
   SubmittedImprove: {},
   RefreshImprove: {},

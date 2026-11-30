@@ -161,7 +161,9 @@ export const AgentRun = Schema.Struct({
 })
 
 export const ImprovementPrompt = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(12_000))
-export const ImprovementInput = Schema.Struct({ requestId: TaskId, prompt: ImprovementPrompt, model: Schema.optionalKey(ChatModel) })
+export const ImprovementInput = Schema.Struct({
+  requestId: TaskId, prompt: ImprovementPrompt, model: Schema.optionalKey(ChatModel), project: Schema.optionalKey(ProjectTarget),
+})
 export type ImprovementInput = typeof ImprovementInput.Type
 export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted", "skipped", "stopped", "cancelled"])
 export type ImprovementOutcome = typeof ImprovementOutcome.Type
@@ -174,6 +176,7 @@ export const ImprovementOrder = Schema.Struct({ expected: Schema.Array(AgentRunI
 export type ImprovementOrder = typeof ImprovementOrder.Type
 export const Improvement = Schema.Struct({
   ...ImprovementInput.fields,
+  project: Schema.optionalKey(Schema.NullOr(ProjectTarget)),
   id: AgentRunId,
   retryOf: Schema.NullOr(AgentRunId),
   title: Schema.optionalKey(Schema.NullOr(Title)),
@@ -443,7 +446,7 @@ export const Api = HttpApi.make("Svipper").add(
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       payload: ImprovementInput,
       success: Improvement.pipe(HttpApiSchema.status(202)),
-      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, ImprovementAlreadyQueued, InvalidOpenCodeSelection, Unavailable],
+      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, ImprovementAlreadyQueued, InvalidOpenCodeSelection, ProjectError, Unavailable],
     }),
     HttpApiEndpoint.post("retry", "/api/improve/:id/retry", {
       params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },

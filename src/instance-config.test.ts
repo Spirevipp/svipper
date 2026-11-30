@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import { ConfigProvider, Effect, FileSystem, Path } from "effect"
 
 import { readInstanceConfig } from "./instance-config"
-import { Projects, projectsLayer } from "./projects"
+import { projectPermissionResource, Projects, projectsLayer } from "./projects"
 
 test("state paths follow the config directory and environment override precedence", async () => {
   await Effect.runPromise(Effect.gen(function*() {
@@ -67,6 +67,9 @@ test("named projects merge per key and UI saves preserve unrelated override sett
       expect((yield* Effect.flip(projects.resolve("Missing"))).message).toContain("is unavailable")
       expect((yield* Effect.flip(projects.save({ name: "Hardware", path: null }))).message).toContain("SVIPPER_PROJECTS")
       expect((yield* projects.resolve("Product")).directory).toBe(yield* fs.realPath(path.join(root, "personal")))
+      expect(projectPermissionResource(path.join(root, "personal"))).toBe(`${path.join(root, "personal").split(path.sep).join("/")}/*`)
+      expect(projectPermissionResource(path.join(root, "wide*"))).toBeNull()
+      expect(projectPermissionResource(path.parse(root).root)).toBeNull()
       yield* projects.save({ name: "Tools", path: "hardware" })
       yield* projects.save({ name: "Product", path: null })
       expect((yield* projects.resolve("Product")).directory).toBe(yield* fs.realPath(path.join(root, "product")))

@@ -7,6 +7,7 @@ import {
   type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
+import { projectPermissionResource } from "./projects"
 import { OpenCodeError } from "./services"
 
 export type OpenCodeModelInfo = {
@@ -55,6 +56,7 @@ export interface OpenCodeLocation {
   readonly createSession: (request: {
     readonly title: string
     readonly model?: OpenCodeModel | undefined
+    readonly projectDirectory?: string
   }) => Effect.Effect<OpenCodeSession, OpenCodeError>
   readonly chatSession: (request: {
     readonly id: string
@@ -208,16 +210,21 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
 const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
   const location = { directory }
   const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
-  const createSession = ({ title, model, id }: { title: string; model?: OpenCodeModel | undefined; id?: string }) => sdk((signal) =>
-    client.sessions.create({
+  const createSession = ({ title, model, id, projectDirectory }: {
+    title: string; model?: OpenCodeModel | undefined; id?: string; projectDirectory?: string
+  }) => {
+    const resource = projectDirectory === undefined ? null : projectPermissionResource(projectDirectory)
+    return sdk((signal) => client.sessions.create({
       id, title, location, agent: "build",
       model: model === undefined ? undefined : sdkModel(model),
       permissions: [
         { action: "external_directory", resource: "*", effect: "deny" },
+        ...(resource === null ? [] : [{ action: "external_directory", resource, effect: "allow" as const }]),
         { action: "shell", resource: "git push *", effect: "deny" },
         { action: "question", resource: "*", effect: "deny" },
       ],
     }, { signal }))
+  }
   return {
     ready: Effect.gen(function*() {
       // The SDK starts location plugins asynchronously on the first request.

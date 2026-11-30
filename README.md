@@ -43,6 +43,33 @@ Use `SVIPPER_CONFIG_PATH` to select a JSON file or another config directory. A d
 
 Restart the web server and Improve worker together after changing paths. A standalone worker needs the same config and environment as the web server. The existing `SVIPPER_DB_PATH` override applies specifically to `svipper.sqlite`.
 
+## Project folders and setup
+
+Svipper can live in your project or in a separate checkout. Choose how to track and update its source using your project's Git workflow. Configure named folders in `svipper.json`:
+
+```json
+{
+  "projects": {
+    "Product": "../",
+    "Hardware": "../../hardware"
+  }
+}
+```
+
+Each project value is a folder path. Relative paths are resolved from the config directory. Entries in `svipper-override.json` override matching names in the shared file. The `SVIPPER_PROJECTS` environment variable accepts a JSON object such as `{"Hardware":"/path/to/hardware"}` and takes precedence per name. **Settings → Projects** saves local entries in `svipper-override.json`.
+
+Choose a project in **New**. With one configured folder, Svipper selects it automatically. With an empty project list, it uses its source directory. A task stores the resolved folder when it is created so that its chats resume in the same place, and a follow-up inherits that folder unless you choose another project. Changes to configured paths apply to new tasks. If an existing task's folder moves, restore it at the saved path or start a new task in the new folder. Improve works in the Svipper source directory.
+
+On first run, or from **Settings → Start setup**, connect an OpenCode provider, choose model defaults, and add project folders. Finish setup to start a task. To integrate Svipper into your project, describe the layout you want and use **Draft Improve request** to review an editable request in Improve before queueing it. The draft shows the attached project directory. Queueing the request runs Improve from the Svipper source and grants the OpenCode session access to that project folder.
+
+### Add a project tab
+
+1. Add a page ID to `Page` in `src/web/model.ts`. Its position in the list determines the tab order.
+2. Write a view module with a `(model: Model, h: HtmlBuilder<Message>) => Html` function. Give its root element the `app__page workspace` classes. Reuse `searchSelect` for searchable dropdowns and `chatComposer` for agent input.
+3. In `src/web/view.ts`, add the tab label to `pages` and render the new view from `pageView`. For local project operations, add an endpoint in `src/api.ts` and its implementation in `src/http-handlers.ts`.
+
+Use Improve to make and verify these changes in your project's copy of Svipper.
+
 ## Code and references
 
 - `src/server.ts` owns the server lifecycle through Effect. `src/api.ts` defines the shared HTTP contract used by the API implementation and Foldkit command.

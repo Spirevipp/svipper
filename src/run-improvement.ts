@@ -1,7 +1,8 @@
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Stream } from "effect"
 
 import { cancelledImprovementDetail, type ImprovementPendingControl } from "./api"
 import { hasOpenCodeModel, OpenCodeHost } from "./opencode-host"
+import { projectDirectory } from "./projects"
 import { ImprovementRunner, ImprovementStore, OpenCodeDefaultsStore, OpenCodeError, ProviderSettingsStore, type RunResult } from "./services"
 
 const interrupted: RunResult = {
@@ -14,6 +15,7 @@ const controlled = (control: ImprovementPendingControl): RunResult => control ==
   : { outcome: "cancelled", detail: cancelledImprovementDetail }
 
 export const improvementRunnerLayer = (root: string) => Layer.effect(ImprovementRunner, Effect.gen(function*() {
+  const fs = yield* FileSystem.FileSystem
   const openCode = yield* OpenCodeHost
   const defaults = yield* OpenCodeDefaultsStore
   const providers = yield* ProviderSettingsStore
@@ -23,6 +25,12 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
       if (initialControl !== null) return controlled(initialControl)
 
       const resuming = request.sessionId !== null
+      const project = request.project
+      if (project != null && (yield* projectDirectory(project.directory).pipe(Effect.provideService(FileSystem.FileSystem, fs))) !== project.directory) {
+        return {
+          outcome: "failed", detail: `Restore the project folder at ${project.directory} before retrying this request.`,
+        } satisfies RunResult
+      }
       const model = resuming ? null : request.model ?? (yield* defaults.read).model
       const client = yield* openCode.open(root)
       if (model !== null) {
@@ -36,7 +44,10 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
         }
       }
       const session = yield* request.sessionId === null
-        ? client.createSession({ title: request.title ?? `Svipper Improve #${request.id}`, model: model ?? undefined })
+        ? client.createSession({
+          title: request.title ?? `Svipper Improve #${request.id}`, model: model ?? undefined,
+          ...(project == null ? {} : { projectDirectory: project.directory }),
+        })
         : client.openSession(request.sessionId)
       const stopSession = session.interrupt.pipe(
         Effect.andThen(session.wait),
@@ -69,7 +80,8 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
           // Wait for admission before observing controls so an interrupt cannot overtake the prompt.
           yield* session.prompt([
             "Implement the request in the Svipper repository, the task graph application.",
-            "Follow repository instructions, preserve unrelated work, and keep changes in this checkout.",
+            project == null ? "Follow repository instructions, preserve unrelated work, and keep changes in this checkout."
+              : `Follow repository instructions and preserve unrelated work. Use this checkout and the attached project folder at ${project.directory} for the integration.`,
             "Leave changes for review in the working tree. Summarize changes and verification when finished.",
             ...(resuming ? ["Continue the original request using the history in this OpenCode session. Inspect the current checkout and preserve any work already done."] : []),
             "",
