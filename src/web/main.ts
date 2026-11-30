@@ -165,8 +165,8 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences }) => ({
-  model: {
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences }) => {
+  const model: Model = {
     theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
@@ -177,7 +177,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     settingsSection: "all",
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
     execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
-    projects: { data: null, loading: true, saving: false, error: null, name: "", path: "", preferred: preferredProject },
+    projects: { data: null, loading: false, saving: false, error: null, name: "", path: "", preferred: preferredProject },
     setup: { step: null, dismissed: setupDismissed, layout: "", projectName: null, error: null },
     improve: {
       model: improveModel,
@@ -186,9 +186,15 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
       loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
       queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
     },
-  },
-  commands: [FetchTasks({ background: false }), FetchProjects()],
-})
+  }
+  const settings = ensureSettingsPageData(model)
+  const activity = refreshChatActivity(settings.model)
+  const improve = refreshImprovements(activity.model)
+  return {
+    model: improve.model,
+    commands: [FetchTasks({ background: false }), ...settings.commands, ...activity.commands, ...(improve.commands ?? [])],
+  }
+}
 
 const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
   id !== null && graphRoots(tasks).some((task) => task.id === id) ? id : null
@@ -266,13 +272,15 @@ const refreshModelCatalog = (model: Model) => {
   return { ...settings, model: { ...model, settings: settings.model } }
 }
 
+const ensureModelCatalog = (model: Model) => model.settings.data === null ? refreshModelCatalog(model) : { model, commands: [] }
+
 const refreshProjects = (model: Model) => model.projects.loading || model.projects.saving
   ? { model, commands: [] }
   : { model: { ...model, projects: { ...model.projects, loading: true, error: null } }, commands: [FetchProjects()] }
 
-const refreshSetupData = (model: Model) => {
-  const project = refreshProjects(model)
-  const catalog = refreshModelCatalog(project.model)
+const ensureSetupData = (model: Model) => {
+  const project = model.projects.data === null ? refreshProjects(model) : { model, commands: [] }
+  const catalog = ensureModelCatalog(project.model)
   return { model: catalog.model, commands: [...project.commands, ...(catalog.commands ?? [])] }
 }
 
@@ -281,14 +289,14 @@ const refreshExecutionSettings = (model: Model) => model.execution.busy ? { mode
   commands: [FetchExecutionSettings()],
 }
 
-const refreshSettingsPage = (model: Model) => {
-  const setup = refreshSetupData(model)
+const ensureSettingsPageData = (model: Model) => {
+  const setup = ensureSetupData(model)
   if (setup.model.execution.data !== null) return setup
   const execution = refreshExecutionSettings(setup.model)
   return { model: execution.model, commands: [...setup.commands, ...execution.commands] }
 }
 
-const openSetup = (model: Model) => refreshSettingsPage({
+const openSetup = (model: Model) => ensureSettingsPageData({
   ...navigateToPage(model, "settings"), setup: { ...model.setup, step: "connections", error: null },
 })
 
@@ -305,11 +313,11 @@ const openThread = (
   } = {},
 ) => {
   const version = model.threadVersion + 1
-  const settings = refreshSettings(model.settings)
+  const settings = ensureModelCatalog(model)
   return {
     model: {
       ...navigateToPage(model, "tasks"), draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
-      settings: settings.model,
+      settings: settings.model.settings,
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
@@ -501,7 +509,7 @@ export const update = (model: Model, message: Message) =>
       commands: [StoreSetupPreference()],
     }),
     FinishedSetup: () => {
-      const next = refreshSetupData({
+      const next = ensureSetupData({
         ...navigateToPage(model, "new"), setup: { ...model.setup, step: null, dismissed: true },
       })
       return { ...next, commands: [...next.commands, StoreSetupPreference()] }
@@ -514,11 +522,12 @@ export const update = (model: Model, message: Message) =>
       const project = selectedSetupProject(model)
       if (prompt === null || project === undefined || !canSubmitText(prompt)) return { model }
       const selection = composerModelAvailable(model.settings, "improve", model.improve.model) ? model.improve.model : null
-      const next = refreshImprovements({
+      const next = {
         ...navigateToPage(model, "improve"), setup: { ...model.setup, step: null, dismissed: true },
         improve: { ...model.improve, prompt, project: { name: project.name, directory: project.directory }, model: selection, requestId: null, sendError: null },
-      })
-      return { ...next, commands: [...(next.commands ?? []), StoreSetupPreference()] }
+      }
+      const queue = next.improve.loaded ? { model: next } : refreshImprovements(next)
+      return { ...queue, commands: [...(queue.commands ?? []), StoreSetupPreference()] }
     },
     SelectedPage: ({ page }) => {
       if (page === "graph" && model.page === "graph") return { model }
@@ -530,16 +539,19 @@ export const update = (model: Model, message: Message) =>
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
       }
-      if (page === "settings") return refreshSettingsPage(next)
-      if (page === "new") return refreshSetupData(next)
+      if (page === "settings") return ensureSettingsPageData(next)
+      if (page === "new") return ensureSetupData(next)
       if (page === "tasks") {
-        const activity = refreshChatActivity(next)
-        return { ...activity, commands: [...activity.commands, FetchTasks({ background: true })] }
+        const activity = next.taskList.loadState === "failed" ? refreshChatActivity(next) : { model: next, commands: [] }
+        return next.loadState === "failed" ? {
+          model: { ...activity.model, loadState: "loading" }, commands: [...activity.commands, FetchTasks({ background: false })],
+        } : activity
       }
-      if (page === "graph") return { model: next, commands: [FetchTasks({ background: true })] }
+      if (page === "graph") return next.loadState === "ready"
+        ? { model: next, commands: [FetchTasks({ background: true })] } : { model: next }
       if (page !== "improve") return { model: next }
-      const queue = refreshImprovements(next)
-      const catalog = refreshModelCatalog(queue.model)
+      const queue = next.improve.loaded ? { model: next } : refreshImprovements(next)
+      const catalog = ensureModelCatalog(queue.model)
       return { model: catalog.model, commands: [...(queue.commands ?? []), ...(catalog.commands ?? [])] }
     },
     ChangedImprovePrompt: ({ prompt }) => model.improve.sending
@@ -809,7 +821,7 @@ export const update = (model: Model, message: Message) =>
     StartedFollowUp: ({ id }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (currentTask(model)?.id !== id) return { model }
-      return refreshSetupData({
+      return ensureSetupData({
         ...navigateToPage(model, "new"), thread: null, draft: null, error: null,
         newThread: { ...emptyNewThread, source: { id, relation: "follow_up" } },
       })
