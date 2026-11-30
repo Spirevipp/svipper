@@ -107,7 +107,7 @@ const ideaDetail = (h: HtmlBuilder<Message>, idea: Idea, all: readonly Idea[], l
         h.div([h.Class("ideas__detail-start")], [
           h.button([
             h.Id(ideaBackId), h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.ClearedIdeaSelection()),
-          ], ["Back to Ideas"]),
+          ], ["Back"]),
           h.div([h.Class("ideas__file")], [
             h.span([h.Class("ideas__number")], [ideaLabel(idea.id)]), h.code([], [idea.file]),
           ]),
