@@ -1496,18 +1496,21 @@
   .chat-expansion { display: none; }
 }
 
+@media (max-width: 40rem) {
+  .app__brand { display: none; }
+  .app__header-controls { flex: 1; justify-content: space-between; }
+  .app__nav { gap: 0.15rem; }
+  .app__tab { min-width: 2.5rem; min-height: 2.75rem; padding: 0; }
+  .app__tab-icon { width: 1.25rem; height: 1.25rem; }
+  .app__tab-label { display: none; }
+}
+
 @media (max-width: 32rem) {
   .settings__themes { grid-template-columns: minmax(0, 1fr); }
   .projects__form { grid-template-columns: minmax(0, 1fr); }
   .settings__model-row { grid-template-columns: minmax(0, 1fr); }
   .connections__search { order: 1; flex: 1 0 100%; }
   .connections__toolbar { justify-content: space-between; }
-  .app__header-inner { flex-wrap: wrap; gap: 0 0.5rem; }
-  .app__brand { padding-block: 0.55rem; }
-  .app__nav { flex-wrap: wrap; gap: 0.15rem; }
-  .app__tab { min-width: 2.5rem; min-height: 2.75rem; padding: 0; }
-  .app__tab-icon { width: 1.25rem; height: 1.25rem; }
-  .app__tab-label { display: none; }
   .tasks__task-button--overview {
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto;
     gap: 0.5rem;
