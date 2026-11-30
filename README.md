@@ -107,6 +107,15 @@ Each project allocates the next number from its own files. Two branches can allo
 
 **Create Task** opens **New** with the Idea's project selected and a snapshot of the description and file path attached. Review the attachment and add instructions before queueing. The task and its agent chats stay local.
 
+### Workspace links
+
+The tabs have their own paths. Use `/new`, `/tasks`, `/graph`, `/improve`, and `/settings` for their main views. Ideas uses `/ideas` for List and `/ideas/kanban` for Kanban.
+
+- A task or Improve conversation uses `/tasks/<task-id>` or `/improve/<task-id>`. Add `/chats/<chat-id>` to open a specific chat.
+- A graph tree uses `/graph/<root-task-id>`.
+- Settings sections have paths such as `/settings/models` and `/settings/projects`. Onboarding begins at `/settings/setup`.
+- An Idea uses `/ideas/<idea-number>` or `/ideas/kanban/<idea-number>`. Links include the configured project key where needed to distinguish Ideas with the same number.
+
 ### Add a project tab
 
 1. Add a page ID to `Page` in `src/web/model.ts`. Its position in the list determines the tab order.

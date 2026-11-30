@@ -7,6 +7,7 @@ import {
 } from "../api"
 import { Idea, IdeaClosedStatus, IdeaId, IdeaOpenStatus, IdeaStatus } from "../ideas-contract"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
+import { AppRoute, IdeasViewMode, Page, SettingsSection, SetupStep } from "./routes"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
 export const Draft = Schema.Struct({
@@ -29,11 +30,9 @@ export const ThemePreferences = Schema.Struct({
   themes: Schema.Struct({ light: ThemeName, dark: ThemeName }),
 })
 export type ThemePreferences = typeof ThemePreferences.Type
-export const Page = Schema.Literals(["ideas", "new", "tasks", "graph", "improve", "settings"])
-export const SettingsSection = Schema.Literals(["all", "connections", "models", "execution", "keybinds", "appearance", "projects"])
+export { Page, SettingsSection, SetupStep }
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 const UsageState = Schema.Struct({ open: Schema.Boolean, data: Schema.NullOr(ChatUsage), loading: Schema.Boolean, failed: Schema.Boolean })
-export const SetupStep = Schema.Literals(["connections", "models", "projects", "layout"])
 export const GraphChatOrigin = Schema.Struct({
   left: Schema.Number,
   top: Schema.Number,
@@ -92,7 +91,7 @@ export type IdeaEditor = typeof IdeaEditor.Type
 const IdeaEditorTextField = Schema.Literals(["title", "description", "assignee", "related", "person", "outcome"])
 
 export const IdeasPreferences = Schema.Struct({
-  view: Schema.Literals(["list", "kanban"]),
+  view: IdeasViewMode,
   order: Schema.Record(ProjectTarget.fields.directory, Schema.Array(IdeaId)),
 })
 export type IdeasPreferences = typeof IdeasPreferences.Type
@@ -165,6 +164,9 @@ export const Model = Schema.Struct({
   theme: ThemePreferences,
   systemTheme: Theme,
   page: Page,
+  navigation: Schema.Struct({
+    path: Schema.String, position: Schema.Int, pending: Schema.NullOr(AppRoute), error: Schema.NullOr(Schema.String),
+  }),
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
   ideas: IdeasState,
@@ -246,6 +248,8 @@ export const Message = defineMessageUnion({
   SelectedChatMode: { target: Schema.Literals(["new", "chat"]), mode: ChatMode },
   ToggledChatOverride: { target: Schema.Literals(["new", "chat"]) },
   SelectedPage: { page: Page },
+  ChangedRoute: { path: Schema.String, position: Schema.NullOr(Schema.Int) },
+  UpdatedRouteHistory: {},
   RefreshIdeas: {},
   SelectedIdeasView: { view: IdeasPreferences.fields.view },
   StoredIdeasPreferences: {},

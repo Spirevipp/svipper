@@ -18,10 +18,12 @@ import {
   QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
 import {
-  applySavedIdea, canDragIdeas, clearIdeaDrag, currentIdea, dropIdea, ideaPrompt, ideasFolderChanged, initialIdeas, loadIdeas, readIdeasPreferences,
+  applySavedIdea, canDragIdeas, clearIdeaDrag, currentIdea, defaultIdeasProject, dropIdea, ideaPrompt, ideasFolderChanged, initialIdeas, loadIdeas, readIdeasPreferences,
   sameIdeaTarget, selectIdeasView, startIdeaEditor, submitIdea,
 } from "./ideas"
 import { Draft, IdeasPreferences, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
+import { readLocation, RestoreLocation, routeForModel, WriteLocation } from "./navigation"
+import { parseRoute, routePath } from "./routes"
 import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameModel } from "./settings-model"
@@ -42,6 +44,7 @@ const decodeChatPreferences = Schema.decodeUnknownOption(Schema.fromJsonString(C
 export const Flags = Schema.Struct({
   theme: ThemePreferences, systemTheme: Theme, improveModel: ChatModel, setupDismissed: Schema.Boolean, preferredProject: Schema.NullOr(ProjectName),
   chatPreferences: ChatPreferences, ideasPreferences: IdeasPreferences,
+  location: Schema.Struct({ path: Schema.String, position: Schema.NullOr(Schema.Int) }),
 })
 type Flags = typeof Flags.Type
 
@@ -59,6 +62,7 @@ export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = E
     preferredProject: Schema.is(ProjectName)(preferred) ? preferred : null,
     chatPreferences: Option.getOrElse(decodeChatPreferences(chatPreferences), () => defaultChatPreferences),
     ideasPreferences: yield* readIdeasPreferences,
+    location: readLocation(),
   }
 })
 
@@ -174,9 +178,10 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences, ideasPreferences }) => {
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences, ideasPreferences, location }) => {
   const model: Model = {
     theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
+    navigation: { path: location.path, position: location.position ?? 0, pending: null, error: null },
     taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
@@ -202,9 +207,14 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
   const settings = ensureSettingsPageData(model)
   const activity = refreshChatActivity(settings.model)
   const improve = refreshImprovements(activity.model)
+  const initial = activateRoute(improve.model, location.path, location.position ?? 0)
   return {
-    model: improve.model,
-    commands: [FetchTasks({ background: false }), FetchProviderUsage(), ...settings.commands, ...activity.commands, ...(improve.commands ?? [])],
+    model: { ...initial.model, pageEntrance: "initial" },
+    commands: [
+      ...(location.position === null ? [WriteLocation({ path: location.path, position: 0, replace: true })] : []),
+      FetchTasks({ background: false }), FetchProviderUsage(),
+      ...settings.commands, ...activity.commands, ...(improve.commands ?? []), ...(initial.commands ?? []),
+    ],
   }
 }
 
@@ -345,7 +355,7 @@ const openSetup = (model: Model) => ensureSettingsPageData({
 })
 
 const checkFirstRun = (model: Model) =>
-  model.page === "graph" && model.pageEntrance === "initial" && model.loadState === "ready" &&
+  model.navigation.path === "/" && model.page === "graph" && model.pageEntrance === "initial" && model.loadState === "ready" &&
     model.tasks.length === 0 && model.projects.data !== null && !model.setup.dismissed
     ? openSetup(model) : { model }
 
@@ -474,8 +484,103 @@ const changeImproveTask = (model: Model, change: ImproveTaskChange) => {
     commands: [ChangeImproveTask({ taskId: selected.taskId, change })] }
 }
 
-export const update = (model: Model, message: Message) =>
+type NavigationUpdate = Update.Return<Model, Message, BrowserResources>
+
+const finishRoute = (model: Model, error: string | null = null): Model => ({
+  ...model, navigation: { ...model.navigation, pending: null, error },
+})
+
+const resolveRoute = (model: Model): NavigationUpdate => {
+  const route = model.navigation.pending
+  if (route === null) return { model }
+  switch (route.page) {
+    case "graph": {
+      if (route.rootId !== null && model.loadState === "loading") return { model }
+      const root = validGraphRoot(model.tasks, route.rootId)
+      const error = route.rootId !== null && root === null ? "This graph tree is unavailable." : null
+      return { model: finishRoute({ ...model, graphRootId: root }, error) }
+    }
+    case "tasks": {
+      if (route.taskId === null || model.thread?.taskId === route.taskId && model.thread.chatId === route.chatId) {
+        return { model: finishRoute(model) }
+      }
+      return openThread(finishRoute(model), route.taskId, { chatId: route.chatId, entrance: "none" })
+    }
+    case "improve": {
+      if (route.taskId === null) return { model: finishRoute(model) }
+      if (!model.improve.loaded) {
+        if (model.improve.loadFailed && !model.improve.loading) return { model: finishRoute(model, "Could not load this Improve conversation.") }
+        return refreshImprovements(model)
+      }
+      const opened = openImprovement(model, route.taskId, route.chatId ?? undefined)
+      return { ...opened, model: finishRoute(opened.model, opened.model.improve.selected === null ? "This Improve task or chat is unavailable." : null) }
+    }
+    case "ideas": {
+      if (model.projects.data === null) {
+        return model.projects.error !== null && !model.projects.loading
+          ? { model: finishRoute(model, "Could not load the projects for this Ideas board.") }
+          : refreshProjects(model)
+      }
+      const name = route.project ?? defaultIdeasProject(model)
+      if (name !== null && !model.projects.data.projects.some((project) => project.name === name)) {
+        return { model: finishRoute(model, "This Ideas project is unavailable.") }
+      }
+      const { ideas } = model
+      if (ideas.projectName !== name || ideas.data === null && !ideas.loading && ideas.error === null) return loadIdeas(model, name)
+      if (ideas.loading) return { model }
+      if (ideas.data === null) return { model: finishRoute(model, "Could not load this Ideas board.") }
+      const ideaId = route.ideaId
+      if (ideaId === null) return { model: finishRoute(model) }
+      if (!ideas.data.ideas.some(({ id }) => id === ideaId)) return { model: finishRoute(model, "This Idea is unavailable.") }
+      return openIdea(finishRoute(model), ideaId)
+    }
+    case "settings": return ensureSettingsPageData(finishRoute({
+      ...model, settingsSection: route.section, editingChatShortcut: null, chatShortcutError: null,
+      setup: { ...model.setup, step: route.setupStep },
+    }))
+    case "new": return { model: finishRoute(model) }
+  }
+}
+
+const activateRoute = (model: Model, path: string, position: number): NavigationUpdate => {
+  const route = parseRoute(path)
+  const navigation = { path, position, pending: route, error: null }
+  if (route === null) return { model: { ...model, navigation: { ...navigation, error: "This page could not be found." } } }
+  const next: Model = {
+    ...navigateToPage(clearIdeaDrag(model), route.page), navigation, draft: null, error: null,
+    thread: route.page === "tasks" && route.taskId !== null ? model.thread : null,
+    graphTaskId: null, graphPreviewTaskId: null,
+    graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
+    setup: { ...model.setup, step: null },
+    improve: { ...model.improve, selected: route.page === "improve" ? null : model.improve.selected, draggedId: null, dropTarget: null },
+    ideas: route.page === "ideas" ? { ...model.ideas, selected: null, preview: null } : { ...model.ideas, preview: null },
+  }
+  if (route.page !== "ideas") return resolveRoute(next)
+  const chosen = selectIdeasView(next, route.view)
+  const resolved = resolveRoute(chosen.model)
+  return { model: resolved.model, commands: [...("commands" in chosen ? chosen.commands : []), ...(resolved.commands ?? [])] }
+}
+
+const changeRoute = (model: Model, path: string, position: number | null): NavigationUpdate => {
+  if (path === model.navigation.path) return { model: position === null ? model : {
+    ...model, navigation: { ...model.navigation, position },
+  } }
+  const editingIdea = model.page === "ideas" && model.ideas.editor !== null
+  const blocked = !canLeaveTask(model) || model.ideas.saving || editingIdea || model.improve.sending || model.improve.queueMutation
+  if (!blocked) return activateRoute(model, path, position ?? model.navigation.position)
+  const offset = position === null ? 0 : model.navigation.position - position
+  const current = editingIdea
+    ? { ...model, ideas: { ...model.ideas, error: "Save or cancel your Idea draft before leaving." } }
+    : unsavedTask(model).model
+  return { model: current, commands: [offset === 0
+    ? WriteLocation({ path: model.navigation.path, position: model.navigation.position, replace: true })
+    : RestoreLocation({ offset })] }
+}
+
+const updateModel = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, BrowserResources>>(message, {
+    ChangedRoute: ({ path, position }) => changeRoute(model, path, position),
+    UpdatedRouteHistory: () => ({ model }),
     SettingsEvent: ({ event }) => {
       const next = updateSettings(model.settings, event)
       return { ...next, model: { ...model, settings: next.model } }
@@ -652,7 +757,7 @@ export const update = (model: Model, message: Message) =>
     RefreshProjectSettings: () => refreshProjects(model),
     ReceivedProjects: ({ data }) => {
       const next = checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } })
-      const board = loadIdeas(next.model)
+      const board = next.model.navigation.pending?.page === "ideas" ? { model: next.model, commands: [] } : loadIdeas(next.model)
       return { model: board.model, commands: [...("commands" in next ? next.commands : []), ...board.commands] }
     },
     FailedProjectSettings: ({ error }) => ({
@@ -726,10 +831,11 @@ export const update = (model: Model, message: Message) =>
       return { ...queue, commands: [...(queue.commands ?? []), StoreSetupPreference()] }
     },
     SelectedPage: ({ page }) => {
-      if (page === "graph" && model.page === "graph") return { model }
+      if (page === "graph" && model.page === "graph" && model.navigation.error === null && model.navigation.pending === null) return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
-        ...navigateToPage(clearIdeaDrag(model), page), thread: null, draft: null, error: null, graphTaskId: null,
+        ...navigateToPage(clearIdeaDrag(model), page), navigation: { ...model.navigation, pending: null, error: null },
+        thread: null, draft: null, error: null, graphTaskId: null,
         graphPreviewTaskId: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },
@@ -1441,3 +1547,34 @@ export const update = (model: Model, message: Message) =>
     },
     FailedTaskAction: ({ message }) => ({ model: { ...model, taskAction: "idle", error: message } }),
   })
+
+export const update = (model: Model, message: Message): NavigationUpdate => {
+  const result = updateModel(model, message)
+  if (message._tag === "ChangedRoute" || message._tag === "UpdatedRouteHistory") return result
+
+  const next = result.model
+  if (next.navigation.pending !== null) {
+    const resolved = resolveRoute(next)
+    return { model: resolved.model, commands: [...(result.commands ?? []), ...(resolved.commands ?? [])] }
+  }
+  if (message._tag === "ReceivedTaskChat" || message._tag === "ReceivedProjects") {
+    // Loading a default chat or project does not replace the requested address.
+    if (next.page === model.page) return result
+  }
+  let route = routeForModel(next)
+  if (message._tag === "OpenedImprove" && message.chatId === undefined && route.page === "improve" && route.taskId === message.id) {
+    route = { ...route, chatId: null }
+  }
+  const changed = routePath(routeForModel(next)) !== routePath(routeForModel(model))
+  const resumed = model.navigation.error !== null && next.navigation.error === null
+    || model.navigation.pending !== null && next.navigation.pending === null
+  if (!changed && !resumed) return result
+
+  const path = routePath(route)
+  if (path === model.navigation.path) return result
+  const position = model.navigation.position + 1
+  return {
+    model: { ...next, navigation: { path, position, pending: null, error: null } },
+    commands: [...(result.commands ?? []), WriteLocation({ path, position, replace: false })],
+  }
+}

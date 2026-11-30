@@ -370,8 +370,11 @@ const themeToggle = (model: Model, h: HtmlBuilder<Message>): Html => {
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const scheme = activeTheme(model)
   const settings = model.settings.data
+  const openedTitle = model.page === "tasks" ? model.tasks.find(({ id }) => id === model.thread?.taskId)?.title
+    : model.page === "improve" ? model.improve.tasks.find(({ id }) => id === model.improve.selected?.taskId)?.title
+      : model.page === "ideas" ? model.ideas.data?.ideas.find(({ id }) => id === model.ideas.selected)?.title : undefined
   return {
-    title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page].label} · Svipper`,
+    title: `${openedTitle ?? pages[model.page].label} · Svipper`,
     body: h.div([
       h.Class([
         "app",
@@ -412,6 +415,9 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
             themeToggle(model, h),
           ]),
         ]),
+      ]),
+      ...(model.navigation.error === null ? [] : [
+        h.p([h.Class("workspace__error app__route-error"), h.Role("alert")], [model.navigation.error]),
       ]),
       pageView(model, h),
     ]),

@@ -5,6 +5,7 @@ import { Runtime, Subscription } from "foldkit"
 import { graphSubscriptions } from "./graph-preview"
 import { improveSubscriptions } from "./improve"
 import { Flags, flags, init, Message, Model, update, view } from "./main"
+import { navigationSubscriptions } from "./navigation"
 import { settingsSubscriptions } from "./settings"
 import { browserResources } from "./services"
 import { providerUsageSubscriptions } from "./provider-usage"
@@ -18,7 +19,7 @@ const application = Runtime.makeApplication({
   init,
   update,
   view,
-  subscriptions: Subscription.aggregate(graphSubscriptions, improveSubscriptions, settingsSubscriptions, chatSubscriptions, themeSubscriptions, providerUsageSubscriptions),
+  subscriptions: Subscription.aggregate(navigationSubscriptions, graphSubscriptions, improveSubscriptions, settingsSubscriptions, chatSubscriptions, themeSubscriptions, providerUsageSubscriptions),
   resources: browserResources,
   container: document.getElementById("root"),
   devTools: { Message },

@@ -161,7 +161,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   ])
   if (task === undefined) return h.section([h.Class("panel thread"), h.AriaLabel("Chat")], [
     h.header([h.Class("thread__header")], [navigation]),
-    h.p([h.Class("thread__empty"), h.Role("status")], ["This task is no longer available."]),
+    h.p([h.Class("thread__empty"), h.Role("status")], [thread.loadState === "loading" ? "Loading task…" : "This task is no longer available."]),
   ])
 
   const byId = new Map(model.tasks.map((entry) => [entry.id, entry]))

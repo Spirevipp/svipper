@@ -1,7 +1,7 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
 import { Config, Context, Effect, FileSystem, Layer, Option, Path } from "effect"
 import { SecureRandom } from "effect/crypto"
-import { HttpRouter, HttpServer, HttpStaticServer } from "effect/http"
+import { HttpRouter, HttpServer, HttpServerResponse, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
 import { agentQueueLayer } from "./agent-queue"
@@ -53,7 +53,12 @@ const program = Effect.gen(function*() {
     Layer.provide([httpHandlers, ideaHandlers(stateDir)]),
     Layer.provide([stores, settings, chatUsage, chats, projectsLayer(root)]),
   )
-  const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))
+  const routes = development ? api : Layer.mergeAll(
+    api,
+    HttpRouter.add("GET", "/api", HttpServerResponse.empty({ status: 404 })),
+    HttpRouter.add("GET", "/api/*", HttpServerResponse.empty({ status: 404 })),
+    HttpStaticServer.layer({ root: dist, spa: true }),
+  )
   const server = HttpRouter.serve(routes, { disableListenLog: development }).pipe(
     Layer.provideMerge(BunHttpServer.layer({
       hostname,

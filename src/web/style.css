@@ -603,6 +603,8 @@
 
 .task-editor__prerequisite + .task-editor__prerequisite { border-top: 1px solid var(--line); }
 .task-editor__prerequisite-checkbox { margin: 0; flex-shrink: 0; accent-color: var(--action); }
+.app__route-error { flex: none; margin: 0.75rem; }
+
 .task-editor__actions { margin-top: 1.1rem; flex-wrap: wrap; }
 
 .task-editor__confirmation, .task-editor__error, .workspace__error {
