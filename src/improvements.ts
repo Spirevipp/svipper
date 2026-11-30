@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getColumns, inArray, or } from "drizzle-orm"
+import { and, asc, desc, eq, getColumns, inArray, or, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
@@ -9,12 +9,16 @@ import {
   ImprovementControlConflict, ImprovementOrderConflict, cancelledImprovementDetail,
   type Improvement, type ImprovementAction, type ImprovementInput, type ImprovementOrder, type ImprovementOutcome,
 } from "./api"
-import { agentRuns, improvements } from "./schema"
+import { agentRuns, improvements, metadataJobs } from "./schema"
 import { Database, mapStorageError } from "./db"
+import { queueMetadata, temporaryTitle } from "./metadata-store"
 import { ImprovementStore } from "./services"
 
 const readImprovements = (db: Pick<EffectSQLiteBunDatabase, "select">) =>
-  db.select({ ...getColumns(improvements), status: agentRuns.status, queuePosition: agentRunPosition }).from(improvements)
+  db.select({
+    ...getColumns(improvements), status: agentRuns.status, queuePosition: agentRunPosition,
+    preparing: sql<boolean>`exists (select 1 from ${metadataJobs} where ${metadataJobs.improvementId} = ${improvements.id})`.mapWith(Boolean),
+  }).from(improvements)
     .innerJoin(agentRuns, eq(agentRuns.id, improvements.id))
 
 const listImprovements = (db: EffectSQLiteBunDatabase) =>
@@ -35,13 +39,17 @@ const insertImprovement = Effect.fn("insertImprovement")(function*(
   tx: Pick<EffectSQLiteBunDatabase, "insert">,
   input: ImprovementInput,
   retryOf: number | null = null,
+  title: string | null = null,
 ) {
   const run = yield* tx.insert(agentRuns).values({ kind: "BUILD", position: nextAgentRunPosition }).returning().get()
   if (run?.position == null) return yield* Effect.die("Improve queue insert did not return a position")
   const queuedAt = yield* Clock.currentTimeMillis
-  const request = yield* tx.insert(improvements).values({ ...input, id: run.id, queuedAt, retryOf }).returning().get()
+  const request = yield* tx.insert(improvements).values({
+    ...input, id: run.id, queuedAt, retryOf, title: title ?? temporaryTitle(input.prompt, 110),
+  }).returning().get()
   if (request === undefined) return yield* Effect.die("Improve request insert did not return a row")
-  return { ...request, status: run.status, queuePosition: run.position } satisfies Improvement
+  if (title === null) yield* queueMetadata(tx, { kind: "improve_title", improvementId: run.id })
+  return { ...request, status: run.status, queuePosition: run.position, preparing: title === null } satisfies Improvement
 })
 
 const enqueueImprovement = (db: EffectSQLiteBunDatabase, input: ImprovementInput) =>
@@ -70,7 +78,7 @@ const retryImprovement = (db: EffectSQLiteBunDatabase, id: number, newId: Effect
 
     yield* requireDistinctPrompt(tx, original.prompt)
     const requestId = yield* newId
-    return yield* insertImprovement(tx, { requestId, prompt: original.prompt, model: original.model }, id)
+    return yield* insertImprovement(tx, { requestId, prompt: original.prompt, model: original.model }, id, original.title)
   }))
 
 const claimImprovement = (db: EffectSQLiteBunDatabase) =>
@@ -112,7 +120,8 @@ const controlImprovement = (db: EffectSQLiteBunDatabase, id: number, action: Imp
       } as const
       yield* tx.update(improvements).set(result).where(eq(improvements.id, id))
       yield* tx.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, id))
-      return { ...run, ...result, status: "done" } satisfies Improvement
+      yield* tx.delete(metadataJobs).where(eq(metadataJobs.improvementId, id))
+      return { ...run, ...result, status: "done", preparing: false } satisfies Improvement
     }
     if (run.status === "running" && action !== "start" && (run.control !== "cancel" || action === "cancel")) {
       yield* tx.update(improvements).set({ control: action }).where(eq(improvements.id, id))

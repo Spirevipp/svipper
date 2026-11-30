@@ -57,6 +57,9 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       .handle("sendThreadMessage", ({ params, payload }) =>
         requireLocalRequest.pipe(Effect.andThen(tasks.sendThreadMessage(params.id, payload).pipe(handleTaskStorage))))
       .handle("taskChat", ({ params, query }) => tasks.taskChat(params.id, query.chatId).pipe(handleTaskStorage))
+      .handle("changeTitle", ({ params, payload }) => requireLocalRequest.pipe(Effect.andThen(
+        tasks.changeTitle(params.id, payload).pipe(handleTaskStorage),
+      )))
       .handle("createTaskChat", ({ params, payload }) =>
         tasks.createTaskChat(params.id, payload.requestId).pipe(handleTaskStorage))
       .handle("setTaskChatModel", ({ params, payload }) => requireLocalRequest.pipe(Effect.andThen(

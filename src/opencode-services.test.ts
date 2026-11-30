@@ -9,13 +9,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { InvalidOpenCodeSelection, type Improvement, type ImprovementPendingControl, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget } from "./api"
-import { chatTurnStoreLayer } from "./chat-turn-store"
-import { databaseLayer } from "./db"
+import { ChatTurnStore, chatTurnStoreLayer } from "./chat-turn-store"
+import { Database, databaseLayer } from "./db"
+import { claimMetadata, finishMetadata, readMetadataInput } from "./metadata-store"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { processNextChatTurn } from "./run-chat"
+import { processNextMetadata } from "./run-metadata"
 import { improvementRunnerLayer } from "./run-improvement"
 import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, TaskStore } from "./services"
 import { taskStoreLayer } from "./task-store"
@@ -28,6 +30,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   ready: Effect.void,
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   defaultModel: Effect.succeed(model),
+  generateText: () => Effect.succeed('{"title":"Accessibility check"}'),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
     id: "openai", name: "OpenAI", acceptsKey: true, connection: disconnected, subscription: { available: true, ...disconnected },
@@ -69,6 +72,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
         return {
           id,
           setContext: (text) => Effect.sync(() => { snapshots.push(text) }),
+          setHandoffs: () => Effect.void,
           subscribe: Effect.succeed({
             events: Stream.concat(Stream.succeed("connected" as const), Stream.fromEffect(
               Deferred.await(prompted).pipe(Effect.as("succeeded" as const)),
@@ -81,7 +85,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
       }),
     })) })
     const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(
-      Layer.provide(databaseLayer(join(directory, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
+      Layer.provideMerge(databaseLayer(join(directory, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
       Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
     )
     const first = await Effect.runPromise(Effect.gen(function*() {
@@ -101,7 +105,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
       assert.equal(conversation.messages.length, 2)
       assert.equal(conversation.task.status, "pending")
       return task.id
-    }).pipe(Effect.provide([stores, host])))
+    }).pipe(Effect.provide([stores, host, BunServices.layer])))
     await Effect.runPromise(Effect.gen(function*() {
       const tasks = yield* TaskStore
       yield* tasks.setTaskChatModel(first, first, alternate)
@@ -112,13 +116,17 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
       assert.deepEqual(other.context.summaries, [{ chatId: first, summary: "Remember the design decision." }])
       yield* tasks.sendTaskChatMessage(first, other.chatId, { requestId: crypto.randomUUID(), text: "Check accessibility." })
       yield* processNextChatTurn(root)
+      assert.equal((yield* tasks.taskChat(first, other.chatId)).messages.length, 1)
+      assert.equal(yield* processNextMetadata(join(import.meta.dir, ".."), "tasks"), true)
+      yield* processNextChatTurn(root)
       assert.equal((yield* tasks.taskChat(first, other.chatId)).messages.length, 2)
+      assert.equal((yield* tasks.taskChat(first, other.chatId)).chats.at(-1)?.title, "Accessibility check")
       assert.deepEqual((yield* tasks.taskChat(first, other.chatId)).model, model)
       yield* ProviderSettingsStore.use((providers) => providers.setEnabled(alternate.providerID, false))
       yield* tasks.sendTaskChatMessage(first, first, { requestId: crypto.randomUUID(), text: "This provider is disabled." })
       yield* processNextChatTurn(root)
       assert.equal((yield* tasks.taskChat(first, first)).turnState, "model_unavailable")
-    }).pipe(Effect.provide([stores, host])))
+    }).pipe(Effect.provide([stores, host, BunServices.layer])))
     assert.deepEqual(opens.slice(0, 2), [
       { id: `ses_svipper_${first}`, create: true, model }, { id: `ses_svipper_${first}`, create: false, model: alternate },
     ])
@@ -301,4 +309,150 @@ test("runner interrupts and waits for OpenCode, then starts again with the saved
     })
     assert.equal(closed, 2)
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer())))
+})
+
+test("metadata prepares new requests, preserves manual titles, and carries task summaries in both directions", async () => {
+  const taskRoot = join(import.meta.dir, "..")
+  const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(
+    Layer.provideMerge(databaseLayer(":memory:", join(taskRoot, "drizzle"))),
+    Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
+  )
+  await Effect.runPromise(Effect.gen(function*() {
+    const began = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const generated: string[] = []
+    const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
+      generateText: (prompt, selection) => Effect.gen(function*() {
+        assert.deepEqual(selection, model)
+        if (prompt.includes("Write a preview description")) {
+          if (prompt.includes("Build export with safe defaults")) {
+            yield* Deferred.succeed(began, undefined)
+            yield* Deferred.await(release)
+            return '{"title":"Automatic export title","description":"Build CSV export with safe defaults."}'
+          }
+          assert.match(prompt, /Planner reports the delimiter policy is settled\./)
+          return '{"title":"Check delimiter handling","description":"Verify escaping in CSV fields."}'
+        }
+        if (prompt.includes("Write a task title that describes the overall goal")) {
+          return '{"title":"CSV export"}'
+        }
+        if (prompt.includes("Write a compact handoff")) {
+          const child = prompt.includes("Verified quoting in the parser.")
+          const text = child ? "Verified quoting in the parser." : "Planner reports the delimiter policy is settled."
+          generated.push(text)
+          return JSON.stringify({ summary: text })
+        }
+        return "An invalid response"
+      }),
+    })) })
+    const process = processNextMetadata(taskRoot, "tasks").pipe(Effect.provide(host))
+    const tasks = yield* TaskStore
+    const turns = yield* ChatTurnStore
+    yield* OpenCodeDefaultsStore.use((defaults) => defaults.write({ model }))
+    const alternate = { providerID: "different", id: "work-model", variant: null }
+    const parent = (yield* tasks.createThread({
+      requestId: crypto.randomUUID(), text: "Build export with safe defaults", source: null, model: alternate,
+    })).task
+    assert.equal(yield* turns.claim, undefined)
+    const worker = yield* Effect.forkScoped(process)
+    yield* Deferred.await(began)
+    yield* tasks.changeTitle(parent.id, { title: "Manual export title" })
+    yield* Deferred.succeed(release, undefined)
+    assert.equal(yield* Fiber.join(worker), true)
+    const prepared = yield* tasks.get(parent.id)
+    assert.equal(prepared.title, "Manual export title")
+    assert.equal(prepared.previewDescription, "Build CSV export with safe defaults.")
+    const start = yield* turns.claim
+    assert.ok(start)
+    assert.equal(start.title, "Manual export title")
+    assert.deepEqual(start.model, alternate)
+    assert.equal(start.context.description, prepared.previewDescription)
+    yield* turns.finish(start, { state: "answered", text: "Decided on the delimiter policy." })
+
+    yield* tasks.changeTitle(parent.id, {})
+    yield* process
+    assert.equal((yield* tasks.get(parent.id)).title, "CSV export")
+
+    const child = (yield* tasks.createThread({
+      requestId: crypto.randomUUID(), text: "Check delimiters", source: { id: parent.id, relation: "prerequisite" },
+    })).task
+    assert.equal(yield* turns.claim, undefined)
+    yield* process
+    assert.equal(yield* turns.claim, undefined)
+    yield* process
+    const childTurn = yield* turns.claim
+    assert.ok(childTurn)
+    assert.equal(childTurn.context.sourceTask?.summary?.text, "Planner reports the delimiter policy is settled.")
+    yield* turns.finish(childTurn, { state: "answered", text: "Verified quoting in the parser." })
+
+    const sibling = (yield* tasks.createThread({
+      requestId: crypto.randomUUID(), text: "Check embedded commas", source: { id: parent.id, relation: "follow_up" },
+    })).task
+    yield* process
+    const siblingTurn = yield* turns.claim
+    assert.equal(siblingTurn?.taskId, sibling.id)
+    assert.equal(siblingTurn?.context.sourceTask?.summary?.text, "Planner reports the delimiter policy is settled.")
+    if (siblingTurn !== undefined) yield* turns.finish(siblingTurn, { state: "answered" })
+
+    const finished = yield* tasks.get(child.id)
+    yield* tasks.update({ ...finished, status: "done" }, { id: finished.id, revision: finished.revision })
+    yield* tasks.sendTaskChatMessage(parent.id, parent.id, { requestId: crypto.randomUUID(), text: "Continue with the result." })
+    assert.equal(yield* turns.claim, undefined)
+    yield* process
+    const parentTurn = yield* turns.claim
+    assert.ok(parentTurn)
+    assert.equal(parentTurn.handoffs[0]?.summary.text, "Verified quoting in the parser.")
+    assert.deepEqual((yield* tasks.taskChat(parent.id)).handoffs, parentTurn.handoffs)
+    assert.deepEqual(generated, ["Planner reports the delimiter policy is settled.", "Verified quoting in the parser."])
+    yield* turns.finish(parentTurn, { state: "answered" })
+
+    const chat = yield* tasks.createTaskChat(parent.id, crypto.randomUUID())
+    yield* tasks.sendTaskChatMessage(parent.id, chat.chatId, {
+      requestId: crypto.randomUUID(), text: "Investigate quoted newlines",
+    })
+    assert.equal(yield* turns.claim, undefined)
+    yield* process
+    assert.equal((yield* tasks.taskChat(parent.id, chat.chatId)).chats.at(-1)?.title, "Investigate quoted newlines")
+    yield* tasks.changeTitle(parent.id, { chatId: chat.chatId, title: "Manual chat title" })
+    yield* tasks.changeTitle(parent.id, { chatId: chat.chatId })
+    yield* process
+    assert.equal((yield* tasks.taskChat(parent.id, chat.chatId)).chats.at(-1)?.title, "Manual chat title")
+  }).pipe(Effect.scoped, Effect.provide([stores, BunServices.layer])))
+})
+
+test("an expired preparation lease is recovered across database reopen and fences the old result", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "svipper-metadata-lease-"))
+  const stores = taskStoreLayer.pipe(
+    Layer.provideMerge(databaseLayer(join(folder, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
+    Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
+  )
+  try {
+    await Effect.runPromise(Effect.gen(function*() {
+      const { task, job, input } = yield* Effect.gen(function*() {
+        const db = yield* Database
+        const tasks = yield* TaskStore
+        const { task } = yield* tasks.createThread({ requestId: crypto.randomUUID(), text: "Create a task", source: null })
+        const job = yield* claimMetadata(db, "tasks")
+        assert.ok(job)
+        return { task, job, input: yield* readMetadataInput(db, job) }
+      }).pipe(Effect.provide(stores))
+
+      yield* Effect.gen(function*() {
+        const db = yield* Database
+        const tasks = yield* TaskStore
+        assert.equal(yield* claimMetadata(db, "tasks"), undefined)
+        yield* TestClock.adjust("25 seconds")
+        const recovered = yield* claimMetadata(db, "tasks")
+        assert.equal(recovered?.attempt, job.attempt + 1)
+        yield* finishMetadata(db, job, input, { title: "Stale title" })
+        assert.equal((yield* tasks.get(task.id)).title, task.title)
+        assert.ok(recovered)
+        yield* finishMetadata(db, recovered, input, { title: "Recovered title", description: "A prepared task." })
+        assert.equal((yield* tasks.get(task.id)).title, "Recovered title")
+        assert.equal(yield* claimMetadata(db, "tasks"), undefined)
+      }).pipe(Effect.provide(stores))
+    }).pipe(Effect.provide(TestClock.layer())))
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
 })

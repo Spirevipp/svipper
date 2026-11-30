@@ -1,11 +1,12 @@
-import { and, asc, eq, exists, inArray, isNull, lte, notExists, sql } from "drizzle-orm"
+import { and, asc, eq, exists, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Clock, Context, Effect, Layer } from "effect"
 
-import { ThreadTextLimit, type ChatContext, type ChatTurnState, type OpenCodeModel, type ThreadMessage } from "./api"
+import { ThreadTextLimit, type ChatContext, type ChatTurnState, type OpenCodeModel, type TaskHandoff, type ThreadMessage } from "./api"
 import { Database, mapStorageError } from "./db"
-import { taskChats, taskDependencies, tasks, threadMessages } from "./schema"
+import { pendingHandoffs, pendingMetadata, readHandoffs } from "./metadata-store"
+import { metadataJobs, taskChats, taskDependencies, tasks, threadMessages } from "./schema"
 import type { StorageError } from "./services"
 
 type Reader = Pick<EffectSQLiteBunDatabase, "select">
@@ -19,6 +20,7 @@ export type ChatTurn = {
   readonly chatId: string
   readonly sessionId: string | null
   readonly context: ChatContext
+  readonly handoffs: readonly TaskHandoff[]
   readonly model: OpenCodeModel | null
   readonly text: string
 }
@@ -64,14 +66,18 @@ const claimTurn = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect
     chatId: taskChats.id, context: taskChats.context, sessionId: taskChats.sessionId, text: threadMessages.text, model: taskChats.model,
   }).from(threadMessages).innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).innerJoin(tasks, eq(tasks.id, taskChats.taskId))
     .where(and(eq(threadMessages.agentState, "queued"), sql`${tasks.status} not in ('done', 'blocked')`,
-      notExists(unmetChatPrerequisites(tx, tasks.id)), notExists(runningForTask(tx))))
+      notExists(unmetChatPrerequisites(tx, tasks.id)), notExists(runningForTask(tx)),
+      notExists(pendingMetadata(tx, or(
+        and(eq(metadataJobs.taskId, tasks.id), eq(metadataJobs.kind, "new_task")),
+        and(eq(metadataJobs.chatId, taskChats.id), eq(metadataJobs.kind, "chat_title"), isNull(taskChats.sessionId)),
+      ))), notExists(pendingHandoffs(tx, tasks.id))))
     .orderBy(asc(threadMessages.id)).limit(1)
   if (turn === undefined) return undefined
   yield* tx.update(threadMessages).set({ agentState: "running", agentLeaseUntil: now + leaseDuration })
     .where(eq(threadMessages.id, turn.id))
   yield* tx.update(tasks).set({ status: "in_progress", updatedAt: now, revision: sql`${tasks.revision} + 1` })
     .where(and(eq(tasks.id, turn.taskId), sql`${tasks.status} <> 'in_progress'`))
-  return turn
+  return { ...turn, handoffs: yield* readHandoffs(tx, turn.taskId) }
 }))
 
 const recoverTurns = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect.gen(function*() {

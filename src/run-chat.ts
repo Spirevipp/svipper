@@ -58,10 +58,19 @@ const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
         JSON.stringify({
           description: turn.context.description,
           previousChatSummaries: turn.context.summaries,
+          sourceTask: turn.context.sourceTask,
           earlierMessages: history.map(({ role, text }) => ({ role, text: text.slice(0, 3000) })),
         }, null, 2),
       ].join("\n\n"))
       yield* store.bindSession(turn, session.id)
+    }
+    if (turn.sessionId !== null || turn.handoffs.length > 0) {
+      yield* session.setHandoffs(turn.handoffs.length === 0 ? "" : [
+        "The following saved handoffs from completed child tasks are background for the current user request.",
+        JSON.stringify(turn.handoffs.slice(-12).map(({ taskId, title, summary }) => ({
+          taskId, title, summary: summary.text,
+        }))),
+      ].join("\n\n"))
     }
     return (yield* store.renew(turn)) ? yield* send(session, turn) : interrupted
   }).pipe(Effect.scoped)

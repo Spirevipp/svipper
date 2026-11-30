@@ -36,7 +36,7 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
         }
       }
       const session = yield* request.sessionId === null
-        ? client.createSession({ title: `Svipper Improve #${request.id}`, model: model ?? undefined })
+        ? client.createSession({ title: request.title ?? `Svipper Improve #${request.id}`, model: model ?? undefined })
         : client.openSession(request.sessionId)
       const stopSession = session.interrupt.pipe(
         Effect.andThen(session.wait),

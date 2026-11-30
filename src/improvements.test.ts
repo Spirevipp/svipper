@@ -11,22 +11,33 @@ import {
   AgentRunManagedByImprove, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementControlConflict,
   ImprovementNotFailed, ImprovementNotFound, ImprovementOrderConflict,
 } from "./api"
-import { databaseLayer } from "./db"
+import { Database, databaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
+import { claimMetadata, finishMetadata, readMetadataInput } from "./metadata-store"
 import { processNextImprovement } from "./run-improvement"
 import { AgentQueue, ImprovementRunner, ImprovementStore } from "./services"
 
 const migrations = join(import.meta.dir, "..", "drizzle")
 
 const storesLayer = (filename: string) => Layer.merge(agentQueueLayer, improvementStoreLayer).pipe(
-  Layer.provide(databaseLayer(filename, migrations)),
+  Layer.provideMerge(databaseLayer(filename, migrations)),
   Layer.provide(SecureRandom.layerWebCrypto),
 )
+
+const prepareQueuedTitles = Effect.gen(function*() {
+  const db = yield* Database
+  for (;;) {
+    const job = yield* claimMetadata(db, "improve")
+    if (job === undefined) return
+    const input = yield* readMetadataInput(db, job)
+    yield* finishMetadata(db, job, input, { title: "Prepared Improve title" })
+  }
+})
 
 const processWith = (run: ImprovementRunner["Service"]["run"]) =>
   processNextImprovement.pipe(Effect.provide(Layer.mock(ImprovementRunner, { run })))
 
-const withDatabase = <A, E>(program: Effect.Effect<A, E, AgentQueue | ImprovementStore>) =>
+const withDatabase = <A, E>(program: Effect.Effect<A, E, AgentQueue | ImprovementStore | Database>) =>
   Effect.runPromise(program.pipe(
     Effect.provide(storesLayer(":memory:")),
     Effect.provide(BunServices.layer),
@@ -50,6 +61,8 @@ test("Improve submissions are idempotent and share the FIFO BUILD slot", async (
     yield* queue.complete(earlier.id)
 
     expect(yield* queue.claim("BUILD")).toBeNull()
+    expect(yield* store.claim).toBeNull()
+    yield* prepareQueuedTitles
     const started = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
     const worker = yield* Effect.forkScoped(processWith((run, recordSession) => Effect.gen(function*() {
@@ -78,6 +91,7 @@ test("a stopped Improve worker records interruption without rerunning the prompt
     const queue = yield* AgentQueue
     const store = yield* ImprovementStore
     yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Improve graph layout." })
+    yield* prepareQueuedTitles
     const started = yield* Deferred.make<void>()
     const worker = yield* Effect.forkScoped(processWith(
       () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
@@ -98,6 +112,7 @@ test("identical prompts cannot queue concurrently and may be submitted again aft
     const first = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt })
     const enqueueAgain = store.enqueue({ requestId: crypto.randomUUID(), prompt })
     expect(yield* Effect.flip(enqueueAgain)).toEqual(new ImprovementAlreadyQueued({ id: first.id }))
+    yield* prepareQueuedTitles
     expect((yield* store.claim)?.id).toBe(first.id)
     expect(yield* Effect.flip(enqueueAgain)).toEqual(new ImprovementAlreadyQueued({ id: first.id }))
     yield* store.finish(first.id, "failed", "Retry after updating settings.")
@@ -123,6 +138,7 @@ test("retrying a failed run creates one new queue entry across connections", asy
       })
       expect(yield* Effect.flip(first.retry(original.id))).toBeInstanceOf(ImprovementNotFailed)
       expect(yield* Effect.flip(first.retry(original.id + 1))).toBeInstanceOf(ImprovementNotFound)
+      yield* prepareQueuedTitles.pipe(Effect.provideService(Database, Context.get(firstContext, Database)))
       yield* processWith((_request, recordSession) => recordSession("ses_failed").pipe(
         Effect.as({ outcome: "failed", detail: "Model unavailable." }),
       )).pipe(Effect.provideService(ImprovementStore, first))
@@ -173,6 +189,7 @@ test("a persisted reorder changes Improve claim order while keeping external BUI
       expect((yield* store.reorder({ expected, order })).map((run) => run.id)).toEqual(order)
       expect(yield* Effect.flip(store.reorder({ expected, order }))).toBeInstanceOf(ImprovementOrderConflict)
 
+      yield* prepareQueuedTitles.pipe(Effect.provideService(Database, Context.get(first, Database)))
       const worker = Context.get(yield* Layer.build(storesLayer(filename)), ImprovementStore)
       expect((yield* worker.claim)?.id).toBe(b.id)
       expect(yield* Effect.flip(store.reorder({ expected: order, order: expected })))
@@ -194,6 +211,7 @@ test("stop preserves the session and releases the slot only after the worker fin
     const input = (prompt: string) => ({ requestId: crypto.randomUUID(), prompt })
     const first = yield* store.enqueue(input("Resume this change"))
     const next = yield* store.enqueue(input("Another change"))
+    yield* prepareQueuedTitles
     expect((yield* store.claim)?.id).toBe(first.id)
     yield* store.recordSession(first.id, "session-existing")
     expect(yield* store.control(first.id, "stop")).toMatchObject({ status: "running", control: "stop" })
@@ -219,6 +237,7 @@ test("cancel removes queued jobs and takes precedence over a pending stop", asyn
     const queued = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Queued change" })
     const cancelled = { status: "done", outcome: "cancelled", control: null } as const
     expect(yield* store.control(queued.id, "cancel")).toMatchObject(cancelled)
+    yield* prepareQueuedTitles
     expect((yield* store.claim)?.id).toBe(running.id)
     yield* store.control(running.id, "stop")
     expect(yield* store.control(running.id, "cancel")).toMatchObject({ status: "running", control: "cancel" })

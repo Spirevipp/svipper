@@ -3,7 +3,8 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Effect, Layer } from "effect"
 
 import { AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning, type AgentRunKind } from "./api"
-import { agentRuns, improvements } from "./schema"
+import { pendingMetadata } from "./metadata-store"
+import { agentRuns, improvements, metadataJobs } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { AgentQueue } from "./services"
 
@@ -36,10 +37,11 @@ export const claimAgentRun = Effect.fn("claimAgentRun")(function*(
   const improveRequest = db.select({ id: improvements.id }).from(improvements)
     .where(eq(improvements.id, next))
   const owned = owner === "improve" ? exists(improveRequest) : notExists(improveRequest)
+  const prepared = owner === "improve" ? notExists(pendingMetadata(db, eq(metadataJobs.improvementId, agentRuns.id))) : undefined
 
   // Selection, slot check, and status change happen under the same SQLite write lock.
   const run = yield* db.update(agentRuns).set({ status: "running" })
-    .where(and(eq(agentRuns.id, next), buildSlotAvailable, owned)).returning(runFields).get()
+    .where(and(eq(agentRuns.id, next), buildSlotAvailable, owned, prepared)).returning(runFields).get()
   return run ?? null
 })
 

@@ -9,8 +9,20 @@ export const TaskPriority = Schema.Literals(["low", "normal", "high"])
 
 const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 const TaskDescription = Schema.String.check(Schema.isMaxLength(10_000))
+export const Title = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160))
+export const SavedTaskSummary = Schema.Struct({
+  text: Schema.String, throughMessageId: Schema.Int, generatedAt: Schema.Int,
+})
+export type SavedTaskSummary = typeof SavedTaskSummary.Type
+export const TaskHandoff = Schema.Struct({ taskId: TaskId, title: Title, summary: SavedTaskSummary })
+export type TaskHandoff = typeof TaskHandoff.Type
+export const TitleChange = Schema.Struct({
+  chatId: Schema.optionalKey(TaskId),
+  title: Schema.optionalKey(Title),
+})
+export type TitleChange = typeof TitleChange.Type
 const TaskFields = {
-  title: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160)),
+  title: Title,
   description: TaskDescription,
   status: TaskStatus,
   priority: TaskPriority,
@@ -30,6 +42,9 @@ export const Task = Schema.Struct({
   ...TaskFields,
   id: TaskId,
   sourceTaskId: Schema.NullOr(TaskId),
+  previewDescription: Schema.optionalKey(Schema.NullOr(TaskDescription)),
+  summary: Schema.optionalKey(Schema.NullOr(SavedTaskSummary)),
+  metadataPending: Schema.optionalKey(Schema.Boolean),
   revision: Revision,
   createdAt: Schema.Int,
   updatedAt: Schema.Int,
@@ -77,6 +92,7 @@ export type TaskChatActivity = typeof TaskChatActivity.Type
 export const ChatContext = Schema.Struct({
   description: TaskDescription,
   summaries: Schema.Array(Schema.Struct({ chatId: TaskId, summary: Schema.String })),
+  sourceTask: Schema.optionalKey(Schema.Struct({ taskId: TaskId, title: Title, description: TaskDescription, summary: Schema.NullOr(SavedTaskSummary) })),
 })
 export type ChatContext = typeof ChatContext.Type
 export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted", "model_unavailable"])
@@ -89,6 +105,8 @@ export const TaskConversation = Schema.Struct({
   model: ChatModel,
   messages: Schema.Array(ThreadMessage),
   turnState: Schema.NullOr(ChatTurnState),
+  metadataPending: Schema.optionalKey(Schema.Boolean),
+  handoffs: Schema.optionalKey(Schema.Array(TaskHandoff)),
 })
 export type TaskConversation = typeof TaskConversation.Type
 
@@ -140,6 +158,8 @@ export const Improvement = Schema.Struct({
   ...ImprovementInput.fields,
   id: AgentRunId,
   retryOf: Schema.NullOr(AgentRunId),
+  title: Schema.optionalKey(Schema.NullOr(Title)),
+  preparing: Schema.optionalKey(Schema.Boolean),
   status: AgentRunStatus,
   queuePosition: AgentRunId,
   control: Schema.NullOr(ImprovementPendingControl),
@@ -336,6 +356,13 @@ export const Api = HttpApi.make("Svipper").add(
       payload: Schema.Struct({ model: ChatModel }),
       success: HttpApiSchema.NoContent,
       error: [ChatNotFound, InvalidOpenCodeSelection, Unavailable, HttpApiError.Forbidden],
+    }),
+    HttpApiEndpoint.post("changeTitle", "/api/tasks/:id/metadata/title", {
+      headers: ChatIntent,
+      params: TaskPath,
+      payload: TitleChange,
+      success: HttpApiSchema.NoContent,
+      error: [TaskNotFound, ChatNotFound, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.post("sendTaskChatMessage", "/api/tasks/:id/chats/:chatId/messages", {
       headers: ChatIntent,

@@ -8,18 +8,24 @@ import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { improvementRunnerLayer } from "./run-improvement"
+import { runMetadataWorker } from "./run-metadata"
 import { runWorker } from "./worker"
 
 const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
   const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
-    .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
+    .pipe(Layer.provideMerge(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
+  const args = Bun.argv.slice(2)
+  const host = openCodeHostLayer(root)
   const worker = improvementRunnerLayer(root).pipe(
-    Layer.provide(openCodeHostLayer(root)),
+    Layer.provideMerge(host),
     Layer.provideMerge(stores),
   )
-  yield* runWorker(Bun.argv.slice(2), root).pipe(Effect.provide(worker))
+  yield* Effect.gen(function*() {
+    if (args.length === 0) yield* Effect.forkScoped(runMetadataWorker(root, "improve"))
+    yield* runWorker(args, root)
+  }).pipe(Effect.scoped, Effect.provide(worker))
 }).pipe(Effect.provide(BunServices.layer))
 
 BunRuntime.runMain(program)

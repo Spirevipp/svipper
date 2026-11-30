@@ -16,6 +16,7 @@ import { openCodeHostLayer } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { runChatWorker } from "./run-chat"
+import { runMetadataWorker } from "./run-metadata"
 import { taskStoreLayer } from "./task-store"
 
 const hostname = "127.0.0.1"
@@ -35,10 +36,12 @@ const program = Effect.gen(function*() {
   const stores = Layer.mergeAll(
     storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer, chatTurnStoreLayer,
   )
-    .pipe(Layer.provide(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
+    .pipe(Layer.provideMerge(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
   const openCode = openCodeHostLayer(root)
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
-  const chats = Layer.effectDiscard(Effect.forkScoped(runChatWorker(root))).pipe(Layer.provide([stores, openCode]))
+  const chats = Layer.effectDiscard(Effect.all([
+    Effect.forkScoped(runChatWorker(root)), Effect.forkScoped(runMetadataWorker(root, "tasks")),
+  ])).pipe(Layer.provide([stores, openCode]))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(httpHandlers),
     Layer.provide([stores, settings, chats]),

@@ -8,7 +8,7 @@ import type {
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
   ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
   TaskConflict, TaskConversation, TaskInput,
-  TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput,
+  TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput, TitleChange,
 } from "./api"
 
 export class StorageError extends Data.TaggedError("StorageError")<{ readonly cause: unknown }> {}
@@ -32,6 +32,8 @@ export class TaskStore extends Context.Service<TaskStore, {
     Effect.Effect<ThreadMessage, StorageError | TaskNotFound | ThreadConflict>
   readonly taskChat: (id: string, chatId?: string) =>
     Effect.Effect<TaskConversation, StorageError | TaskNotFound | ChatNotFound>
+  readonly changeTitle: (id: string, change: TitleChange) =>
+    Effect.Effect<void, StorageError | TaskNotFound | ChatNotFound>
   readonly createTaskChat: (id: string, requestId: string) =>
     Effect.Effect<TaskConversation, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
   readonly setTaskChatModel: (id: string, chatId: string, model: OpenCodeModel | null) =>

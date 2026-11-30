@@ -1,14 +1,17 @@
-import { and, asc, desc, eq, inArray, isNotNull, like, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, like, or, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
 import {
   ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type NewThread, type OpenCodeModel, type Task, type TaskInput,
-  type ThreadMessage, type ThreadMessageInput,
+  type ThreadMessage, type ThreadMessageInput, type TitleChange,
 } from "./api"
 import { activeChatTurnStates, interruptTaskChatTurns, unmetChatPrerequisites } from "./chat-turn-store"
-import { taskChats, taskDependencies, taskTags, tasks, threadMessages } from "./schema"
+import {
+  keepManualTaskTitle, latestTaskMessage, openingMessage, pendingHandoffs, pendingMetadata, queueMetadata, readHandoffs, temporaryTitle,
+} from "./metadata-store"
+import { metadataJobs, taskChats, taskDependencies, taskTags, tasks, threadMessages } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { readOpenCodeDefaults } from "./opencode-defaults"
 import { TaskStore } from "./services"
@@ -16,10 +19,11 @@ import { TaskStore } from "./services"
 type TaskReader = Pick<EffectSQLiteBunDatabase, "select">
 type TaskRow = typeof tasks.$inferSelect
 
-const toTask = (row: TaskRow, tags: readonly string[], prerequisites: readonly string[]): Task => ({
+const toTask = (row: TaskRow, tags: readonly string[], prerequisites: readonly string[], metadataPending = false): Task => ({
   ...row,
   tags: tags.toSorted(),
   prerequisiteIds: prerequisites.toSorted(),
+  metadataPending,
 })
 
 const readTasks = Effect.fn("readTasks")(function*(db: TaskReader, id?: string) {
@@ -32,13 +36,16 @@ const readTasks = Effect.fn("readTasks")(function*(db: TaskReader, id?: string) 
     .where(id === undefined ? undefined : eq(taskTags.taskId, id))
   const prerequisites = yield* db.select().from(taskDependencies)
     .where(id === undefined ? undefined : eq(taskDependencies.taskId, id))
+  const metadata = yield* db.select({ taskId: metadataJobs.taskId, chatOwnerId: taskChats.taskId }).from(metadataJobs)
+    .leftJoin(taskChats, eq(metadataJobs.chatId, taskChats.id))
+    .where(id === undefined ? undefined : or(eq(metadataJobs.taskId, id), eq(taskChats.taskId, id)))
+  const pendingTasks = new Set(metadata.map(({ taskId, chatOwnerId }) => taskId ?? chatOwnerId))
   const tagsByTask = Map.groupBy(tags, (tag) => tag.taskId)
   const prerequisitesByTask = Map.groupBy(prerequisites, (dependency) => dependency.taskId)
 
   return rows.map((row) => toTask(
-    row,
-    tagsByTask.get(row.id)?.map(({ tag }) => tag) ?? [],
-    prerequisitesByTask.get(row.id)?.map(({ prerequisiteId }) => prerequisiteId) ?? [],
+    row, tagsByTask.get(row.id)?.map(({ tag }) => tag) ?? [],
+    prerequisitesByTask.get(row.id)?.map(({ prerequisiteId }) => prerequisiteId) ?? [], pendingTasks.has(row.id),
   ))
 })
 
@@ -110,7 +117,12 @@ const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: Tas
   const latestTurn = yield* db.select({ state: threadMessages.agentState }).from(threadMessages)
     .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState)))
     .orderBy(desc(inArray(threadMessages.agentState, activeChatTurnStates)), desc(threadMessages.id)).limit(1).get()
-  return { task, chats, chatId, context, model, messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null }
+  const metadata = yield* pendingMetadata(db, or(eq(metadataJobs.taskId, id), eq(metadataJobs.chatId, chatId))).limit(1).get()
+  const handoffPending = (yield* pendingHandoffs(db, id).limit(1).get()) !== undefined
+  return {
+    task, chats, chatId, context, model, messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null,
+    metadataPending: metadata !== undefined || handoffPending, handoffs: yield* readHandoffs(db, id),
+  }
 })
 
 const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: string) =>
@@ -134,7 +146,7 @@ const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: stri
     const now = yield* Clock.currentTimeMillis
     yield* tx.insert(taskChats).values({
       id: requestId, taskId: id, createdAt: Math.max(now, (previous.at(-1)?.createdAt ?? 0) + 1),
-      context: { description: task.description, summaries },
+      context: { description: task.description || task.previewDescription || "", summaries },
       model: (yield* readOpenCodeDefaults(tx)).model,
     })
     return yield* readTaskConversation(tx, id, requestId)
@@ -158,14 +170,19 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.trans
     return yield* new ThreadConflict({ reason: "prerequisite_limit" })
   }
   const now = yield* Clock.currentTimeMillis
-  const words = Array.from(input.text.replace(/\s+/gu, " "))
-  const title = words.length > 80 ? `${words.slice(0, 79).join("")}…` : words.join("")
   const task = yield* tx.insert(tasks).values({
-    id, title, sourceTaskId: sourceTask?.id ?? null, createdAt: now, updatedAt: now,
+    id, title: temporaryTitle(input.text, 80), sourceTaskId: sourceTask?.id ?? null, createdAt: now, updatedAt: now,
   }).returning().get()
   if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
   yield* insertInitialChat(tx, task, input.model === undefined ? (yield* readOpenCodeDefaults(tx)).model : input.model)
   yield* insertMessage(tx, id, input, now)
+  if (sourceTask !== null) {
+    const latest = yield* latestTaskMessage(tx, sourceTask.id)
+    if (latest !== undefined && (sourceTask.summary?.throughMessageId ?? 0) < latest.id) {
+      yield* queueMetadata(tx, { kind: "task_summary", taskId: sourceTask.id })
+    }
+  }
+  yield* queueMetadata(tx, { kind: "new_task", taskId: id })
 
   const prerequisites = source?.relation === "dependent" ? [source.id] : []
   if (source?.relation === "dependent") {
@@ -174,9 +191,9 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.trans
   if (source?.relation === "prerequisite") {
     yield* tx.insert(taskDependencies).values({ taskId: source.id, prerequisiteId: id })
     yield* tx.update(tasks).set({ revision: sql`${tasks.revision} + 1`, updatedAt: now }).where(eq(tasks.id, source.id))
-    return { task: toTask(task, [], []), sourceTask: yield* requireTask(tx, source.id) }
+    return { task: toTask(task, [], [], true), sourceTask: yield* requireTask(tx, source.id) }
   }
-  return { task: toTask(task, [], prerequisites), sourceTask }
+  return { task: toTask(task, [], prerequisites, true), sourceTask: sourceTask === null ? null : yield* requireTask(tx, sourceTask.id) }
 }))
 
 const sendThreadMessage = (db: EffectSQLiteBunDatabase, id: string, chatId: string, input: ThreadMessageInput) =>
@@ -191,7 +208,33 @@ const sendThreadMessage = (db: EffectSQLiteBunDatabase, id: string, chatId: stri
     if (task.status === "done") return yield* new ThreadConflict({ reason: "complete" })
     const unmet = yield* unmetChatPrerequisites(tx, id).limit(1)
     if (task.status === "blocked" || unmet.length > 0) return yield* new ThreadConflict({ reason: "blocked" })
+    if (chatId !== id) {
+      const chat = yield* tx.select({ title: taskChats.title }).from(taskChats).where(eq(taskChats.id, chatId)).get()
+      if (chat?.title === null && (yield* openingMessage(tx, chatId)) === undefined) {
+        yield* queueMetadata(tx, { kind: "chat_title", chatId })
+      }
+    }
     return yield* insertMessage(tx, chatId, input, yield* Clock.currentTimeMillis)
+  }))
+
+const changeTitle = (db: EffectSQLiteBunDatabase, id: string, { chatId, title }: TitleChange) =>
+  db.transaction((tx) => Effect.gen(function*() {
+    yield* requireTask(tx, id)
+    if (chatId !== undefined) {
+      yield* requireChat(tx, id, chatId)
+      if (title !== undefined) {
+        yield* tx.delete(metadataJobs).where(eq(metadataJobs.chatId, chatId))
+        yield* tx.update(taskChats).set({ title }).where(eq(taskChats.id, chatId))
+      } else if ((yield* openingMessage(tx, chatId)) !== undefined) {
+        yield* queueMetadata(tx, { kind: "chat_title", chatId }, true)
+      }
+    } else {
+      yield* keepManualTaskTitle(tx, id)
+      if (title !== undefined) {
+        yield* tx.update(tasks).set({ title, updatedAt: yield* Clock.currentTimeMillis, revision: sql`${tasks.revision} + 1` })
+          .where(eq(tasks.id, id))
+      } else yield* queueMetadata(tx, { kind: "task_title", taskId: id }, true)
+    }
   }))
 
 const saveTask = (
@@ -202,8 +245,8 @@ const saveTask = (
 ) => db.transaction((tx) => Effect.gen(function*() {
   const id = edit?.id ?? (yield* newId)
   const now = yield* Clock.currentTimeMillis
-  const beforePause = edit !== undefined && input.status === "pending"
-    ? yield* tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, id)).get() : undefined
+  const beforeEdit = edit === undefined ? undefined
+    : yield* tx.select({ status: tasks.status, title: tasks.title }).from(tasks).where(eq(tasks.id, id)).get()
   const values = {
     title: input.title,
     description: input.description,
@@ -246,10 +289,14 @@ const saveTask = (
   if (edit === undefined) {
     yield* insertInitialChat(tx, row)
   } else {
+    if (beforeEdit?.title !== input.title) yield* keepManualTaskTitle(tx, id)
+    if (input.status === "done" && beforeEdit?.status !== "done") {
+      yield* queueMetadata(tx, { kind: "task_summary", taskId: id }, true)
+    }
     yield* tx.delete(taskTags).where(eq(taskTags.taskId, id))
     yield* tx.delete(taskDependencies).where(eq(taskDependencies.taskId, id))
     if (input.status === "done" || input.status === "blocked"
-      || beforePause?.status === "in_progress" || beforePause?.status === "waiting_on_input") {
+      || (input.status === "pending" && (beforeEdit?.status === "in_progress" || beforeEdit?.status === "waiting_on_input"))) {
       yield* interruptTaskChatTurns(tx, id)
     }
   }
@@ -257,7 +304,7 @@ const saveTask = (
   if (prerequisites.length > 0) {
     yield* tx.insert(taskDependencies).values(prerequisites.map((prerequisiteId) => ({ taskId: id, prerequisiteId })))
   }
-  return toTask(row, tags, prerequisites)
+  return yield* requireTask(tx, id)
 }))
 
 const removeTask = (db: EffectSQLiteBunDatabase, id: string, revision: number) =>
@@ -293,6 +340,7 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
       Effect.catchTag("ChatNotFound", () => Effect.fail(new TaskNotFound({ id }))),
     ),
     taskChat: (id, chatId) => mapStorageError(db.transaction((tx) => readTaskConversation(tx, id, chatId))),
+    changeTitle: (id, change) => mapStorageError(changeTitle(db, id, change)),
     createTaskChat: (id, requestId) => mapStorageError(createTaskChat(db, id, requestId)),
     setTaskChatModel: (id, chatId, model) => mapStorageError(Effect.gen(function*() {
       const chat = yield* db.update(taskChats).set({ model }).where(and(eq(taskChats.taskId, id), eq(taskChats.id, chatId)))

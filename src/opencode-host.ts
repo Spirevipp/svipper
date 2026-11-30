@@ -33,6 +33,7 @@ export interface OpenCodeSession {
 
 export interface OpenCodeChatSession extends OpenCodeSession {
   readonly setContext: (text: string) => Effect.Effect<void, OpenCodeError>
+  readonly setHandoffs: (text: string) => Effect.Effect<void, OpenCodeError>
   readonly replyTo: (messageId: string) => Effect.Effect<string, OpenCodeError>
 }
 
@@ -40,6 +41,7 @@ export interface OpenCodeLocation {
   readonly ready: Effect.Effect<void, OpenCodeError>
   readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
   readonly defaultModel: Effect.Effect<OpenCodeModel | null, OpenCodeError>
+  readonly generateText: (prompt: string, model: OpenCodeModel) => Effect.Effect<string, OpenCodeError>
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
   readonly integrations: Effect.Effect<readonly OpenCodeProvider[], OpenCodeError>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) => Effect.Effect<void, OpenCodeError>
@@ -180,6 +182,9 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
   setContext: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
     sessionID, key: "svipper-task-context", value: text,
   }, { signal })),
+  setHandoffs: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
+    sessionID, key: "svipper-task-handoffs", value: text,
+  }, { signal })),
   replyTo: (messageId) => sdk(async (signal) => {
     const reply: string[] = []
     let cursor: string | undefined
@@ -231,6 +236,9 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
     defaultModel: sdk((signal) => client.model.default({ location }, { signal })).pipe(
       Effect.map(({ data }) => data === null ? null : { id: data.id, providerID: data.providerID, variant: null }),
     ),
+    generateText: (prompt, model) => sdk((signal) =>
+      client.experimental.generate.text({ prompt, model: sdkModel(model) }, { signal }))
+      .pipe(Effect.map(({ text }) => text)),
     providers: sdk((signal) => client.provider.list({ location }, { signal })).pipe(
       Effect.map(({ data }) => data.map(({ id, name }) => ({ id, name }))),
     ),

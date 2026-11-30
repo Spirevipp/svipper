@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatTurnState, type ChatContext, type OpenCodeModel } from "./api"
+import { ChatTurnState, type ChatContext, type OpenCodeModel, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
   sourceTaskId: text("source_task_id").references((): AnySQLiteColumn => tasks.id, { onDelete: "set null" }),
   title: text().notNull(),
   description: text().notNull().default(""),
+  previewDescription: text("preview_description"),
+  summary: text({ mode: "json" }).$type<SavedTaskSummary>(),
   status: text({ enum: ["todo", "pending", "in_progress", "blocked", "waiting_on_input", "done"] }).notNull().default("todo"),
   priority: text({ enum: ["low", "normal", "high"] }).notNull().default("normal"),
   revision: integer().notNull().default(1),
@@ -85,6 +87,7 @@ export const improvements = sqliteTable("improvements", {
   retryOf: integer("retry_of").references((): AnySQLiteColumn => improvements.id),
   requestId: text("request_id").notNull().unique(),
   prompt: text().notNull(),
+  title: text(),
   model: text({ mode: "json" }).$type<OpenCodeModel>(),
   queuedAt: integer("queued_at").notNull(),
   sessionId: text("session_id"),
@@ -97,6 +100,26 @@ export const improvements = sqliteTable("improvements", {
   check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
   check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted', 'skipped', 'stopped', 'cancelled')`),
   check("improvements_valid_control", sql`${improvement.control} in ('stop', 'cancel')`),
+])
+
+export const metadataKinds = ["new_task", "task_title", "chat_title", "improve_title", "task_summary"] as const
+export type MetadataKind = (typeof metadataKinds)[number]
+
+export const metadataJobs = sqliteTable("metadata_jobs", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  key: text().notNull().unique(),
+  kind: text({ enum: metadataKinds }).notNull(),
+  taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+  chatId: text("chat_id").references(() => taskChats.id, { onDelete: "cascade" }),
+  improvementId: integer("improvement_id").references(() => improvements.id, { onDelete: "cascade" }),
+  leaseUntil: integer("lease_until"),
+  attempt: integer().notNull().default(0),
+  writeTitle: integer("write_title", { mode: "boolean" }).notNull().default(true),
+  regeneration: integer({ mode: "boolean" }).notNull().default(false),
+}, (job) => [
+  index("metadata_jobs_by_task").on(job.taskId, job.kind),
+  index("metadata_jobs_by_chat").on(job.chatId),
+  index("metadata_jobs_by_improvement").on(job.improvementId),
 ])
 
 export const opencodeSettings = sqliteTable("opencode_settings", {
