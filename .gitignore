@@ -1,4 +1,5 @@
 /node_modules/
 /dist/
 /.svipper/
+/.svipper-testing/
 svipper-override.json
