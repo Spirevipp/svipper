@@ -380,6 +380,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                 h.Key(page),
                 h.Class("app__tab"),
                 h.Type("button"),
+                h.AriaLabel(pages[page].label),
                 h.AriaPressed(String(model.page === page)),
                 h.OnClick(Message.SelectedPage({ page })),
               ], [
@@ -389,7 +390,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                   h.Xmlns("http://www.w3.org/2000/svg"),
                   h.ViewBox("0 0 24 24"),
                 ], [h.path([h.D(pages[page].icon)])]),
-                pages[page].label,
+                h.span([h.Class("app__tab-label")], [pages[page].label]),
               ]))),
             themeToggle(model, h),
           ]),
