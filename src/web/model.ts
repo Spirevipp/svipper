@@ -20,6 +20,13 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type
 
 export const Theme = Schema.Literals(["dark", "light"])
+export const ThemeMode = Schema.Literals([...Theme.literals, "auto"])
+export const ThemeName = Schema.Literals(["svipper-default"])
+export const ThemePreferences = Schema.Struct({
+  mode: ThemeMode,
+  themes: Schema.Struct({ light: ThemeName, dark: ThemeName }),
+})
+export type ThemePreferences = typeof ThemePreferences.Type
 export const Page = Schema.Literals(["new", "tasks", "graph", "improve", "settings"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 export const SetupStep = Schema.Literals(["connections", "models", "projects", "layout"])
@@ -98,7 +105,8 @@ export const taskDraft = (task: Task): Draft => ({
 })
 
 export const Model = Schema.Struct({
-  theme: Theme,
+  theme: ThemePreferences,
+  systemTheme: Theme,
   page: Page,
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
@@ -165,6 +173,7 @@ export const Message = defineMessageUnion({
   StoredPreferredProject: {},
   TrackedTabIndicator: {},
   MountedSearchSelect: {},
+  MountedHoverDropdown: {},
   ChangedImprovePrompt: { prompt: Schema.String },
   RemovedImproveProject: {},
   StoredImproveModel: {},
@@ -187,6 +196,9 @@ export const Message = defineMessageUnion({
   ChangedImprovementQueue: { requests: Schema.Array(Improvement) },
   FailedToChangeImprovementQueue: { error: Schema.String },
   ClickedTheme: {},
+  ToggledAutoTheme: {},
+  SelectedTheme: { scheme: Theme, theme: ThemeName },
+  SystemThemeChanged: { theme: Theme },
   StoredTheme: {},
   FinishedGraphTransition: { version: Schema.Int },
   SelectedGraphRoot: { id: Schema.NullOr(TaskId) },

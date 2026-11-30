@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
+import { trackDropdownPosition } from "./dropdown-position"
 import { Message } from "./model"
 
 type SearchOption = {
@@ -23,27 +24,6 @@ type SearchSelect = {
 
 const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase()
 
-const positionPopup = (trigger: HTMLButtonElement, popup: HTMLElement) => {
-  const bounds = trigger.getBoundingClientRect()
-  const viewport = window.visualViewport
-  const left = (viewport?.offsetLeft ?? 0) + 8
-  const right = left + (viewport?.width ?? document.documentElement.clientWidth) - 16
-  const top = (viewport?.offsetTop ?? 0) + 8
-  const bottom = top + (viewport?.height ?? document.documentElement.clientHeight) - 16
-  const width = Math.min(Math.max(bounds.width, 176), right - left)
-  const gap = 4
-  const above = bounds.top - top - gap
-  const below = bottom - bounds.bottom - gap
-  const opensAbove = below < 280 && above > below
-
-  popup.style.width = `${width}px`
-  popup.style.left = `${Math.max(left, Math.min(bounds.left, right - width))}px`
-  popup.style.top = opensAbove ? "auto" : `${bounds.bottom + gap}px`
-  popup.style.bottom = opensAbove ? `${document.documentElement.clientHeight - bounds.top + gap}px` : "auto"
-  popup.style.setProperty("--search-select-space", `${opensAbove ? above : below}px`)
-  popup.toggleAttribute("data-above", opensAbove)
-}
-
 const mountSearchSelect = (root: Element) => {
   const trigger = root.querySelector<HTMLButtonElement>(".search-select__trigger")
   const popup = root.querySelector<HTMLElement>(".search-select__popup")
@@ -54,7 +34,7 @@ const mountSearchSelect = (root: Element) => {
 
   const listeners = new AbortController()
   const { signal } = listeners
-  let viewportListeners: AbortController | undefined
+  let stopPositioning: (() => void) | undefined
   let active: HTMLElement | undefined
   let selectable: HTMLElement[] = []
 
@@ -94,21 +74,12 @@ const mountSearchSelect = (root: Element) => {
     const open = event.newState === "open"
     trigger.setAttribute("aria-expanded", String(open))
     if (!open) {
-      viewportListeners?.abort()
+      stopPositioning?.()
       return
     }
 
     input.value = ""
-    positionPopup(trigger, popup)
-    viewportListeners = new AbortController()
-    const track = { signal: viewportListeners.signal }
-    const reposition = (event: Event) => {
-      if (!(event.target instanceof Node) || !popup.contains(event.target)) positionPopup(trigger, popup)
-    }
-    window.addEventListener("scroll", reposition, { ...track, capture: true })
-    window.addEventListener("resize", reposition, track)
-    window.visualViewport?.addEventListener("resize", reposition, track)
-    window.visualViewport?.addEventListener("scroll", reposition, track)
+    stopPositioning = trackDropdownPosition(trigger, popup, { minWidth: 176, preferredHeight: 280 })
     filter(true)
   }, { signal })
 
@@ -175,7 +146,7 @@ const mountSearchSelect = (root: Element) => {
 
   return () => {
     listeners.abort()
-    viewportListeners?.abort()
+    stopPositioning?.()
     updates.disconnect()
   }
 }

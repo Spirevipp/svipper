@@ -12,34 +12,34 @@ import { MeasureGraphChatOrigin } from "./graph-chat-transition"
 import {
   ControlImprovement, FetchImprovements, QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
-import { Draft, Message, Model, Page, taskDraft, Theme } from "./model"
+import { Draft, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
 import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameDefaults } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
+import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
 import { ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
-const themeKey = "svipper-theme"
 const improveModelKey = "svipper-improve-model"
 const setupDismissedKey = "svipper-setup-dismissed"
 const preferredProjectKey = "svipper-preferred-project"
 const decodeImproveModel = Schema.decodeUnknownOption(Schema.fromJsonString(OpenCodeModel))
 export const Flags = Schema.Struct({
-  theme: Theme, improveModel: ChatModel, setupDismissed: Schema.Boolean, preferredProject: Schema.NullOr(ProjectName),
+  theme: ThemePreferences, systemTheme: Theme, improveModel: ChatModel, setupDismissed: Schema.Boolean, preferredProject: Schema.NullOr(ProjectName),
 })
 type Flags = typeof Flags.Type
 
 export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = Effect.gen(function*() {
   const store = yield* KeyValueStore.KeyValueStore
-  const theme = yield* store.get(themeKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  const theme = yield* LoadTheme
   const improveModel = yield* store.get(improveModelKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   const setupDismissed = yield* store.get(setupDismissedKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   const preferred = yield* store.get(preferredProjectKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   return {
-    theme: theme === "light" ? "light" as const : "dark" as const,
+    theme, systemTheme: readSystemTheme(),
     improveModel: Option.getOrNull(decodeImproveModel(improveModel)),
     setupDismissed: setupDismissed === "true",
     preferredProject: Schema.is(ProjectName)(preferred) ? preferred : null,
@@ -58,18 +58,6 @@ const StorePreferredProject = Command.define("StorePreferredProject", {
   messages: [Message.StoredPreferredProject],
   execute: ({ name }) => KeyValueStore.KeyValueStore.use((store) => store.set(preferredProjectKey, name)).pipe(
     Effect.ignore, Effect.as(Message.StoredPreferredProject()),
-  ),
-})
-
-const StoreTheme = Command.define("StoreTheme", {
-  args: { theme: Theme },
-  messages: [Message.StoredTheme],
-  execute: ({ theme }) => Effect.gen(function*() {
-    const store = yield* KeyValueStore.KeyValueStore
-    yield* store.set(themeKey, theme)
-  }).pipe(
-    Effect.ignore,
-    Effect.as(Message.StoredTheme()),
   ),
 })
 
@@ -152,9 +140,9 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, improveModel, setupDismissed, preferredProject }) => ({
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject }) => ({
   model: {
-    theme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
+    theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
@@ -176,6 +164,10 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
 
 const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
   id !== null && graphRoots(tasks).some((task) => task.id === id) ? id : null
+
+const saveTheme = (model: Model, theme: ThemePreferences) => ({
+  model: { ...model, theme }, commands: [StoreTheme({ theme })],
+})
 
 const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   ...model, tasks,
@@ -352,6 +344,7 @@ export const update = (model: Model, message: Message) =>
     },
     TrackedTabIndicator: () => ({ model }),
     MountedSearchSelect: () => ({ model }),
+    MountedHoverDropdown: () => ({ model }),
     RefreshProjectSettings: () => refreshProjects(model),
     ReceivedProjects: ({ data }) => checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } }),
     FailedProjectSettings: ({ error }) => ({
@@ -536,10 +529,14 @@ export const update = (model: Model, message: Message) =>
     FailedToChangeImprovementQueue: ({ error }) => refreshImprovements({
       ...model, improve: { ...model.improve, queueMutation: false, queueError: error },
     }),
-    ClickedTheme: () => {
-      const theme = model.theme === "dark" ? "light" : "dark"
-      return { model: { ...model, theme }, commands: [StoreTheme({ theme })] }
-    },
+    ClickedTheme: () => saveTheme(model, { ...model.theme, mode: activeTheme(model) === "dark" ? "light" : "dark" }),
+    ToggledAutoTheme: () => saveTheme(model, {
+      ...model.theme, mode: model.theme.mode === "auto" ? activeTheme(model) : "auto",
+    }),
+    SelectedTheme: ({ scheme, theme }) => theme === model.theme.themes[scheme] ? { model } : saveTheme(model, {
+      ...model.theme, themes: { ...model.theme.themes, [scheme]: theme },
+    }),
+    SystemThemeChanged: ({ theme }) => ({ model: theme === model.systemTheme ? model : { ...model, systemTheme: theme } }),
     StoredTheme: () => ({ model }),
     FinishedGraphTransition: ({ version }) => model.graphTransition.active && version === model.graphTransition.version
       ? { model: { ...model, graphTransition: { version, active: false, fromRootId: null } } }

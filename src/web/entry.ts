@@ -8,6 +8,7 @@ import { Flags, flags, init, Message, Model, update, view } from "./main"
 import { settingsSubscriptions } from "./settings"
 import { browserResources } from "./services"
 import { chatSubscriptions } from "./threads"
+import { themeSubscriptions } from "./theme"
 import "./style.css"
 import "./improve-queue.css"
 
@@ -17,7 +18,7 @@ const application = Runtime.makeApplication({
   init,
   update,
   view,
-  subscriptions: Subscription.aggregate(graphSubscriptions, improveSubscriptions, settingsSubscriptions, chatSubscriptions),
+  subscriptions: Subscription.aggregate(graphSubscriptions, improveSubscriptions, settingsSubscriptions, chatSubscriptions, themeSubscriptions),
   resources: browserResources,
   container: document.getElementById("root"),
   devTools: { Message },

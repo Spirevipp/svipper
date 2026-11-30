@@ -7,6 +7,7 @@ import { credentialImportView } from "./credential-import-view"
 import { Message } from "./model"
 import { apiKeyInputId } from "./services"
 import { providerModelsVisible, sameRemoval, SettingsMessage, type SettingsModel } from "./settings-model"
+import { toggleSwitch } from "./toggle-switch"
 
 type Connection = OpenCodeProvider["connection"]
 type ConnectionMethod = {
@@ -166,10 +167,10 @@ const providerDetails = (provider: OpenCodeProvider, hasModels: boolean, model: 
   const removable = methods.some(({ status }) => status.removable)
   return [
     ...(error === undefined ? [] : [h.p([h.Class("connection-card__error"), h.Role("alert")], [error])]),
-    h.button([
-      h.Class("connection-card__visibility"), h.Type("button"), h.Role("switch"), h.AriaChecked(enabled),
-      h.Disabled(model.busy), h.OnClick(emit(SettingsMessage.SetProviderVisibility({ id: provider.id, enabled: !enabled }))),
-    ], [h.span([h.Class("connection-card__switch-track"), h.AriaHidden(true)], []), "Show models in selector"]),
+    toggleSwitch({
+      label: "Show models in selector", checked: enabled, disabled: model.busy,
+      onClick: emit(SettingsMessage.SetProviderVisibility({ id: provider.id, enabled: !enabled })),
+    }, h),
     ...(builtIn ? [h.p([h.Class("connection-card__hint")], ["Built-in models are available as OpenCode offers them. Connect OpenCode Console to access paid models."])] : []),
     ...(dual && isConnected(provider) ? [methodSwitch(methods, model, h)] : []),
     h.div([h.Class(`connection-card__methods${dual ? " connection-card__methods--dual" : ""}`)], methods.map((method) => {

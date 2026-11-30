@@ -6,13 +6,16 @@ import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
+import { hoverDropdown } from "./hover-dropdown"
 import { Message, Page, type Draft, type Model } from "./model"
 import { searchSelect } from "./search-select"
 import { settingsView } from "./settings-view"
 import { TrackTabIndicator } from "./tab-indicator"
 import { priorityLabels, taskStatus } from "./task-status"
 import { tasksView } from "./tasks-view"
+import { activeTheme } from "./theme"
 import { newThreadView } from "./thread-view"
+import { toggleSwitch } from "./toggle-switch"
 
 const graphToolbar = (
   model: Model, taskCount: number, hasFollowUps: boolean, h: HtmlBuilder<Message>,
@@ -307,9 +310,10 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   }
 }
 
-const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
-  const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-  return h.button([
+const themeToggle = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const scheme = activeTheme(model)
+  const label = scheme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+  const trigger = h.button([
     h.Class("button app__theme-toggle"),
     h.Type("button"),
     h.AriaLabel(label),
@@ -322,39 +326,50 @@ const themeToggle = (theme: Model["theme"], h: HtmlBuilder<Message>): Html => {
       h.Xmlns("http://www.w3.org/2000/svg"),
       h.ViewBox("0 0 24 24"),
     ], [
-      h.path([h.D(theme === "dark"
+      h.path([h.D(scheme === "dark"
         ? "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42"
         : "M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z")]),
     ]),
   ])
+  return hoverDropdown({
+    id: "theme-options", label: "Theme options", className: "app__theme-menu", trigger,
+    content: [
+      toggleSwitch({ label: "Auto", checked: model.theme.mode === "auto", onClick: Message.ToggledAutoTheme() }, h),
+      h.p([h.Class("app__theme-hint")], ["Follow system appearance"]),
+    ],
+  }, h)
 }
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
-  title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page]} · Svipper`,
-  body: h.div([
-    h.Class([
-      "app",
-      model.theme === "light" ? "app--light" : "",
-      model.page === "graph" || model.page === "tasks" ? `app--${model.page}` : "",
-      model.pageEntrance === "initial" ? "" : `app--from-${model.pageEntrance}`,
-    ].filter(Boolean).join(" ")),
-  ], [
-    h.header([h.Class("app__header")], [
-      h.div([h.Class("app__header-inner")], [
-        h.span([h.Class("app__brand")], ["Svipper"]),
-        h.div([h.Class("app__header-controls")], [
-          h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.map((page) =>
-            h.button([
-              h.Key(page),
-              h.Class("app__tab"),
-              h.Type("button"),
-              h.AriaPressed(String(model.page === page)),
-              h.OnClick(Message.SelectedPage({ page })),
-            ], [pages[page]]))),
-          themeToggle(model.theme, h),
+export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
+  const scheme = activeTheme(model)
+  return {
+    title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page]} · Svipper`,
+    body: h.div([
+      h.Class([
+        "app",
+        scheme === "light" ? "app--light" : "",
+        model.page === "graph" || model.page === "tasks" ? `app--${model.page}` : "",
+        model.pageEntrance === "initial" ? "" : `app--from-${model.pageEntrance}`,
+      ].filter(Boolean).join(" ")),
+      h.DataAttribute("theme", model.theme.themes[scheme]),
+    ], [
+      h.header([h.Class("app__header")], [
+        h.div([h.Class("app__header-inner")], [
+          h.span([h.Class("app__brand")], ["Svipper"]),
+          h.div([h.Class("app__header-controls")], [
+            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.map((page) =>
+              h.button([
+                h.Key(page),
+                h.Class("app__tab"),
+                h.Type("button"),
+                h.AriaPressed(String(model.page === page)),
+                h.OnClick(Message.SelectedPage({ page })),
+              ], [pages[page]]))),
+            themeToggle(model, h),
+          ]),
         ]),
       ]),
+      pageView(model, h),
     ]),
-    pageView(model, h),
-  ]),
-})
+  }
+}

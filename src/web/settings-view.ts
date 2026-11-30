@@ -3,7 +3,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { PipelineJob } from "../api"
 import { composerModelAvailable } from "./chat-composer"
 import { activeConnectionName, connectionsView } from "./connections-view"
-import { Message, SetupStep, type Model } from "./model"
+import { Message, SetupStep, ThemeName, type Model } from "./model"
 import { projectsView, setupLayoutView } from "./projects-view"
 import { searchSelect } from "./search-select"
 import {
@@ -12,6 +12,26 @@ import {
 } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
+
+const themeLabels: Record<typeof ThemeName.Type, string> = { "svipper-default": "Svipper Default" }
+
+const appearance = (preferences: Model["theme"], h: HtmlBuilder<Message>): Html =>
+  h.section([h.Class("panel settings__appearance"), h.AriaLabelledBy("appearance-title")], [
+    h.div([h.Class("panel__heading")], [
+      h.h2([h.Class("panel__title"), h.Id("appearance-title")], ["Appearance"]),
+    ]),
+    h.div([h.Class("settings__body settings__themes")], (["light", "dark"] as const).map((scheme) => h.label([h.Class("task-field")], [
+      h.span([], [scheme === "light" ? "Light theme" : "Dark theme"]),
+      h.select([
+        h.Class("task-field__control dropdown"), h.Value(preferences.themes[scheme]),
+        h.OnChange((value) => Message.SelectedTheme({
+          scheme, theme: ThemeName.literals.find((name) => name === value) ?? preferences.themes[scheme],
+        })),
+      ], ThemeName.literals.map((theme) => h.option([
+        h.Key(theme), h.Value(theme), h.Selected(theme === preferences.themes[scheme]),
+      ], [themeLabels[theme]]))),
+    ]))),
+  ])
 
 const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   const saved = model.data?.defaults
@@ -212,6 +232,7 @@ export const settingsView = (app: Model, h: HtmlBuilder<Message>): Html => {
     ...(model.error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [model.error])]),
     ...(model.notice === null ? [] : [h.p([h.Class("settings__notice"), h.Role("status")], [model.notice])]),
     h.div([h.Class("settings__grid")], [connectionsView(model, h), defaults(model, h)]),
+    appearance(app.theme, h),
     projectsView(app.projects, h),
     pipelineModels(model, h),
   ])
