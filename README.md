@@ -2,17 +2,32 @@
 
 Local agentic project harness.
 
-## Run locally
+## Install with an agent
 
-With [Bun](https://bun.com) installed:
+Copy this prompt into a chat with your existing coding agent.
+
+```text
+Help me set up Svipper for this project. Read INSTALL.md in the Svipper source or fetch it from https://github.com/Spirevipp/svipper/blob/main/INSTALL.md. Follow the guide and ask me to choose the layout and project folders before changing files.
+```
+
+[Read the agent install guide](INSTALL.md).
+
+## Install manually
+
+Clone Svipper or download and extract the source. Place it where you want it, such as inside a project, next to it, or in a separate workspace. [Svipper repository](https://github.com/Spirevipp/svipper) · [Source ZIP](https://github.com/Spirevipp/svipper/archive/refs/heads/main.zip)
+
+With Bun installed, run these commands from the Svipper source folder. [Bun](https://bun.com)
 
 ```sh
-git submodule update --init
 bun install --frozen-lockfile --ignore-scripts
 bun run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Vite serves the Foldkit task graph and proxies `/api` to the Effect HTTP server running in the same Bun process. The server exposes a SQLite status check at `GET /api/status`.
+Open Svipper and follow the onboarding guide. You can reopen it from **Settings → Start setup**. [Open local Svipper](http://127.0.0.1:5173/) · [Onboarding](#project-folders-and-setup)
+
+## Run locally
+
+In development mode, Vite serves the Foldkit task graph and proxies `/api` to the Effect HTTP server running in the same Bun process. The server exposes a SQLite status check at `GET /api/status`. To populate the vendor reference checkouts in a Git clone, run `git submodule update --init --recursive`.
 
 To run the built UI and API from Bun at [http://127.0.0.1:3000](http://127.0.0.1:3000):
 
