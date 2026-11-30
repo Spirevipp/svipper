@@ -4,10 +4,10 @@ import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
 import {
-  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type NewThread, type OpenCodeModel, type Task, type TaskInput,
+  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type ChatMode, type NewThread, type OpenCodeModel, type Task, type TaskInput,
   type ThreadMessage, type ThreadMessageInput, type TitleChange,
 } from "./api"
-import { activeChatTurnStates, interruptTaskChatTurns, unmetChatPrerequisites } from "./chat-turn-store"
+import { activeChatTurnStates, interruptTaskChatTurns, taskChatIsRunning, unmetChatPrerequisites } from "./chat-turn-store"
 import {
   keepManualTaskTitle, latestTaskMessage, openingMessage, pendingHandoffs, pendingMetadata, queueMetadata, readHandoffs, temporaryTitle,
 } from "./metadata-store"
@@ -63,36 +63,40 @@ const messageFields = {
 }
 
 const readMessages = (db: TaskReader, chatId: string) =>
-  db.select(messageFields).from(threadMessages).where(eq(threadMessages.chatId, chatId))
-    .orderBy(asc(threadMessages.id))
+  db.select({ ...messageFields, turnState: threadMessages.agentState }).from(threadMessages).where(eq(threadMessages.chatId, chatId))
+    .orderBy(sql`case when ${threadMessages.requestId} like 'agent:%' then cast(substr(${threadMessages.requestId}, 7) as integer) else ${threadMessages.id} end`, asc(threadMessages.id))
 
 const findMessage = (db: TaskReader, chatId: string, requestId: string) =>
-  db.select(messageFields).from(threadMessages)
+  db.select({ message: messageFields, override: threadMessages.agentOverride }).from(threadMessages)
     .where(and(eq(threadMessages.chatId, chatId), eq(threadMessages.requestId, requestId))).get()
 
 const insertMessage = Effect.fn("insertMessage")(function*(
-  db: Pick<EffectSQLiteBunDatabase, "insert">, chatId: string, input: ThreadMessageInput, createdAt: number,
+  db: Pick<EffectSQLiteBunDatabase, "insert">, chatId: string, input: ThreadMessageInput, createdAt: number, mode: ChatMode,
 ) {
+  if (mode === "discussion" && input.override === true) return yield* new ThreadConflict({ reason: "invalid_override" })
   const message: ThreadMessage | undefined = yield* db.insert(threadMessages)
-    .values({ chatId, requestId: input.requestId, role: "user", text: input.text, createdAt, agentState: "queued" })
+    .values({ chatId, requestId: input.requestId, role: "user", text: input.text, createdAt, agentState: "queued", agentOverride: input.override })
     .returning(messageFields).get()
   if (message === undefined) return yield* Effect.die("Thread message insert did not return a row")
   return message
 })
 
 // The original chat keeps the task ID for callers of the task-level message API.
-const insertInitialChat = (db: Pick<EffectSQLiteBunDatabase, "insert">, task: TaskRow, model: OpenCodeModel | null = null) =>
+const insertInitialChat = (db: Pick<EffectSQLiteBunDatabase, "insert">, task: TaskRow, model: OpenCodeModel | null = null, mode: ChatMode = "build") =>
   db.insert(taskChats).values({
     id: task.id, taskId: task.id, createdAt: task.createdAt,
     context: { description: task.description, summaries: [] },
-    model,
+    model, mode,
   })
 
 const initialChatModel = (db: TaskReader) =>
   readOpenCodeDefaults(db).pipe(Effect.map((defaults) => defaults.chatModel ?? defaults.model))
 
 const requireChat = Effect.fn("requireChat")(function*(db: TaskReader, taskId: string, chatId: string) {
-  const chat = yield* db.select({ context: taskChats.context, model: taskChats.model }).from(taskChats)
+  const chat = yield* db.select({
+    context: taskChats.context, model: taskChats.model, mode: taskChats.mode,
+    sessionId: taskChats.sessionId, worktreeDirectory: taskChats.worktreeDirectory,
+  }).from(taskChats)
     .where(and(eq(taskChats.taskId, taskId), eq(taskChats.id, chatId))).get()
   if (chat === undefined) return yield* new ChatNotFound({ chatId })
   return chat
@@ -107,7 +111,11 @@ const listTaskChats = (db: TaskReader, id: string) =>
 const readChatActivity = (db: TaskReader) => db.select({
   ...chatFields,
   taskId: taskChats.taskId,
+  mode: taskChats.mode,
   lastActivityAt: sql`max(${taskChats.createdAt}, coalesce(max(${threadMessages.createdAt}), ${taskChats.createdAt}))`.mapWith(Number),
+  queuedInputs: sql`count(*) filter (where ${threadMessages.agentState} = 'queued')`.mapWith(Number),
+  running: sql`count(${threadMessages.agentLeaseUntil}) > 0`.mapWith(Boolean),
+  queuePosition: sql<number | null>`min(${threadMessages.id}) filter (where ${threadMessages.agentState} = 'queued')`,
 }).from(taskChats)
   .leftJoin(threadMessages, eq(taskChats.id, threadMessages.chatId))
   .groupBy(taskChats.id)
@@ -117,14 +125,15 @@ const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: Tas
   const task = yield* requireTask(db, id)
   const chats = yield* listTaskChats(db, id)
   const chatId = requestedChatId ?? chats.at(-1)?.id ?? id
-  const { context, model } = yield* requireChat(db, id, chatId)
+  const { context, model, mode, sessionId, worktreeDirectory } = yield* requireChat(db, id, chatId)
   const latestTurn = yield* db.select({ state: threadMessages.agentState }).from(threadMessages)
     .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState)))
-    .orderBy(desc(inArray(threadMessages.agentState, activeChatTurnStates)), desc(threadMessages.id)).limit(1).get()
+    .orderBy(desc(eq(threadMessages.agentState, "running")), desc(inArray(threadMessages.agentState, activeChatTurnStates)), desc(threadMessages.id)).limit(1).get()
   const metadata = yield* pendingMetadata(db, or(eq(metadataJobs.taskId, id), eq(metadataJobs.chatId, chatId))).limit(1).get()
   const handoffPending = (yield* pendingHandoffs(db, id).limit(1).get()) !== undefined
   return {
-    task, chats, chatId, context, model, messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null,
+    task, chats, chatId, context, model, mode, worktreeDirectory, modeLocked: sessionId !== null || latestTurn !== undefined,
+    messages: yield* readMessages(db, chatId), turnState: latestTurn?.state ?? null,
     metadataPending: metadata !== undefined || handoffPending, handoffs: yield* readHandoffs(db, id),
   }
 })
@@ -152,16 +161,21 @@ const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: stri
       id: requestId, taskId: id, createdAt: Math.max(now, (previous.at(-1)?.createdAt ?? 0) + 1),
       context: { description: task.description || task.previewDescription || "", summaries },
       model: yield* initialChatModel(tx),
+      mode: "discussion",
     })
     return yield* readTaskConversation(tx, id, requestId)
   }))
 
 const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProject?: ResolveProject) => db.transaction((tx) => Effect.gen(function*() {
   const id = input.requestId
+  const mode = input.mode ?? "build"
   const [previous] = yield* readTasks(tx, id)
   if (previous !== undefined) {
     const message = yield* findMessage(tx, id, id)
-    if (message?.text !== input.text || (input.projectName !== undefined && previous.project?.name !== input.projectName)) {
+    const chat = yield* tx.select({ mode: taskChats.mode }).from(taskChats).where(eq(taskChats.id, id)).get()
+    if (message?.message.text !== input.text || (input.projectName !== undefined && previous.project?.name !== input.projectName)
+      || (input.mode !== undefined && chat?.mode !== mode)
+      || (input.override !== undefined && (message.override ?? false) !== input.override)) {
       return yield* new ThreadConflict({ reason: "request" })
     }
     const [sourceTask] = previous.sourceTaskId === null ? [] : yield* readTasks(tx, previous.sourceTaskId)
@@ -182,8 +196,8 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProj
     id, title: temporaryTitle(input.text, 80), sourceTaskId: sourceTask?.id ?? null, project, createdAt: now, updatedAt: now,
   }).returning().get()
   if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
-  yield* insertInitialChat(tx, task, input.model === undefined ? yield* initialChatModel(tx) : input.model)
-  yield* insertMessage(tx, id, input, now)
+  yield* insertInitialChat(tx, task, input.model === undefined ? yield* initialChatModel(tx) : input.model, mode)
+  yield* insertMessage(tx, id, input, now, mode)
   if (sourceTask !== null) {
     const latest = yield* latestTaskMessage(tx, sourceTask.id)
     if (latest !== undefined && (sourceTask.summary?.throughMessageId ?? 0) < latest.id) {
@@ -207,22 +221,32 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProj
 const sendThreadMessage = (db: EffectSQLiteBunDatabase, id: string, chatId: string, input: ThreadMessageInput) =>
   db.transaction((tx) => Effect.gen(function*() {
     const task = yield* requireTask(tx, id)
-    yield* requireChat(tx, id, chatId)
+    const chat = yield* requireChat(tx, id, chatId)
     const previous = yield* findMessage(tx, chatId, input.requestId)
     if (previous !== undefined) {
-      if (previous.text !== input.text) return yield* new ThreadConflict({ reason: "request" })
-      return previous
+      if (previous.message.text !== input.text || (input.mode !== undefined && input.mode !== chat.mode)
+        || (input.override !== undefined && (previous.override ?? false) !== input.override)) {
+        return yield* new ThreadConflict({ reason: "request" })
+      }
+      return previous.message
     }
     if (task.status === "done") return yield* new ThreadConflict({ reason: "complete" })
     const unmet = yield* unmetChatPrerequisites(tx, id).limit(1)
     if (task.status === "blocked" || unmet.length > 0) return yield* new ThreadConflict({ reason: "blocked" })
+    const mode = input.mode ?? chat.mode
+    if (mode !== chat.mode) {
+      const existing = yield* tx.select({ id: threadMessages.id }).from(threadMessages)
+        .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState))).limit(1).get()
+      if (existing !== undefined || chat.sessionId !== null) return yield* new ThreadConflict({ reason: "chat_mode_locked" })
+      yield* tx.update(taskChats).set({ mode }).where(eq(taskChats.id, chatId))
+    }
     if (chatId !== id) {
       const chat = yield* tx.select({ title: taskChats.title }).from(taskChats).where(eq(taskChats.id, chatId)).get()
       if (chat?.title === null && (yield* openingMessage(tx, chatId)) === undefined) {
         yield* queueMetadata(tx, { kind: "chat_title", chatId })
       }
     }
-    return yield* insertMessage(tx, chatId, input, yield* Clock.currentTimeMillis)
+    return yield* insertMessage(tx, chatId, input, yield* Clock.currentTimeMillis, mode)
   }))
 
 const changeTitle = (db: EffectSQLiteBunDatabase, id: string, { chatId, title }: TitleChange) =>
@@ -305,7 +329,7 @@ const saveTask = (
     yield* tx.delete(taskDependencies).where(eq(taskDependencies.taskId, id))
     if (input.status === "done" || input.status === "blocked"
       || (input.status === "pending" && (beforeEdit?.status === "in_progress" || beforeEdit?.status === "waiting_on_input"))) {
-      yield* interruptTaskChatTurns(tx, id)
+      yield* interruptTaskChatTurns(tx, id, input.status !== "blocked")
     }
   }
   if (tags.length > 0) yield* tx.insert(taskTags).values(tags.map((tag) => ({ taskId: id, tag })))
@@ -320,6 +344,7 @@ const removeTask = (db: EffectSQLiteBunDatabase, id: string, revision: number) =
     const task = yield* tx.select({ revision: tasks.revision }).from(tasks).where(eq(tasks.id, id)).get()
     if (task === undefined) return yield* new TaskNotFound({ id })
     if (task.revision !== revision) return yield* new TaskConflict({ reason: "stale" })
+    if ((yield* taskChatIsRunning(tx, id)) !== undefined) return yield* new TaskConflict({ reason: "chat_running" })
 
     const incomingLink = eq(taskDependencies.prerequisiteId, id)
     const dependentIds = tx.select({ id: taskDependencies.taskId }).from(taskDependencies).where(incomingLink)

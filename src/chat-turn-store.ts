@@ -1,17 +1,17 @@
-import { and, asc, eq, exists, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm"
+import { and, asc, eq, exists, inArray, isNotNull, isNull, lt, lte, notExists, or, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Clock, Context, Effect, Layer } from "effect"
 
-import { ThreadTextLimit, type ChatContext, type ChatTurnState, type OpenCodeModel, type ProjectTarget, type TaskHandoff, type ThreadMessage } from "./api"
+import { defaultExecutionSettings, ThreadTextLimit, type ChatContext, type ChatMode, type ChatTurnState, type OpenCodeModel, type ProjectTarget, type TaskHandoff, type ThreadMessage } from "./api"
 import { Database, mapStorageError } from "./db"
 import { pendingHandoffs, pendingMetadata, readHandoffs } from "./metadata-store"
-import { metadataJobs, taskChats, taskDependencies, tasks, threadMessages } from "./schema"
+import { executionSettings, metadataJobs, taskChats, taskDependencies, tasks, threadMessages } from "./schema"
 import type { StorageError } from "./services"
 
 type Reader = Pick<EffectSQLiteBunDatabase, "select">
 export const activeChatTurnStates = ["queued", "running"] as const
-const leaseDuration = 8_000
+const leaseDuration = 30_000
 
 export type ChatTurn = {
   readonly id: number
@@ -19,6 +19,8 @@ export type ChatTurn = {
   readonly title: string
   readonly chatId: string
   readonly sessionId: string | null
+  readonly mode: ChatMode
+  readonly worktreeDirectory: string | null
   readonly context: ChatContext
   readonly handoffs: readonly TaskHandoff[]
   readonly model: OpenCodeModel | null
@@ -33,6 +35,7 @@ export class ChatTurnStore extends Context.Service<ChatTurnStore, {
   readonly recover: Effect.Effect<void, StorageError>
   readonly renew: (turn: ChatTurn) => Effect.Effect<boolean, StorageError>
   readonly bindSession: (turn: ChatTurn, sessionId: string) => Effect.Effect<void, StorageError>
+  readonly bindWorktree: (turn: ChatTurn, directory: string) => Effect.Effect<void, StorageError>
   readonly previousMessages: (chatId: string) => Effect.Effect<readonly Pick<ThreadMessage, "role" | "text">[], StorageError>
   readonly finish: (turn: ChatTurn, result: ChatTurnResult) => Effect.Effect<void, StorageError>
 }>()("svipper/ChatTurnStore") {}
@@ -45,37 +48,71 @@ export const unmetChatPrerequisites = (db: Reader, id: string | typeof tasks.id)
 const chatIdsForTask = (db: Reader, taskId: string | typeof tasks.id) =>
   db.select({ id: taskChats.id }).from(taskChats).where(eq(taskChats.taskId, taskId))
 
-export const interruptTaskChatTurns = (db: Pick<EffectSQLiteBunDatabase, "select" | "update">, taskId: string) =>
-  db.update(threadMessages).set({ agentState: "interrupted", agentLeaseUntil: null }).where(and(
-    inArray(threadMessages.chatId, chatIdsForTask(db, taskId)), inArray(threadMessages.agentState, activeChatTurnStates),
+export const interruptTaskChatTurns = (
+  db: Pick<EffectSQLiteBunDatabase, "select" | "update">, taskId: string, cancelQueued: boolean,
+) =>
+  // Keep a running turn's reservation until its worker has stopped the SDK session.
+  db.update(threadMessages).set({ agentState: "interrupted" }).where(and(
+    inArray(threadMessages.chatId, chatIdsForTask(db, taskId)), inArray(threadMessages.agentState, cancelQueued ? activeChatTurnStates : ["running"]),
   ))
 
 const runningMessage = alias(threadMessages, "running_chat_message")
 const runningForTask = (db: Reader) => db.select({ id: runningMessage.id }).from(runningMessage).where(and(
-  inArray(runningMessage.chatId, chatIdsForTask(db, tasks.id)), eq(runningMessage.agentState, "running"),
+  inArray(runningMessage.chatId, chatIdsForTask(db, tasks.id)), isNotNull(runningMessage.agentLeaseUntil),
 ))
+
+export const taskChatIsRunning = (db: Reader, id: string) => db.select({ id: threadMessages.id }).from(threadMessages)
+  .where(and(inArray(threadMessages.chatId, chatIdsForTask(db, id)), isNotNull(threadMessages.agentLeaseUntil))).limit(1).get()
 
 const pauseIfIdle = (db: Pick<EffectSQLiteBunDatabase, "select" | "update">, taskIds: readonly string[], now: number) =>
   db.update(tasks).set({ status: "pending", updatedAt: now, revision: sql`${tasks.revision} + 1` }).where(and(
     inArray(tasks.id, taskIds), eq(tasks.status, "in_progress"), notExists(runningForTask(db)),
   ))
 
+const previousMessage = alias(threadMessages, "previous_chat_message")
+const runningChat = alias(taskChats, "running_chat")
+
+const nextEligibleTurn = (db: Reader) => {
+  const active = isNotNull(runningMessage.agentLeaseUntil)
+  const activeCount = db.select({ count: sql`count(*)` }).from(runningMessage).where(active)
+  const sharedBuildRunning = db.select({ id: runningMessage.id }).from(runningMessage)
+    .innerJoin(runningChat, eq(runningMessage.chatId, runningChat.id))
+    .where(and(active, eq(runningChat.mode, "build"), eq(runningMessage.agentOverride, false)))
+  const capacity = sql`(
+    (${activeCount}) < coalesce((select ${executionSettings.parallelLimit} from ${executionSettings}), ${defaultExecutionSettings.parallelLimit})
+    or (${threadMessages.agentOverride} = 1 and (select ${executionSettings.overrideIgnoresLimit} from ${executionSettings}) = 1)
+  )`
+  return db.select({ id: threadMessages.id }).from(threadMessages)
+    .innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).innerJoin(tasks, eq(tasks.id, taskChats.taskId))
+    .where(and(
+      eq(threadMessages.agentState, "queued"), sql`${tasks.status} not in ('done', 'blocked')`,
+      notExists(unmetChatPrerequisites(db, tasks.id)), capacity,
+      or(sql`${taskChats.mode} <> 'build'`, eq(threadMessages.agentOverride, true), notExists(sharedBuildRunning)),
+      // One live turn per OpenCode session, even when a queued input has Override.
+      notExists(db.select({ id: previousMessage.id }).from(previousMessage).where(and(
+        eq(previousMessage.chatId, taskChats.id), or(isNotNull(previousMessage.agentLeaseUntil),
+          and(eq(previousMessage.agentState, "queued"), lt(previousMessage.id, threadMessages.id))),
+      ))),
+      notExists(pendingMetadata(db, or(
+        and(eq(metadataJobs.taskId, tasks.id), eq(metadataJobs.kind, "new_task")),
+        and(eq(metadataJobs.chatId, taskChats.id), eq(metadataJobs.kind, "chat_title"), isNull(taskChats.sessionId)),
+      ))), notExists(pendingHandoffs(db, tasks.id)),
+    )).orderBy(asc(threadMessages.id)).limit(1)
+}
+
 const claimTurn = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect.gen(function*() {
   const now = yield* Clock.currentTimeMillis
+  // Choose and reserve under the same SQLite write lock across all worker processes.
+  const claimed = yield* tx.update(threadMessages).set({ agentState: "running", agentLeaseUntil: now + leaseDuration })
+    .where(eq(threadMessages.id, nextEligibleTurn(tx))).returning({ id: threadMessages.id }).get()
+  if (claimed === undefined) return undefined
   const [turn] = yield* tx.select({
     id: threadMessages.id, taskId: tasks.id, title: sql<string>`coalesce(${taskChats.title}, ${tasks.title})`,
     chatId: taskChats.id, context: taskChats.context, sessionId: taskChats.sessionId, text: threadMessages.text, model: taskChats.model, project: tasks.project,
+    mode: taskChats.mode, worktreeDirectory: taskChats.worktreeDirectory,
   }).from(threadMessages).innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).innerJoin(tasks, eq(tasks.id, taskChats.taskId))
-    .where(and(eq(threadMessages.agentState, "queued"), sql`${tasks.status} not in ('done', 'blocked')`,
-      notExists(unmetChatPrerequisites(tx, tasks.id)), notExists(runningForTask(tx)),
-      notExists(pendingMetadata(tx, or(
-        and(eq(metadataJobs.taskId, tasks.id), eq(metadataJobs.kind, "new_task")),
-        and(eq(metadataJobs.chatId, taskChats.id), eq(metadataJobs.kind, "chat_title"), isNull(taskChats.sessionId)),
-      ))), notExists(pendingHandoffs(tx, tasks.id))))
-    .orderBy(asc(threadMessages.id)).limit(1)
-  if (turn === undefined) return undefined
-  yield* tx.update(threadMessages).set({ agentState: "running", agentLeaseUntil: now + leaseDuration })
-    .where(eq(threadMessages.id, turn.id))
+    .where(eq(threadMessages.id, claimed.id)).limit(1)
+  if (turn === undefined) return yield* Effect.die("Claimed chat input was missing")
   yield* tx.update(tasks).set({ status: "in_progress", updatedAt: now, revision: sql`${tasks.revision} + 1` })
     .where(and(eq(tasks.id, turn.taskId), sql`${tasks.status} <> 'in_progress'`))
   return { ...turn, handoffs: yield* readHandoffs(tx, turn.taskId) }
@@ -83,7 +120,7 @@ const claimTurn = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect
 
 const recoverTurns = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect.gen(function*() {
   const now = yield* Clock.currentTimeMillis
-  const expired = and(eq(threadMessages.agentState, "running"), lte(threadMessages.agentLeaseUntil, now))
+  const expired = lte(threadMessages.agentLeaseUntil, now)
   const owners = yield* tx.selectDistinct({ taskId: taskChats.taskId }).from(threadMessages)
     .innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).where(expired)
   if (owners.length === 0) return
@@ -95,10 +132,12 @@ const stillRunning = (id: number) => and(eq(threadMessages.id, id), eq(threadMes
 
 const finishTurn = (db: EffectSQLiteBunDatabase, turn: ChatTurn, result: ChatTurnResult) => db.transaction((tx) => Effect.gen(function*() {
   const now = yield* Clock.currentTimeMillis
-  const updated = yield* tx.update(threadMessages).set({ agentState: result.state, agentLeaseUntil: null })
-    .where(stillRunning(turn.id)).returning({ id: threadMessages.id }).get()
+  const updated = yield* tx.update(threadMessages).set({
+    agentState: sql`case when ${threadMessages.agentState} = 'running' then ${result.state} else 'interrupted' end`, agentLeaseUntil: null,
+  }).where(and(eq(threadMessages.id, turn.id), isNotNull(threadMessages.agentLeaseUntil)))
+    .returning({ state: threadMessages.agentState }).get()
   if (updated === undefined) return
-  const text = result.text ?? ""
+  const text = updated.state === "interrupted" ? "" : result.text ?? ""
   for (let offset = 0, part = 0; offset < text.length; part++) {
     let end = Math.min(text.length, offset + ThreadTextLimit)
     // Keep a surrogate pair together when it crosses the message size limit.
@@ -128,6 +167,9 @@ export const chatTurnStoreLayer = Layer.effect(ChatTurnStore, Effect.gen(functio
     })),
     bindSession: (turn, sessionId) => mapStorageError(db.update(taskChats).set({ sessionId }).where(and(
       eq(taskChats.id, turn.chatId), isNull(taskChats.sessionId),
+    ))).pipe(Effect.asVoid),
+    bindWorktree: (turn, directory) => mapStorageError(db.update(taskChats).set({ worktreeDirectory: directory }).where(and(
+      eq(taskChats.id, turn.chatId), isNull(taskChats.worktreeDirectory),
     ))).pipe(Effect.asVoid),
     previousMessages: (chatId) => mapStorageError(db.select({ role: threadMessages.role, text: threadMessages.text })
       .from(threadMessages).where(and(eq(threadMessages.chatId, chatId), isNull(threadMessages.agentState)))

@@ -81,7 +81,11 @@ export type ChatModel = typeof ChatModel.Type
 export const ThreadRelation = Schema.Literals(["follow_up", "prerequisite", "dependent"])
 export const ThreadTextLimit = 12_000
 const ThreadText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(ThreadTextLimit))
-export const ThreadMessageInput = Schema.Struct({ requestId: TaskId, text: ThreadText })
+export const ChatMode = Schema.Literals(["discussion", "build", "worktree"])
+export type ChatMode = typeof ChatMode.Type
+export const ThreadMessageInput = Schema.Struct({
+  requestId: TaskId, text: ThreadText, mode: Schema.optionalKey(ChatMode), override: Schema.optionalKey(Schema.Boolean),
+})
 export type ThreadMessageInput = typeof ThreadMessageInput.Type
 export const NewThread = Schema.Struct({
   ...ThreadMessageInput.fields,
@@ -92,11 +96,14 @@ export const NewThread = Schema.Struct({
 export type NewThread = typeof NewThread.Type
 export const CreatedThread = Schema.Struct({ task: Task, sourceTask: Schema.NullOr(Task) })
 export type CreatedThread = typeof CreatedThread.Type
+export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted", "model_unavailable", "project_unavailable", "worktree_unavailable"])
+export type ChatTurnState = typeof ChatTurnState.Type
 export const ThreadMessage = Schema.Struct({
   id: Schema.Int,
   role: Schema.Literals(["user", "assistant"]),
   text: ThreadText,
   createdAt: Schema.Int,
+  turnState: Schema.optionalKey(Schema.NullOr(ChatTurnState)),
 })
 export type ThreadMessage = typeof ThreadMessage.Type
 
@@ -106,6 +113,10 @@ export const TaskChatActivity = Schema.Struct({
   ...TaskChat.fields,
   taskId: TaskId,
   lastActivityAt: Schema.Int,
+  mode: Schema.optionalKey(ChatMode),
+  queuedInputs: Schema.optionalKey(Schema.Int),
+  running: Schema.optionalKey(Schema.Boolean),
+  queuePosition: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 })
 export type TaskChatActivity = typeof TaskChatActivity.Type
 export const ChatContext = Schema.Struct({
@@ -114,8 +125,6 @@ export const ChatContext = Schema.Struct({
   sourceTask: Schema.optionalKey(Schema.Struct({ taskId: TaskId, title: Title, description: TaskDescription, summary: Schema.NullOr(SavedTaskSummary) })),
 })
 export type ChatContext = typeof ChatContext.Type
-export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted", "model_unavailable", "project_unavailable"])
-export type ChatTurnState = typeof ChatTurnState.Type
 export const TaskConversation = Schema.Struct({
   task: Task,
   chats: Schema.Array(TaskChat),
@@ -124,6 +133,9 @@ export const TaskConversation = Schema.Struct({
   model: ChatModel,
   messages: Schema.Array(ThreadMessage),
   turnState: Schema.NullOr(ChatTurnState),
+  mode: Schema.optionalKey(ChatMode),
+  modeLocked: Schema.optionalKey(Schema.Boolean),
+  worktreeDirectory: Schema.optionalKey(Schema.NullOr(ProjectPath)),
   metadataPending: Schema.optionalKey(Schema.Boolean),
   handoffs: Schema.optionalKey(Schema.Array(TaskHandoff)),
 })
@@ -134,7 +146,7 @@ export class ChatNotFound extends Schema.TaggedError<ChatNotFound>()("ChatNotFou
 }, { httpApiStatus: 404 }) {}
 
 export class ThreadConflict extends Schema.TaggedError<ThreadConflict>()("ThreadConflict", {
-  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit"]),
+  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit", "chat_mode_locked", "invalid_override"]),
 }, { httpApiStatus: 409 }) {}
 
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()("TaskNotFound", {
@@ -146,7 +158,7 @@ export class InvalidPrerequisites extends Schema.TaggedError<InvalidPrerequisite
 }, { httpApiStatus: 422 }) {}
 
 export class TaskConflict extends Schema.TaggedError<TaskConflict>()("TaskConflict", {
-  reason: Schema.Literals(["cycle", "stale"]),
+  reason: Schema.Literals(["cycle", "stale", "chat_running"]),
 }, { httpApiStatus: 409 }) {}
 
 export const AgentRunKind = Schema.Literals(["BUILD", "DISCUSS"])
@@ -160,6 +172,13 @@ export const AgentRun = Schema.Struct({
   id: AgentRunId,
   status: AgentRunStatus,
 })
+
+export const ExecutionSettings = Schema.Struct({
+  parallelLimit: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(32)),
+  overrideIgnoresLimit: Schema.Boolean,
+})
+export type ExecutionSettings = typeof ExecutionSettings.Type
+export const defaultExecutionSettings: ExecutionSettings = { parallelLimit: 4, overrideIgnoresLimit: false }
 
 export const ImprovementPrompt = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(12_000))
 export const ImprovementInput = Schema.Struct({
@@ -478,6 +497,12 @@ export const Api = HttpApi.make("Svipper").add(
       payload: ImprovementOrder,
       success: Schema.Array(Improvement),
       error: [HttpApiError.Forbidden, ImprovementOrderConflict, Unavailable],
+    }),
+  ),
+  HttpApiGroup.make("execution").add(
+    HttpApiEndpoint.get("read", "/api/settings/execution", { success: ExecutionSettings, error: Unavailable }),
+    HttpApiEndpoint.put("save", "/api/settings/execution", {
+      headers: SettingsIntent, payload: ExecutionSettings, success: ExecutionSettings, error: SettingsErrors,
     }),
   ),
   HttpApiGroup.make("settings").add(

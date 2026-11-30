@@ -63,6 +63,7 @@ export interface OpenCodeLocation {
     readonly title: string
     readonly create: boolean
     readonly model: OpenCodeModel
+    readonly readOnly?: boolean
   }) => Effect.Effect<OpenCodeChatSession, OpenCodeError>
 }
 
@@ -210,14 +211,17 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
 const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
   const location = { directory }
   const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
-  const createSession = ({ title, model, id, projectDirectory }: {
-    title: string; model?: OpenCodeModel | undefined; id?: string; projectDirectory?: string
+  const createSession = ({ title, model, id, projectDirectory, readOnly }: {
+    title: string; model?: OpenCodeModel | undefined; id?: string; projectDirectory?: string; readOnly?: boolean
   }) => {
     const resource = projectDirectory === undefined ? null : projectPermissionResource(projectDirectory)
     return sdk((signal) => client.sessions.create({
       id, title, location, agent: "build",
       model: model === undefined ? undefined : sdkModel(model),
-      permissions: [
+      permissions: readOnly ? [
+        { action: "*", resource: "*", effect: "deny" },
+        ...["read", "glob", "grep", "list"].map((action) => ({ action, resource: "*", effect: "allow" as const })),
+      ] : [
         { action: "external_directory", resource: "*", effect: "deny" },
         ...(resource === null ? [] : [{ action: "external_directory", resource, effect: "allow" as const }]),
         { action: "shell", resource: "git push *", effect: "deny" },
@@ -323,11 +327,11 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       Effect.map(({ id }) => session(client, id)),
     ),
     createSession: (request) => createSession(request).pipe(Effect.map(({ id }) => session(client, id))),
-    chatSession: ({ id, title, create, model }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
+    chatSession: ({ id, title, create, model, readOnly }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
       Effect.catch((error) => {
         const { cause } = error
         return create && typeof cause === "object" && cause !== null && "_tag" in cause && cause._tag === "SessionNotFoundError"
-          ? createSession({ id, title, model }) : Effect.fail(error)
+          ? createSession({ id, title, model, ...(readOnly === undefined ? {} : { readOnly }) }) : Effect.fail(error)
       }),
       Effect.tap((info) => info.model?.id === model.id && info.model.providerID === model.providerID
         && (info.model.variant ?? null) === model.variant ? Effect.void

@@ -3,6 +3,8 @@ import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
 import { Api, InvalidOpenCodeSelection, type OpenCodeModel } from "./api"
+import { Database, mapStorageError } from "./db"
+import { readExecutionSettings, saveExecutionSettings } from "./execution-settings"
 import { Projects } from "./projects"
 import {
   AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, StorageStatus, TaskStore, type StorageError,
@@ -97,6 +99,16 @@ const requireLocalRequest = Effect.gen(function*() {
   }
 })
 
+const ExecutionHandlers = HttpApiBuilder.group(Api, "execution", (handlers) => Effect.gen(function*() {
+  const db = yield* Database
+  const handle = handleStorage("Execution settings storage failed")
+  return handlers
+    .handle("read", () => handle(mapStorageError(readExecutionSettings(db))))
+    .handle("save", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(
+      handle(mapStorageError(saveExecutionSettings(db, payload))),
+    )))
+}))
+
 const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
   Effect.gen(function*() {
     const improvements = yield* ImprovementStore
@@ -187,4 +199,4 @@ const ProjectHandlers = HttpApiBuilder.group(Api, "projects", (handlers) =>
   }),
 )
 
-export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers, ProjectHandlers)
+export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers, ProjectHandlers, ExecutionHandlers)

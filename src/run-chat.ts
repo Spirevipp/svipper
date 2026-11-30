@@ -1,6 +1,8 @@
 import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
+import { join } from "node:path"
 
 import { ChatTurnStore, type ChatTurn } from "./chat-turn-store"
+import { prepareChatWorktree } from "./chat-worktree"
 import { hasOpenCodeModel, OpenCodeHost, type OpenCodeChatSession } from "./opencode-host"
 import { projectDirectory } from "./projects"
 import { OpenCodeDefaultsStore, ProviderSettingsStore } from "./services"
@@ -38,16 +40,19 @@ const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(functi
   )
 })
 
-const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
+const runTurn = (root: string, stateDir: string, turn: ChatTurn) => Effect.gen(function*() {
   const store = yield* ChatTurnStore
   const host = yield* OpenCodeHost
   const providers = yield* ProviderSettingsStore
   const defaults = yield* OpenCodeDefaultsStore
   const run = Effect.gen(function*() {
-    const directory = turn.project?.directory ?? root
-    if (turn.project !== null && (yield* projectDirectory(directory)) !== directory) {
+    const project = turn.project?.directory ?? root
+    if (turn.project !== null && (yield* projectDirectory(project)) !== project) {
       return { state: "project_unavailable" } as const
     }
+    const directory = turn.mode === "worktree" ? yield* prepareChatWorktree(project, stateDir, turn.chatId, turn.worktreeDirectory) : project
+    if (directory === null) return { state: "worktree_unavailable" } as const
+    if (turn.mode === "worktree" && turn.worktreeDirectory === null) yield* store.bindWorktree(turn, directory)
     const client = yield* host.open(directory)
     yield* client.ready
     const saved = turn.model === null ? yield* defaults.read : undefined
@@ -56,10 +61,11 @@ const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
       || !hasOpenCodeModel(yield* client.models, model)) return modelUnavailable
     // Reuse the same ID if the SDK created it just before a crash while binding the chat.
     const id = turn.sessionId ?? `ses_svipper_${turn.chatId}`
-    const session = yield* client.chatSession({ id, title: turn.title, create: turn.sessionId === null, model })
+    const session = yield* client.chatSession({ id, title: turn.title, create: turn.sessionId === null, model, readOnly: turn.mode === "discussion" })
     if (turn.sessionId === null) {
       const history = yield* store.previousMessages(turn.chatId)
       yield* session.setContext([
+        ...(turn.mode === "discussion" ? ["This is a read-only discussion. Inspect and discuss the project without changing files."] : []),
         "The following task context and earlier messages are background for the current user request.",
         JSON.stringify({
           description: turn.context.description,
@@ -89,12 +95,9 @@ const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
   return yield* Effect.raceFirst(run, monitor)
 })
 
-export const processNextChatTurn = (root: string) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
+const processTurn = (root: string, stateDir: string, turn: ChatTurn) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
   const store = yield* ChatTurnStore
-  yield* store.recover
-  const turn = yield* store.claim
-  if (turn === undefined) return
-  const exit = yield* restore(runTurn(root, turn)).pipe(Effect.exit)
+  const exit = yield* restore(runTurn(root, stateDir, turn)).pipe(Effect.exit)
   if (Exit.isSuccess(exit)) {
     yield* store.finish(turn, exit.value)
   } else if (Cause.hasInterruptsOnly(exit.cause)) {
@@ -106,8 +109,20 @@ export const processNextChatTurn = (root: string) => Effect.uninterruptibleMask(
   }
 }))
 
-export const runChatWorker = (root: string) => processNextChatTurn(root).pipe(
-  Effect.catch(() => Effect.logWarning("Could not process the chat queue")),
-  Effect.andThen(Effect.sleep("500 millis")),
+const nextTurn = ChatTurnStore.use((store) => store.recover.pipe(Effect.andThen(store.claim)))
+
+export const processNextChatTurn = (root: string, stateDir = join(root, ".svipper")) => Effect.gen(function*() {
+  const turn = yield* nextTurn
+  if (turn !== undefined) yield* processTurn(root, stateDir, turn)
+})
+
+export const runChatWorker = (root: string, stateDir: string) => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
+  const turn = yield* nextTurn
+  if (turn === undefined) return yield* restore(Effect.sleep("500 millis"))
+  yield* Effect.forkScoped(restore(processTurn(root, stateDir, turn)).pipe(
+    Effect.catch(() => Effect.logWarning(`Could not process chat turn ${turn.id}`)),
+  ), { startImmediately: true })
+})).pipe(
+  Effect.catch(() => Effect.logWarning("Could not process the chat queue").pipe(Effect.andThen(Effect.sleep("500 millis")))),
   Effect.forever,
 )

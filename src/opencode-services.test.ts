@@ -17,7 +17,7 @@ import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { Projects, projectsLayer } from "./projects"
-import { processNextChatTurn } from "./run-chat"
+import { processNextChatTurn, runChatWorker } from "./run-chat"
 import { processNextMetadata } from "./run-metadata"
 import { improvementRunnerLayer } from "./run-improvement"
 import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, TaskStore } from "./services"
@@ -54,6 +54,60 @@ const request: Improvement = {
   status: "running", outcome: null, detail: null, sessionId: null, queuedAt: 0, finishedAt: null,
   queuePosition: 1, control: null,
 }
+
+test("the task worker runs read-only discussions concurrently and sends queued inputs in order", async () => {
+  const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(
+    Layer.provide(databaseLayer(":memory:", join(import.meta.dir, "..", "drizzle"))),
+    Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
+  )
+  await Effect.runPromise(Effect.gen(function*() {
+    const releaseFirstTurn = yield* Deferred.make<void>()
+    const runningInParallel = yield* Deferred.make<void>()
+    const secondInputSent = yield* Deferred.make<void>()
+    const prompts: string[] = []
+    const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
+      chatSession: ({ id, readOnly }) => Effect.gen(function*() {
+        assert.equal(readOnly, true)
+        const prompted = yield* Deferred.make<string>()
+        return {
+          id,
+          setContext: () => Effect.void,
+          setHandoffs: () => Effect.void,
+          subscribe: Effect.succeed({
+            events: Stream.concat(Stream.succeed("connected" as const), Stream.fromEffect(
+              Deferred.await(prompted).pipe(
+                Effect.flatMap((text) => text === "First input" ? Deferred.await(releaseFirstTurn) : Effect.void),
+                Effect.as("succeeded" as const),
+              ),
+            )), close: Effect.void,
+          }),
+          prompt: (text) => Effect.gen(function*() {
+            prompts.push(text)
+            yield* Deferred.succeed(prompted, text)
+            if (prompts.length === 2) yield* Deferred.succeed(runningInParallel, undefined)
+            if (text === "Second input") yield* Deferred.succeed(secondInputSent, undefined)
+          }),
+          replyTo: () => Effect.succeed("Reply"),
+          wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
+        }
+      }),
+    })) })
+    const tasks = yield* TaskStore
+    const task = (title: string) => tasks.create({ title, description: "", status: "todo", priority: "normal", tags: [], prerequisiteIds: [] })
+    const first = yield* task("Primary discussion")
+    const other = yield* task("Parallel discussion")
+    const send = (id: string, text: string) => tasks.sendThreadMessage(id, { requestId: crypto.randomUUID(), text, mode: "discussion" })
+    yield* send(first.id, "First input")
+    yield* send(first.id, "Second input")
+    yield* send(other.id, "Independent input")
+    yield* Effect.forkScoped(runChatWorker(root, `${root}/.svipper`).pipe(Effect.provide(host)))
+    yield* Deferred.await(runningInParallel)
+    assert.deepEqual([...prompts].sort(), ["First input", "Independent input"])
+    yield* Deferred.succeed(releaseFirstTurn, undefined)
+    yield* Deferred.await(secondInputSent)
+    assert.equal(prompts.at(-1), "Second input")
+  }).pipe(Effect.scoped, Effect.timeout("4 seconds"), Effect.provide([stores, BunServices.layer])))
+})
 
 test("chat turns seed their own OpenCode sessions and reopen the saved ID after restarting the stores", async () => {
   const directory = await mkdtemp(join(tmpdir(), "svipper-chat-test-"))

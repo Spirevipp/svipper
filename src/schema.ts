@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
+import { ChatMode, ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -49,6 +49,8 @@ export const taskChats = sqliteTable("task_chats", {
   title: text(),
   sessionId: text("session_id"),
   model: text({ mode: "json" }).$type<OpenCodeModel>(),
+  mode: text({ enum: ChatMode.literals }).notNull().default("build"),
+  worktreeDirectory: text("worktree_directory"),
 }, (chat) => [
   index("task_chats_by_task").on(chat.taskId, chat.createdAt),
   uniqueIndex("task_chats_by_session").on(chat.sessionId),
@@ -63,9 +65,11 @@ export const threadMessages = sqliteTable("thread_messages", {
   createdAt: integer("created_at").notNull(),
   agentState: text("agent_state", { enum: ChatTurnState.literals }),
   agentLeaseUntil: integer("agent_lease_until"),
+  agentOverride: integer("agent_override", { mode: "boolean" }).notNull().default(false),
 }, (message) => [
   uniqueIndex("thread_messages_by_request").on(message.chatId, message.requestId),
   index("thread_messages_agent_queue").on(message.agentState, message.id),
+  index("thread_messages_by_lease").on(message.agentLeaseUntil).where(sql`${message.agentLeaseUntil} is not null`),
   check("thread_messages_valid_role", sql`${message.role} in ('user', 'assistant')`),
   check("thread_messages_text_length", sql`length(trim(${message.text})) between 1 and 12000`),
 ])
@@ -81,6 +85,15 @@ export const agentRuns = sqliteTable("agent_runs", {
   index("agent_runs_by_queue").on(run.kind, run.status, run.id),
   uniqueIndex("agent_runs_one_running_build").on(run.kind)
     .where(sql`${run.kind} = 'BUILD' and ${run.status} = 'running'`),
+])
+
+export const executionSettings = sqliteTable("execution_settings", {
+  singleton: integer().primaryKey(),
+  parallelLimit: integer("parallel_limit").notNull(),
+  overrideIgnoresLimit: integer("override_ignores_limit", { mode: "boolean" }).notNull(),
+}, (settings) => [
+  check("execution_settings_singleton", sql`${settings.singleton} = 1`),
+  check("execution_settings_parallel_limit", sql`${settings.parallelLimit} between 1 and 32`),
 ])
 
 export const improvements = sqliteTable("improvements", {

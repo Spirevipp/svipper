@@ -43,7 +43,7 @@ const program = Effect.gen(function*() {
   const openCode = openCodeHostLayer(stateDir)
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
   const chats = Layer.effectDiscard(Effect.all([
-    Effect.forkScoped(runChatWorker(root)), Effect.forkScoped(runMetadataWorker(root, "tasks")),
+    Effect.forkScoped(runChatWorker(root, stateDir)), Effect.forkScoped(runMetadataWorker(root, "tasks")),
   ])).pipe(Layer.provide([stores, openCode]))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(httpHandlers),
