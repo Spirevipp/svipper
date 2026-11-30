@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
@@ -57,6 +57,9 @@ const ThreadState = Schema.Struct({
   taskId: TaskId,
   chatId: Schema.NullOr(TaskId),
   context: Schema.NullOr(ChatContext),
+  usage: Schema.Struct({
+    open: Schema.Boolean, data: Schema.NullOr(ChatUsage), loading: Schema.Boolean, failed: Schema.Boolean,
+  }),
   listOpen: Schema.Boolean,
   entrance: Schema.Union([Schema.Literals(["slide", "none"]), GraphChatOrigin]),
   loadState: LoadState,
@@ -167,6 +170,7 @@ export const Model = Schema.Struct({
   newThread: NewThreadState,
   thread: Schema.NullOr(ThreadState),
   threadVersion: Schema.Int,
+  chatUsageVersion: Schema.Int,
   draft: Schema.NullOr(Draft),
   dirty: Schema.Boolean,
   taskAction: Schema.Literals(["idle", "saving", "confirmingRemoval", "removing"]),
@@ -284,6 +288,10 @@ export const Message = defineMessageUnion({
   ReceivedTaskChat: { conversation: TaskConversation, version: Schema.Int, background: Schema.Boolean },
   RevealedTaskChat: {},
   FailedToLoadTaskChat: { version: Schema.Int, background: Schema.Boolean },
+  ToggledChatUsage: { chatId: TaskId, open: Schema.Boolean },
+  RefreshChatUsage: {},
+  ReceivedChatUsage: { chatId: TaskId, version: Schema.Int, data: Schema.NullOr(ChatUsage) },
+  FailedChatUsage: { chatId: TaskId, version: Schema.Int },
   SavedTaskChatModel: { model: ChatModel, version: Schema.Int },
   FailedToSaveTaskChatModel: { error: Schema.String, version: Schema.Int },
   ChangedThreadReply: { text: Schema.String },

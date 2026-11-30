@@ -1,10 +1,10 @@
 import type { OpenCode } from "@opencode/sdk"
-import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope } from "effect"
+import { Context, Effect, FileSystem, Layer, Path, Redacted, Ref, Scope, Semaphore, Stream } from "effect"
 import { isDeepStrictEqual } from "node:util"
 
 import {
-  InvalidOpenCodeSelection, openAiProviderId, type ChatDelivery, type ChatGptAuthorization, type ChatGptStatus, type CredentialImportResult,
-  type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
+  InvalidOpenCodeSelection, openAiProviderId, type ChatDelivery, type ChatGptAuthorization, type ChatGptStatus, type ChatUsage, type CredentialImportResult,
+  type ModelContextLimits, type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
 import { projectPermissionResource } from "./projects"
@@ -16,6 +16,7 @@ export type OpenCodeModelInfo = {
   readonly name: string
   readonly enabled: boolean
   readonly variants: readonly string[]
+  readonly contextLimits?: ModelContextLimits
 }
 
 export type RunEvent = "connected" | "succeeded" | "failed" | "interrupted" | "permissionAsked"
@@ -43,6 +44,7 @@ export interface OpenCodeLocation {
   readonly ready: Effect.Effect<void, OpenCodeError>
   readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
   readonly defaultModel: Effect.Effect<OpenCodeModel | null, OpenCodeError>
+  readonly chatUsage: (sessionID: string) => Effect.Effect<ChatUsage, OpenCodeError>
   readonly generateText: (prompt: string, model: OpenCodeModel) => Effect.Effect<string, OpenCodeError>
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
   readonly integrations: Effect.Effect<readonly OpenCodeProvider[], OpenCodeError>
@@ -70,6 +72,7 @@ export interface OpenCodeLocation {
 
 export class OpenCodeHost extends Context.Service<OpenCodeHost, {
   readonly open: (root: string) => Effect.Effect<OpenCodeLocation, OpenCodeError, Scope.Scope>
+  readonly shared: (root: string) => Effect.Effect<OpenCodeLocation, OpenCodeError>
 }>()("svipper/OpenCodeHost") {}
 
 const integrationID = openAiProviderId
@@ -142,6 +145,25 @@ const sdk = <A>(request: (signal: AbortSignal) => Promise<A>) => Effect.tryPromi
 })
 
 const sdkModel = ({ id, providerID, variant }: OpenCodeModel) => ({ id, providerID, variant: variant ?? undefined })
+
+const positiveLimit = (value: number | undefined) => value !== undefined && value > 0 ? value : null
+
+const lastContextInput = (client: OpenCode.Interface, sessionID: string) => sdk(async (signal) => {
+  let cursor: string | undefined
+  do {
+    const page = await client.message.list({ sessionID, order: "desc", limit: 20, cursor }, { signal })
+    for (const message of page.data) {
+      // Compaction usage describes the compaction request, not the resulting context.
+      if (message.type === "compaction" && message.status === "completed") return null
+      if (message.type !== "assistant" || message.error !== undefined || message.tokens === undefined) continue
+      const { input, cache } = message.tokens
+      const lastInput = input + cache.read + cache.write
+      if (lastInput > 0) return { lastInput, model: message.model }
+    }
+    cursor = page.cursor.next ?? undefined
+  } while (cursor !== undefined)
+  return null
+})
 
 export const hasOpenCodeModel = (
   models: readonly Pick<OpenCodeModelInfo, "id" | "providerID" | "enabled" | "variants">[],
@@ -219,6 +241,24 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
 const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
   const location = { directory }
   const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
+  const ready = Effect.gen(function*() {
+    // The SDK starts location plugins asynchronously on the first request.
+    for (;;) {
+      const { data } = yield* sdk((signal) => client.plugin.list({ location }, { signal }))
+      if (data.length > 0) return
+      yield* Effect.sleep("100 millis")
+    }
+  }).pipe(Effect.timeout("5 seconds"), Effect.mapError((cause) =>
+    cause instanceof OpenCodeError ? cause : new OpenCodeError({ cause })))
+  const models = sdk((signal) => client.model.list({ location, types: ["chat"] }, { signal })).pipe(
+    Effect.map(({ data }) => data.map((model): OpenCodeModelInfo => ({
+      id: model.id, providerID: model.providerID, name: model.name, enabled: model.enabled,
+      variants: model.variants.map((variant) => variant.id),
+      ...("limit" in model ? { contextLimits: {
+        contextWindow: positiveLimit(model.limit.context), inputLimit: positiveLimit(model.limit.input),
+      } } : {}),
+    }))),
+  )
   const createSession = ({ title, model, id, projectDirectory, readOnly }: {
     title: string; model?: OpenCodeModel | undefined; id?: string; projectDirectory?: string; readOnly?: boolean
   }) => {
@@ -238,20 +278,22 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
     }, { signal }))
   }
   return {
-    ready: Effect.gen(function*() {
-      // The SDK starts location plugins asynchronously on the first request.
-      for (;;) {
-        const { data } = yield* sdk((signal) => client.plugin.list({ location }, { signal }))
-        if (data.length > 0) return
-        yield* Effect.sleep("100 millis")
-      }
-    }).pipe(Effect.timeout("5 seconds"), Effect.mapError((cause) =>
-      cause instanceof OpenCodeError ? cause : new OpenCodeError({ cause }))),
-    models: sdk((signal) => client.model.list({ location, types: ["chat"] }, { signal })).pipe(
-      Effect.map(({ data }) => data.map(({ id, providerID, name, enabled, variants }) => ({
-        id, providerID, name, enabled, variants: variants.map((variant) => variant.id),
-      }))),
-    ),
+    ready,
+    models,
+    chatUsage: (sessionID) => Effect.gen(function*() {
+      const info = yield* sdk((signal) => client.sessions.get({ sessionID }, { signal }))
+      const [latest, catalog] = yield* Effect.all([
+        lastContextInput(client, sessionID).pipe(Effect.timeout("3 seconds"), Effect.orElseSucceed(() => null)),
+        ready.pipe(Effect.andThen(models), Effect.timeout("3 seconds"), Effect.orElseSucceed(() => [])),
+      ], { concurrency: 2 })
+      const reference = latest?.model ?? info.model
+      const model = reference === undefined ? null : { id: reference.id, providerID: reference.providerID, variant: reference.variant ?? null }
+      const limits = catalog.find(({ id, providerID }) => id === model?.id && providerID === model.providerID)?.contextLimits ?? null
+      const { input, output, reasoning, cache } = info.tokens
+      return { model, limits, lastInput: latest?.lastInput ?? null, tokens: {
+        input, output, reasoning, cacheRead: cache.read, cacheWrite: cache.write,
+      } }
+    }),
     defaultModel: sdk((signal) => client.model.default({ location }, { signal })).pipe(
       Effect.map(({ data }) => data === null ? null : { id: data.id, providerID: data.providerID, variant: null }),
     ),
@@ -354,6 +396,7 @@ export const openCodeHostLayer = (stateDir: string) => Layer.effect(
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const scope = yield* Scope.Scope
     const database = { path: path.join(stateDir, "opencode.sqlite") }
     const create = fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 }).pipe(
       Effect.mapError((cause) => new OpenCodeError({ cause })),
@@ -361,11 +404,20 @@ export const openCodeHostLayer = (stateDir: string) => Layer.effect(
       Effect.andThen(sdk(async () => (await import("@opencode/sdk")).OpenCode.create({ database }))),
     )
 
+    const acquire = Effect.acquireRelease(create, (client) => sdk(() => client.close()).pipe(Effect.orDie))
+    const reader = yield* Ref.make<OpenCode.Interface | undefined>(undefined)
+    const lock = yield* Semaphore.make(1)
+    // Usage polling shares a host so location plugins can stay active between reads.
+    const shared = lock.withPermit(Effect.gen(function*() {
+      const existing = yield* Ref.get(reader)
+      if (existing !== undefined) return existing
+      const client = yield* acquire.pipe(Effect.provideService(Scope.Scope, scope))
+      yield* Ref.set(reader, client)
+      return client
+    }))
     return OpenCodeHost.of({
-      open: (directory) => Effect.acquireRelease(
-        create,
-        (client) => sdk(() => client.close()).pipe(Effect.orDie),
-      ).pipe(Effect.map((client) => locationClient(client, directory))),
+      open: (directory) => acquire.pipe(Effect.map((client) => locationClient(client, directory))),
+      shared: (directory) => shared.pipe(Effect.map((client) => locationClient(client, directory))),
     })
   }),
 )

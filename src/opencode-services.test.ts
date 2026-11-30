@@ -4,12 +4,14 @@ import { BunServices } from "@effect/platform-bun"
 import { SecureRandom } from "effect/crypto"
 import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
+import { eq } from "drizzle-orm"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { InvalidOpenCodeSelection, type ChatDelivery, type Improvement, type ImprovementPendingControl, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget } from "./api"
 import { ChatTurnStore, chatTurnStoreLayer } from "./chat-turn-store"
+import { ChatUsageReader, chatUsageLayer } from "./chat-usage"
 import { Database, databaseLayer } from "./db"
 import { claimMetadata, finishMetadata, readMetadataInput } from "./metadata-store"
 import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
@@ -20,6 +22,7 @@ import { Projects, projectsLayer } from "./projects"
 import { processNextChatTurn, runChatWorker } from "./run-chat"
 import { processNextMetadata } from "./run-metadata"
 import { improvementRunnerLayer } from "./run-improvement"
+import { taskChats } from "./schema"
 import { ImprovementRunner, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, TaskStore } from "./services"
 import { taskStoreLayer } from "./task-store"
 
@@ -31,6 +34,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   ready: Effect.void,
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   defaultModel: Effect.succeed(model),
+  chatUsage: () => Effect.die("Unexpected usage lookup"),
   generateText: () => Effect.succeed('{"title":"Accessibility check"}'),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
@@ -54,6 +58,43 @@ const request: Improvement = {
   status: "running", outcome: null, detail: null, sessionId: null, queuedAt: 0, finishedAt: null,
   queuePosition: 1, control: null,
 }
+
+test("chat usage reads each chat's own OpenCode session and working directory", async () => {
+  const opens: string[] = []
+  const sessions: string[] = []
+  const host = Layer.mock(OpenCodeHost, { shared: (directory) => Effect.sync(() => {
+    opens.push(directory)
+    return location({ chatUsage: (session) => Effect.sync(() => {
+      sessions.push(session)
+      return {
+        model, limits: { contextWindow: 128_000, inputLimit: null }, lastInput: 4_000,
+        tokens: { input: 8_000, output: 600, reasoning: 200, cacheRead: 100, cacheWrite: 20 },
+      }
+    }) })
+  }) })
+  const stores = taskStoreLayer.pipe(
+    Layer.provideMerge(databaseLayer(":memory:", join(import.meta.dir, "..", "drizzle"))),
+    Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
+  )
+  const usage = chatUsageLayer(root).pipe(Layer.provideMerge([stores, host]))
+  await Effect.runPromise(Effect.gen(function*() {
+    const tasks = yield* TaskStore
+    const reader = yield* ChatUsageReader
+    const db = yield* Database
+    const input = { title: "Context tracking", description: "", status: "todo", priority: "normal", tags: [], prerequisiteIds: [] } as const
+    const task = yield* tasks.create(input)
+    const other = yield* tasks.create(input)
+    const sub = yield* tasks.createTaskChat(task.id, crypto.randomUUID())
+    assert.equal(yield* reader.read(task.id, task.id), null)
+    assert.equal((yield* Effect.flip(reader.read(other.id, sub.chatId)))._tag, "ChatNotFound")
+    yield* db.update(taskChats).set({ sessionId: "ses_root" }).where(eq(taskChats.id, task.id))
+    yield* db.update(taskChats).set({ sessionId: "ses_sub", worktreeDirectory: "/sample/worktree" }).where(eq(taskChats.id, sub.chatId))
+    assert.equal((yield* reader.read(task.id, task.id))?.lastInput, 4_000)
+    assert.equal((yield* reader.read(task.id, sub.chatId))?.tokens.cacheRead, 100)
+  }).pipe(Effect.provide(usage)))
+  assert.deepEqual(opens, [root, "/sample/worktree"])
+  assert.deepEqual(sessions, ["ses_root", "ses_sub"])
+})
 
 test("the task worker steers the active session while holding ordinary queued inputs for the next turn", async () => {
   const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(

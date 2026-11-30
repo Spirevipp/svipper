@@ -21,7 +21,7 @@ import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
-import { ChangeChatQueue, ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, FocusChatDraft, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
+import { ChangeChatQueue, ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchChatUsage, FetchTaskChat, FocusChatDraft, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -172,7 +172,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
     dirty: false, taskAction: "idle", error: null,
-    newThread: emptyNewThread, thread: null, threadVersion: 0,
+    newThread: emptyNewThread, thread: null, threadVersion: 0, chatUsageVersion: 0,
     settings: initialSettings,
     settingsSection: "all",
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
@@ -238,7 +238,19 @@ const emptyChat = {
   mode: "build", modeLocked: false, modeChoice: null, override: false, worktreeDirectory: null,
   polling: false, savingModel: false, titleEditor: null, savingTitle: false, metadataPending: false, handoffs: [],
   queueBusy: false, queueDragged: null, queueTarget: null,
+  usage: { open: false, data: null, loading: false, failed: false },
 } as const
+
+const refreshChatUsage = (model: Model, supersede = false) => {
+  const { thread } = model
+  if (thread === null || thread.chatId === null || thread.loadState !== "ready" || !thread.usage.open
+    || (thread.usage.loading && !supersede)) return { model, commands: [] }
+  const version = model.chatUsageVersion + 1
+  return {
+    model: { ...model, chatUsageVersion: version, thread: { ...thread, usage: { ...thread.usage, loading: true, failed: false } } },
+    commands: [FetchChatUsage({ taskId: thread.taskId, chatId: thread.chatId, version })],
+  }
+}
 
 const changeChatQueue = (model: Model, change: ChatQueueChange) => {
   const { thread } = model
@@ -940,18 +952,30 @@ export const update = (model: Model, message: Message) =>
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
       const next: Model = { ...syncConversationTask(model, task), thread: { ...thread, ...conversation, loadState: "ready", polling: false } }
+      const finished = (thread.turnState === "running" || thread.turnState === "queued")
+        && conversation.turnState !== "running" && conversation.turnState !== "queued"
+      const usage = finished ? refreshChatUsage(next, true) : { model: next, commands: [] }
+      const commands = [...usage.commands, ...(background ? [] : [RevealTaskChat()])]
       if (conversation.turnState === "model_unavailable" && thread.turnState !== "model_unavailable") {
-        const refreshed = refreshModelCatalog(next)
-        return { ...refreshed, commands: [...(refreshed.commands ?? []), ...(background ? [] : [RevealTaskChat()])] }
+        const refreshed = refreshModelCatalog(usage.model)
+        return { ...refreshed, commands: [...(refreshed.commands ?? []), ...commands] }
       }
-      return {
-        model: next,
-        commands: background ? [] : [RevealTaskChat()],
-      }
+      return { model: usage.model, commands }
     },
     RevealedTaskChat: () => ({ model }),
     FailedToLoadTaskChat: ({ version, background }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, polling: false, loadState: background ? "ready" : "failed" } } },
+    ToggledChatUsage: ({ chatId, open }) => {
+      const { thread } = model
+      if (thread?.chatId !== chatId || thread.usage.open === open) return { model }
+      const next = { ...model, thread: { ...thread, usage: { ...thread.usage, open } } }
+      return open ? refreshChatUsage(next) : { model: next }
+    },
+    RefreshChatUsage: () => refreshChatUsage(model),
+    ReceivedChatUsage: ({ chatId, version, data }) => model.thread?.chatId !== chatId || model.chatUsageVersion !== version ? { model }
+      : { model: { ...model, thread: { ...model.thread, usage: { ...model.thread.usage, data, loading: false, failed: false } } } },
+    FailedChatUsage: ({ chatId, version }) => model.thread?.chatId !== chatId || model.chatUsageVersion !== version ? { model }
+      : { model: { ...model, thread: { ...model.thread, usage: { ...model.thread.usage, loading: false, failed: true } } } },
     SavedTaskChatModel: ({ model: selection, version }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, threadVersion: version + 1, thread: { ...model.thread, model: selection, savingModel: false, polling: false } } },
     FailedToSaveTaskChatModel: ({ error, version }) => model.thread === null || version !== model.threadVersion

@@ -40,8 +40,8 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
         { concurrency: "unbounded" },
       )
       const providerNames = new Map(providerList.map((provider) => [provider.id, provider.name]))
-      const models = modelList.filter((model) => model.enabled).map(({ providerID, id, name, variants }) => ({
-        providerID, id, name, variants,
+      const models = modelList.filter((model) => model.enabled).map(({ providerID, id, name, variants, contextLimits }) => ({
+        providerID, id, name, variants, ...(contextLimits === undefined ? {} : { contextLimits }),
         providerName: providerNames.get(providerID) ?? providerID,
       })).sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name))
       const modelProviders = new Map(models.map(({ providerID, providerName }) => [providerID, providerName]))

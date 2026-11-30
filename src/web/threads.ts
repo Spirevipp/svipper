@@ -86,6 +86,17 @@ export const FetchTaskChat = Command.define("FetchTaskChat", {
   ),
 })
 
+export const FetchChatUsage = Command.define("FetchChatUsage", {
+  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int },
+  messages: [Message.ReceivedChatUsage, Message.FailedChatUsage],
+  execute: ({ taskId, chatId, version }) => BrowserApi.use((client) => client.chatUsage.read({
+    params: { id: taskId, chatId },
+  })).pipe(
+    Effect.timeout("10 seconds"), Effect.map((data) => Message.ReceivedChatUsage({ chatId, version, data })),
+    Effect.catch(() => Effect.succeed(Message.FailedChatUsage({ chatId, version }))),
+  ),
+})
+
 export const ChangeTitle = Command.define("ChangeTitle", {
   args: { taskId: TaskId, version: Schema.Int, change: TitleChange },
   messages: [Message.SavedTitleChange, Message.FailedTitleChange],
@@ -233,5 +244,12 @@ export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => 
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("1 second").pipe(Stream.drop(1), Stream.map(Message.PollTaskChat))
       : Stream.empty,
+  }),
+  chatUsage: entry({ active: Schema.Boolean }, {
+    modelToDependencies: ({ page, thread }) => ({
+      active: page === "tasks" && thread?.usage.open === true && thread.turnState === "running",
+    }),
+    dependenciesToStream: ({ active }) => active
+      ? Stream.tick("8 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshChatUsage)) : Stream.empty,
   }),
 }))

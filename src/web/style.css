@@ -890,6 +890,22 @@
 .thread__context-content { margin: 0; font-size: 0.83rem; }
 .thread__context-content dt { margin-block-start: 0.4rem; color: var(--muted); font-weight: 650; }
 .thread__context-content dd { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-usage__toggle { width: fit-content; max-width: 100%; }
+.thread-usage__summary, .thread-usage__model, .thread-usage__hint { color: var(--muted); }
+.thread-usage__body { max-height: 28dvh; font-size: 0.8rem; }
+.thread-usage__header { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-block-end: 0.5rem; }
+.thread-usage__header .button { margin-inline-start: auto; }
+.thread-usage__model { overflow-wrap: anywhere; }
+.thread-usage__columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0.55rem; }
+.thread-usage__group { padding: 0.65rem; border: 1px solid var(--line); border-radius: 0.35rem; background: var(--inset); }
+.thread-usage__heading { margin: 0 0 0.45rem; font-size: 0.8rem; }
+.thread-usage__hint { margin: 0 0 0.5rem; }
+.thread-usage__group .thread-usage__hint { margin: 0; }
+.thread-usage__values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.5rem; margin: 0; }
+.thread-usage__values dt { color: var(--muted); }
+.thread-usage__values dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.thread-usage__total { font-weight: 650; }
+.thread-usage__meter { display: block; width: 100%; height: 0.5rem; margin-block-start: 0.55rem; accent-color: var(--selection); }
 .thread__metadata-status { color: var(--muted); font-size: 0.8rem; }
 .thread__title-editor { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .thread__title-editor > input { flex: 1 1 12rem; min-width: 0; }

@@ -7,6 +7,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { agentQueueLayer } from "./agent-queue"
 import { Api } from "./api"
 import { chatTurnStoreLayer } from "./chat-turn-store"
+import { chatUsageLayer } from "./chat-usage"
 import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
 import { httpHandlers } from "./http-handlers"
@@ -42,12 +43,13 @@ const program = Effect.gen(function*() {
     .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
   const openCode = openCodeHostLayer(stateDir)
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
+  const chatUsage = chatUsageLayer(root).pipe(Layer.provide([stores, openCode]))
   const chats = Layer.effectDiscard(Effect.all([
     Effect.forkScoped(runChatWorker(root, stateDir)), Effect.forkScoped(runMetadataWorker(root, "tasks")),
   ])).pipe(Layer.provide([stores, openCode]))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(httpHandlers),
-    Layer.provide([stores, settings, chats, projectsLayer(root)]),
+    Layer.provide([stores, settings, chatUsage, chats, projectsLayer(root)]),
   )
   const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))
   const server = HttpRouter.serve(routes, { disableListenLog: development }).pipe(

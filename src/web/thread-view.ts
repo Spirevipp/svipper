@@ -6,6 +6,7 @@ import { ChatMode, ThreadRelation, type Task, type TaskChat } from "../api"
 import { chatComposer } from "./chat-composer"
 import { chatDeliveryLabels } from "./chat-preferences"
 import { chatQueueView } from "./chat-queue-view"
+import { chatUsageView } from "./chat-usage-view"
 import { Message, type Model } from "./model"
 import { canStartInProject, selectedThreadProject } from "./projects"
 import { searchSelect } from "./search-select"
@@ -320,6 +321,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
             ]),
           ]),
         ] : []),
+        chatUsageView(thread, model.settings, h),
         ...(task.summary == null && handoffs.length === 0 ? [] : [
           h.details([h.Class("thread__context")], [
             h.summary([h.Class("thread__context-toggle")], ["Task summary and handoffs"]),

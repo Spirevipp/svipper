@@ -138,6 +138,20 @@ export const ChatContext = Schema.Struct({
   sourceTask: Schema.optionalKey(Schema.Struct({ taskId: TaskId, title: Title, description: TaskDescription, summary: Schema.NullOr(SavedTaskSummary) })),
 })
 export type ChatContext = typeof ChatContext.Type
+export const ModelContextLimits = Schema.Struct({
+  contextWindow: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+  inputLimit: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+})
+export type ModelContextLimits = typeof ModelContextLimits.Type
+export const ChatUsage = Schema.Struct({
+  model: ChatModel,
+  limits: Schema.NullOr(ModelContextLimits),
+  lastInput: Schema.NullOr(Schema.Finite),
+  tokens: Schema.Struct({
+    input: Schema.Finite, output: Schema.Finite, reasoning: Schema.Finite, cacheRead: Schema.Finite, cacheWrite: Schema.Finite,
+  }),
+})
+export type ChatUsage = typeof ChatUsage.Type
 export const TaskConversation = Schema.Struct({
   task: Task,
   chats: Schema.Array(TaskChat),
@@ -346,6 +360,7 @@ export const OpenCodeCatalog = Schema.Struct({
     id: OpenCodeId,
     name: Schema.String,
     variants: Schema.Array(OpenCodeId),
+    contextLimits: Schema.optionalKey(ModelContextLimits),
   })),
   providers: Schema.Array(OpenCodeProvider),
   authorization: Schema.NullOr(ChatGptAuthorization),
@@ -393,6 +408,12 @@ export const Api = HttpApi.make("Svipper").add(
     HttpApiEndpoint.get("read", "/api/projects", { success: ProjectSettings, error: [...SettingsErrors, ProjectError] }),
     HttpApiEndpoint.put("save", "/api/projects", {
       headers: SettingsIntent, payload: ProjectEdit, success: ProjectSettings, error: [...SettingsErrors, ProjectError],
+    }),
+  ),
+  HttpApiGroup.make("chatUsage").add(
+    HttpApiEndpoint.get("read", "/api/tasks/:id/chats/:chatId/usage", {
+      params: { ...TaskPath, chatId: TaskId }, success: Schema.NullOr(ChatUsage),
+      error: [ChatNotFound, Unavailable, HttpApiError.Forbidden],
     }),
   ),
   HttpApiGroup.make("tasks").add(
