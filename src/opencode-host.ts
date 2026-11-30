@@ -34,6 +34,9 @@ export interface OpenCodeSession {
   readonly wait: Effect.Effect<void, OpenCodeError>
   readonly interrupt: Effect.Effect<void, OpenCodeError>
   readonly summary: Effect.Effect<string, OpenCodeError>
+  readonly cancelPending?: (messageIds: readonly string[]) => Effect.Effect<void, OpenCodeError>
+  readonly setContext?: (text: string) => Effect.Effect<void, OpenCodeError>
+  readonly replyTo?: (messageId: string) => Effect.Effect<string, OpenCodeError>
 }
 
 export interface OpenCodeChatSession extends OpenCodeSession {
@@ -58,8 +61,9 @@ export interface OpenCodeLocation {
   readonly beginChatGpt: Effect.Effect<ChatGptAuthorization & { readonly mode: "auto" | "code" }, OpenCodeError>
   readonly chatGptStatus: (id: string) => Effect.Effect<typeof ChatGptStatus.Type, OpenCodeError>
   readonly cancelChatGpt: (id: string) => Effect.Effect<void, OpenCodeError>
-  readonly openSession: (id: string) => Effect.Effect<OpenCodeSession, OpenCodeError>
+  readonly openSession: (id: string, model?: OpenCodeModel) => Effect.Effect<OpenCodeSession, OpenCodeError>
   readonly createSession: (request: {
+    readonly id?: string
     readonly title: string
     readonly model?: OpenCodeModel | undefined
     readonly projectDirectory?: string
@@ -230,7 +234,7 @@ export const hasOpenCodeModel = (
 
 type TrackUsage = (sessionId: string) => Effect.Effect<void>
 
-const session = (client: OpenCode.Interface, sessionID: string, trackUsage: TrackUsage): OpenCodeSession => {
+const session = (client: OpenCode.Interface, sessionID: string, trackUsage: TrackUsage): Required<OpenCodeSession> => {
   let tracked = false
   return {
     id: sessionID,
@@ -258,6 +262,34 @@ const session = (client: OpenCode.Interface, sessionID: string, trackUsage: Trac
     }),
     wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
     interrupt: sdk((signal) => client.sessions.interrupt({ sessionID, resume: false }, { signal })).pipe(Effect.asVoid),
+    cancelPending: (messageIds) => messageIds.length === 0 ? Effect.void : sdk(async (signal) => {
+      const abandoned = new Set(messageIds)
+      const pending = await client.sessions.inbox.list({ sessionID }, { signal })
+      for (const { id } of pending) {
+        if (abandoned.has(id)) await client.sessions.inbox.cancel({ sessionID, inboxID: id }, { signal })
+      }
+    }),
+    setContext: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
+      sessionID, key: "svipper-task-context", value: text,
+    }, { signal })),
+    replyTo: (messageId) => sdk(async (signal) => {
+      const reply: string[] = []
+      let cursor: string | undefined
+      // Follow the durable transcript so compaction or an older reply cannot satisfy this turn.
+      do {
+        const page = await client.message.list({ sessionID, order: "desc", limit: 50, cursor }, { signal })
+        for (const message of page.data) {
+          if (message.id === messageId) return reply.reverse().join("\n\n").trim()
+          if (message.type === "user") reply.length = 0
+          if (message.type === "assistant") {
+            const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n\n").trim()
+            if (text !== "") reply.push(text)
+          }
+        }
+        cursor = page.cursor.next ?? undefined
+      } while (cursor !== undefined)
+      return ""
+    }),
     summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
       Effect.map((messages) => {
         const lastText = messages.findLast((message) => message.type === "assistant"
@@ -272,37 +304,10 @@ const session = (client: OpenCode.Interface, sessionID: string, trackUsage: Trac
 
 const chatSession = (client: OpenCode.Interface, sessionID: string, trackUsage: TrackUsage): OpenCodeChatSession => ({
   ...session(client, sessionID, trackUsage),
-  setContext: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
-    sessionID, key: "svipper-task-context", value: text,
-  }, { signal })),
   setHandoffs: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
     sessionID, key: "svipper-task-handoffs", value: text,
   }, { signal })),
-  cancelPending: (messageIds) => messageIds.length === 0 ? Effect.void : sdk(async (signal) => {
-    const abandoned = new Set(messageIds)
-    const pending = await client.sessions.inbox.list({ sessionID }, { signal })
-    for (const { id } of pending) {
-      if (abandoned.has(id)) await client.sessions.inbox.cancel({ sessionID, inboxID: id }, { signal })
-    }
-  }),
-  replyTo: (messageId) => sdk(async (signal) => {
-    const reply: string[] = []
-    let cursor: string | undefined
-    // Follow the durable transcript so compaction or an older reply cannot satisfy this turn.
-    do {
-      const page = await client.message.list({ sessionID, order: "desc", limit: 50, cursor }, { signal })
-      for (const message of page.data) {
-        if (message.id === messageId) return reply.reverse().join("\n\n").trim()
-        if (message.type === "user") reply.length = 0
-        if (message.type === "assistant") {
-          const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n\n").trim()
-          if (text !== "") reply.push(text)
-        }
-      }
-      cursor = page.cursor.next ?? undefined
-    } while (cursor !== undefined)
-    return ""
-  }),
+
 })
 
 const locationClient = (client: OpenCode.Interface, directory: string, trackUsage: TrackUsage): OpenCodeLocation => {
@@ -440,10 +445,20 @@ const locationClient = (client: OpenCode.Interface, directory: string, trackUsag
     cancelChatGpt: (id) => sdk((signal) => client.integration.oauth.cancel({
       location, integrationID, attemptID: id,
     }, { signal })),
-    openSession: (sessionID) => sdk((signal) => client.sessions.get({ sessionID }, { signal })).pipe(
+    openSession: (sessionID, model) => sdk((signal) => client.sessions.get({ sessionID }, { signal })).pipe(
+      Effect.tap((info) => model === undefined || (info.model?.id === model.id && info.model.providerID === model.providerID
+        && (info.model.variant ?? null) === model.variant) ? Effect.void
+        : sdk((signal) => client.sessions.switchModel({ sessionID: info.id, model: sdkModel(model) }, { signal }))),
       Effect.map(({ id }) => session(client, id, trackUsage)),
     ),
-    createSession: (request) => createSession(request).pipe(Effect.map(({ id }) => session(client, id, trackUsage))),
+    createSession: (request) => (request.id === undefined ? createSession(request) : sdk((signal) =>
+      client.sessions.get({ sessionID: request.id! }, { signal })).pipe(
+        Effect.catch((error) => {
+          const { cause } = error
+          return typeof cause === "object" && cause !== null && "_tag" in cause && cause._tag === "SessionNotFoundError"
+            ? createSession(request) : Effect.fail(error)
+        }),
+      )).pipe(Effect.map(({ id }) => session(client, id, trackUsage))),
     chatSession: ({ id, title, create, model, readOnly }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
       Effect.catch((error) => {
         const { cause } = error

@@ -137,9 +137,28 @@ const ImproveHandlers = HttpApiBuilder.group(Api, "improve", (handlers) =>
   Effect.gen(function*() {
     const improvements = yield* ImprovementStore
     const projects = yield* Projects
+    const usage = yield* ChatUsageReader
     const handleQueueStorage = handleStorage("Improve queue storage failed")
     const validate = yield* validateSelectedModel
     return handlers
+      .handle("workspace", () => requireLocalRequest.pipe(Effect.andThen(improvements.workspace.pipe(handleQueueStorage))))
+      .handle("changeTask", ({ params, payload }) => requireLocalRequest.pipe(Effect.andThen(
+        (payload.action === "model" ? validate(payload.model) : Effect.void).pipe(
+          Effect.andThen(improvements.changeTask(params.id, payload)), handleQueueStorage,
+        ),
+      )))
+      .handle("chatUsage", ({ params }) => requireLocalRequest.pipe(Effect.andThen(
+        usage.readImprove(params.chatId).pipe(
+          handleStorage("Improve chat usage lookup failed"), Effect.timeout("8 seconds"),
+          Effect.catchTags({
+            OpenCodeError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+            TimeoutError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+          }),
+        ),
+      )))
+      .handle("changeInput", ({ params, payload }) => requireLocalRequest.pipe(
+        Effect.andThen(improvements.changeInput(params.id, payload.action).pipe(handleQueueStorage)),
+      ))
       .handle("list", () => requireLocalRequest.pipe(
         Effect.andThen(improvements.list.pipe(handleQueueStorage)),
       ))

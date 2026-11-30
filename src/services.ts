@@ -6,6 +6,7 @@ import type {
   CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
+  ImproveChatContext, ImproveInputAction, ImproveTaskChange, ImproveTaskConflict, ImproveWorkspace,
   ChatNotFound, ChatQueueChange, ChatQueueResult, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
   ModelSettings, ModelSettingsPatch, PipelineModels, ProjectError, TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput, TitleChange,
@@ -59,20 +60,31 @@ export class AgentQueue extends Context.Service<AgentQueue, {
   >
 }>()("svipper/AgentQueue") {}
 
+export type ImprovementExecution = Improvement & {
+  readonly chatSessionId?: string | null
+  readonly chatContext?: ImproveChatContext | null
+}
+
 export class ImprovementStore extends Context.Service<ImprovementStore, {
   readonly list: Effect.Effect<readonly Improvement[], StorageError>
+  readonly workspace: Effect.Effect<ImproveWorkspace, StorageError>
+  readonly changeTask: (id: string, change: ImproveTaskChange) =>
+    Effect.Effect<ImproveWorkspace, StorageError | TaskNotFound | ChatNotFound | ImproveTaskConflict>
   readonly enqueue: (input: ImprovementInput, resolveProject?: ResolveProject) =>
-    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ProjectError>
+    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ProjectError | ChatNotFound | ImproveTaskConflict>
   readonly retry: (id: number) =>
     Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed>
   readonly control: (id: number, action: ImprovementAction) =>
     Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementControlConflict>
   readonly readControl: (id: number) => Effect.Effect<ImprovementPendingControl | null, StorageError>
+  readonly changeInput: (id: number, action: typeof ImproveInputAction.Type) =>
+    Effect.Effect<ImproveWorkspace, StorageError | ImprovementNotFound | ImprovementControlConflict>
+  readonly takeSteer: (request: ImprovementExecution) => Effect.Effect<Improvement | null, StorageError>
   readonly reorder: (order: ImprovementOrder) =>
     Effect.Effect<readonly Improvement[], StorageError | ImprovementOrderConflict>
-  readonly claim: Effect.Effect<Improvement | null, StorageError>
+  readonly claim: Effect.Effect<ImprovementExecution | null, StorageError>
   readonly recordSession: (id: number, sessionId: string) => Effect.Effect<void, StorageError>
-  readonly finish: (id: number, outcome: ImprovementOutcome, detail: string) => Effect.Effect<boolean, StorageError>
+  readonly finish: (id: number, outcome: ImprovementOutcome, detail: string, steered?: ReadonlyMap<number, string>) => Effect.Effect<boolean, StorageError>
 }>()("svipper/ImprovementStore") {}
 
 export class OpenCodeDefaultsStore extends Context.Service<OpenCodeDefaultsStore, {
@@ -107,12 +119,13 @@ export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsSer
   readonly cancel: (id: string) => Effect.Effect<void, OpenCodeError>
 }>()("svipper/OpenCodeSettings") {}
 
-export type RunResult = { readonly outcome: ImprovementOutcome; readonly detail: string }
+export type RunResult = { readonly outcome: ImprovementOutcome; readonly detail: string; readonly steered?: ReadonlyMap<number, string> }
 
 export class ImprovementRunner extends Context.Service<ImprovementRunner, {
   readonly run: (
-    request: Improvement,
+    request: ImprovementExecution,
     recordSession: (sessionId: string) => Effect.Effect<void, StorageError>,
     readControl: Effect.Effect<ImprovementPendingControl | null, StorageError>,
+    takeSteer?: Effect.Effect<Improvement | null, StorageError>,
   ) => Effect.Effect<RunResult, OpenCodeError | StorageError>
 }>()("svipper/ImprovementRunner") {}

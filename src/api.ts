@@ -215,6 +215,8 @@ export const defaultExecutionSettings: ExecutionSettings = { parallelLimit: 4, o
 export const ImprovementPrompt = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(12_000))
 export const ImprovementInput = Schema.Struct({
   requestId: TaskId, prompt: ImprovementPrompt, model: Schema.optionalKey(ChatModel), project: Schema.optionalKey(ProjectTarget),
+  chatId: Schema.optionalKey(TaskId),
+  delivery: Schema.optionalKey(ChatDelivery),
 })
 export type ImprovementInput = typeof ImprovementInput.Type
 export const ImprovementOutcome = Schema.Literals(["succeeded", "failed", "interrupted", "skipped", "stopped", "cancelled"])
@@ -222,6 +224,7 @@ export type ImprovementOutcome = typeof ImprovementOutcome.Type
 export const ImprovementPendingControl = Schema.Literals(["stop", "cancel"])
 export type ImprovementPendingControl = typeof ImprovementPendingControl.Type
 export const cancelledImprovementDetail = "Cancelled. Any edits made before cancellation remain in the working tree."
+export const improvementPermissionDetail = "OpenCode requested a permission decision. Review the local OpenCode permissions and submit a new request."
 export const ImprovementAction = Schema.Literals(["stop", "cancel", "start"])
 export type ImprovementAction = typeof ImprovementAction.Type
 export const ImprovementOrder = Schema.Struct({ expected: Schema.Array(AgentRunId), order: Schema.Array(AgentRunId) })
@@ -239,10 +242,42 @@ export const Improvement = Schema.Struct({
   outcome: Schema.NullOr(ImprovementOutcome),
   detail: Schema.NullOr(Schema.String),
   sessionId: Schema.NullOr(Schema.String),
+  chatId: Schema.optionalKey(Schema.NullOr(TaskId)),
+  steeringOf: Schema.optionalKey(Schema.NullOr(AgentRunId)),
   queuedAt: Schema.Int,
   finishedAt: Schema.NullOr(Schema.Int),
 })
 export type Improvement = typeof Improvement.Type
+
+const ImproveChatContext = Schema.Struct({
+  description: Schema.String,
+  summaries: Schema.Array(Schema.Struct({ chatId: TaskId, summary: Schema.String })),
+})
+export type ImproveChatContext = typeof ImproveChatContext.Type
+export const ImproveChat = Schema.Struct({
+  ...TaskChat.fields,
+  model: ChatModel,
+  context: Schema.NullOr(ImproveChatContext),
+})
+export const ImproveTask = Schema.Struct({
+  id: TaskId, title: Title, description: Schema.String, complete: Schema.Boolean,
+  project: Schema.NullOr(ProjectTarget), chats: Schema.Array(ImproveChat),
+})
+export type ImproveTask = typeof ImproveTask.Type
+export const ImproveWorkspace = Schema.Struct({ tasks: Schema.Array(ImproveTask), requests: Schema.Array(Improvement) })
+export type ImproveWorkspace = typeof ImproveWorkspace.Type
+export const ImproveTaskChange = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("new_chat"), chatId: TaskId }),
+  Schema.Struct({ action: Schema.Literal("model"), chatId: TaskId, model: ChatModel }),
+  Schema.Struct({ action: Schema.Literal("rename"), chatId: Schema.optionalKey(TaskId), title: Title }),
+  Schema.Struct({ action: Schema.Literal("complete"), value: Schema.Boolean }),
+])
+export type ImproveTaskChange = typeof ImproveTaskChange.Type
+export const ImproveInputAction = Schema.Literals(["steer", "edit", "delete"])
+
+export class ImproveTaskConflict extends Schema.TaggedError<ImproveTaskConflict>()(
+  "ImproveTaskConflict", {}, { httpApiStatus: 409 },
+) {}
 
 export class ImprovementAlreadySubmitted extends Schema.TaggedError<ImprovementAlreadySubmitted>()(
   "ImprovementAlreadySubmitted", {}, { httpApiStatus: 409 },
@@ -538,6 +573,23 @@ export const Api = HttpApi.make("Svipper").add(
     }),
   ),
   HttpApiGroup.make("improve").add(
+    HttpApiEndpoint.get("workspace", "/api/improve/workspace", {
+      success: ImproveWorkspace, error: [HttpApiError.Forbidden, Unavailable],
+    }),
+    HttpApiEndpoint.put("changeTask", "/api/improve/tasks/:id", {
+      headers: { "x-svipper-intent": Schema.Literal("improve") },
+      params: { id: TaskId }, payload: ImproveTaskChange, success: ImproveWorkspace,
+      error: [HttpApiError.Forbidden, TaskNotFound, ChatNotFound, ImproveTaskConflict, InvalidOpenCodeSelection, Unavailable],
+    }),
+    HttpApiEndpoint.get("chatUsage", "/api/improve/chats/:chatId/usage", {
+      params: { chatId: TaskId }, success: Schema.NullOr(ChatUsage),
+      error: [HttpApiError.Forbidden, ChatNotFound, Unavailable],
+    }),
+    HttpApiEndpoint.put("changeInput", "/api/improve/inputs/:id", {
+      headers: { "x-svipper-intent": Schema.Literal("improve") },
+      params: { id: AgentRunId }, payload: Schema.Struct({ action: ImproveInputAction }),
+      success: ImproveWorkspace, error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementControlConflict, Unavailable],
+    }),
     HttpApiEndpoint.get("list", "/api/improve", {
       success: Schema.Array(Improvement),
       error: [HttpApiError.Forbidden, Unavailable],
@@ -546,7 +598,7 @@ export const Api = HttpApi.make("Svipper").add(
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       payload: ImprovementInput,
       success: Improvement.pipe(HttpApiSchema.status(202)),
-      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, InvalidOpenCodeSelection, ProjectError, Unavailable],
+      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, InvalidOpenCodeSelection, ProjectError, ChatNotFound, ImproveTaskConflict, Unavailable],
     }),
     HttpApiEndpoint.post("retry", "/api/improve/:id/retry", {
       params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },

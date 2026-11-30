@@ -675,3 +675,46 @@ test("task chats keep their project directory after config changes and follow-up
     )
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 })
+
+test("Improve sends follow-up text and steering through the persisted session", async () => {
+  await Effect.runPromise(Effect.gen(function*() {
+    const finished = yield* Deferred.make<void>()
+    const submitted: Array<{ text: string; delivery?: ChatDelivery | undefined }> = []
+    const chatId = crypto.randomUUID()
+    const followUp = { ...request, id: 2, chatId, prompt: "Add an explanation.", model, chatSessionId: "saved-improve-session" }
+    const steer = { ...request, id: 3, chatId, prompt: "Keep the explanation short.", model }
+    const session: OpenCodeSession = {
+      id: followUp.chatSessionId,
+      subscribe: Effect.succeed({
+        events: Stream.concat(Stream.succeed("connected" as const), Stream.fromEffect(Deferred.await(finished).pipe(Effect.as("succeeded" as const)))),
+        close: Effect.void,
+      }),
+      wait: Effect.void,
+      interrupt: Effect.die("Unexpected interrupt"),
+      summary: Effect.die("Should read only the reply for this turn"),
+      replyTo: (id) => Effect.succeed(id === "msg_svipper_improve_2" ? "Added an explanation." : "Kept it short."),
+      prompt: (text, _, delivery) => Effect.gen(function*() {
+        submitted.push({ text, delivery })
+        if (delivery === "steer") yield* Deferred.succeed(finished, undefined)
+      }),
+    }
+    const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
+      openSession: (id, selected) => Effect.sync(() => {
+        assert.equal(id, session.id)
+        assert.deepEqual(selected, model)
+        return session
+      }),
+    })) })
+    const defaults = Layer.mock(OpenCodeDefaultsStore, { read: Effect.succeed({ model }) })
+    const providers = Layer.mock(ProviderSettingsStore, { disabled: Effect.succeed([]) })
+    const layer = improvementRunnerLayer(root).pipe(Layer.provide([host, defaults, providers]))
+    const result = yield* ImprovementRunner.use((runner) => runner.run(followUp,
+      (id) => Effect.sync(() => assert.equal(id, session.id)), Effect.succeed(null), Effect.succeed(steer),
+    )).pipe(Effect.provide(layer))
+    assert.deepEqual(submitted, [
+      { text: followUp.prompt, delivery: undefined },
+      { text: steer.prompt, delivery: "steer" },
+    ])
+    assert.deepEqual(result, { outcome: "succeeded", detail: "Added an explanation.", steered: new Map([[steer.id, "Kept it short."]]) })
+  }).pipe(Effect.provide(BunServices.layer)))
+})

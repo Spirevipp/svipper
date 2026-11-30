@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatDelivery, ChatMode, ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
+import { ChatDelivery, ChatMode, ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type ImproveChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -103,6 +103,27 @@ export const executionSettings = sqliteTable("execution_settings", {
   check("execution_settings_parallel_limit", sql`${settings.parallelLimit} between 1 and 32`),
 ])
 
+export const improveTasks = sqliteTable("improve_tasks", {
+  id: text().primaryKey(),
+  title: text(),
+  description: text().notNull(),
+  complete: integer({ mode: "boolean" }).notNull().default(false),
+  project: text({ mode: "json" }).$type<ProjectTarget>(),
+  createdAt: integer("created_at").notNull(),
+})
+
+export const improveChats = sqliteTable("improve_chats", {
+  id: text().primaryKey(),
+  taskId: text("task_id").notNull().references(() => improveTasks.id, { onDelete: "cascade" }),
+  title: text(),
+  createdAt: integer("created_at").notNull(),
+  model: text({ mode: "json" }).$type<OpenCodeModel>(),
+  sessionId: text("session_id"),
+  context: text({ mode: "json" }).$type<ImproveChatContext>(),
+}, (chat) => [
+  index("improve_chats_by_task").on(chat.taskId, chat.createdAt),
+])
+
 export const improvements = sqliteTable("improvements", {
   id: integer().primaryKey().references(() => agentRuns.id, { onDelete: "cascade" }),
   retryOf: integer("retry_of").references((): AnySQLiteColumn => improvements.id),
@@ -113,11 +134,16 @@ export const improvements = sqliteTable("improvements", {
   model: text({ mode: "json" }).$type<OpenCodeModel>(),
   queuedAt: integer("queued_at").notNull(),
   sessionId: text("session_id"),
+  chatId: text("chat_id").references(() => improveChats.id),
+  delivery: text({ enum: ChatDelivery.literals }).notNull().default("queue"),
+  steeringOf: integer("steering_of").references((): AnySQLiteColumn => improvements.id),
+  discarded: integer({ mode: "boolean" }).notNull().default(false),
   outcome: text({ enum: ["succeeded", "failed", "interrupted", "skipped", "stopped", "cancelled"] }),
   control: text({ enum: ["stop", "cancel"] }),
   detail: text(),
   finishedAt: integer("finished_at"),
 }, (improvement) => [
+  index("improvements_by_chat").on(improvement.chatId, improvement.id),
   uniqueIndex("improvements_one_retry_per_run").on(improvement.retryOf),
   check("improvements_prompt_length", sql`length(trim(${improvement.prompt})) between 1 and 12000`),
   check("improvements_valid_outcome", sql`${improvement.outcome} in ('succeeded', 'failed', 'interrupted', 'skipped', 'stopped', 'cancelled')`),

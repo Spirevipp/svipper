@@ -1,6 +1,6 @@
-import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Stream } from "effect"
 
-import { cancelledImprovementDetail, type ImprovementPendingControl } from "./api"
+import { cancelledImprovementDetail, improvementPermissionDetail, type ImprovementPendingControl } from "./api"
 import { hasOpenCodeModel, OpenCodeHost } from "./opencode-host"
 import { projectDirectory } from "./projects"
 import { ImprovementRunner, ImprovementStore, OpenCodeDefaultsStore, OpenCodeError, ProviderSettingsStore, type RunResult } from "./services"
@@ -20,11 +20,12 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
   const defaults = yield* OpenCodeDefaultsStore
   const providers = yield* ProviderSettingsStore
   return ImprovementRunner.of({
-    run: (request, recordSession, readControl) => Effect.gen(function*() {
+    run: (request, recordSession, readControl, takeSteer) => Effect.gen(function*() {
       const initialControl = yield* readControl
       if (initialControl !== null) return controlled(initialControl)
 
       const resuming = request.sessionId !== null
+      const savedSessionId = request.sessionId ?? request.chatSessionId ?? null
       const project = request.project
       if (project != null && (yield* projectDirectory(project.directory).pipe(Effect.provideService(FileSystem.FileSystem, fs))) !== project.directory) {
         return {
@@ -44,14 +45,18 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
           } satisfies RunResult
         }
       }
-      const session = yield* request.sessionId === null
+      const session = yield* savedSessionId === null
         ? client.createSession({
           title: request.title ?? `Svipper Improve #${request.id}`, model: model ?? undefined,
+          ...(request.chatId == null ? {} : { id: `ses_svipper_improve_${request.chatId}` }),
           ...(project == null ? {} : { projectDirectory: project.directory }),
         })
-        : client.openSession(request.sessionId)
+        : client.openSession(savedSessionId, model ?? undefined)
+      const steered = new Map<number, string>()
+      const messageId = `msg_svipper_improve_${request.id}${resuming ? `_${crypto.randomUUID()}` : ""}`
       const stopSession = session.interrupt.pipe(
         Effect.andThen(session.wait),
+        Effect.andThen(Effect.suspend(() => session.cancelPending?.([messageId, ...steered.values()]) ?? Effect.void)),
         Effect.timeout("15 seconds"),
         Effect.catchTag("TimeoutError", (cause) => Effect.fail(new OpenCodeError({ cause }))),
       )
@@ -64,6 +69,12 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
       })
 
       return yield* Effect.gen(function*() {
+        if (savedSessionId === null && request.chatContext != null && session.setContext !== undefined) {
+          yield* session.setContext([
+            "The following original Improve prompt and earlier chat results are background for the current request.",
+            JSON.stringify(request.chatContext, null, 2),
+          ].join("\n\n"))
+        }
         yield* recordSession(session.id)
         const connected = yield* Deferred.make<void>()
         const subscription = yield* session.subscribe
@@ -79,7 +90,7 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
           if (beforePrompt !== null) return controlled(beforePrompt)
 
           // Wait for admission before observing controls so an interrupt cannot overtake the prompt.
-          yield* session.prompt([
+          const instructions = [
             "Implement the request in the Svipper repository, the task graph application.",
             project == null ? "Follow repository instructions, preserve unrelated work, and keep changes in this checkout."
               : `Follow repository instructions and preserve unrelated work. Use this checkout and the attached project folder at ${project.directory} for the integration.`,
@@ -87,11 +98,26 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
             ...(resuming ? ["Continue the original request using the history in this OpenCode session. Inspect the current checkout and preserve any work already done."] : []),
             "",
             request.prompt,
-          ].join("\n"))
-          const result = yield* Effect.raceFirst(
-            Fiber.join(listener).pipe(Effect.map((terminal) => ({ terminal }))),
-            awaitControl,
+          ].join("\n")
+          yield* session.prompt(savedSessionId !== null && !resuming ? request.prompt : instructions, messageId)
+          const terminalOrControl = Effect.raceFirst(
+            Fiber.join(listener).pipe(Effect.map((terminal) => ({ terminal }))), awaitControl,
           )
+          const watcher = yield* Effect.forkScoped(terminalOrControl, { startImmediately: true })
+          const result = yield* Effect.gen(function*() {
+            const terminal = Fiber.join(watcher)
+            if (takeSteer === undefined || session.replyTo === undefined) return yield* terminal
+            for (;;) {
+              const ready = yield* Effect.raceFirst(terminal.pipe(Effect.map(Option.some)),
+                Effect.sleep("150 millis").pipe(Effect.as(Option.none())))
+              if (Option.isSome(ready)) return ready.value
+              const input = yield* takeSteer
+              if (input === null) continue
+              const steerId = `msg_svipper_improve_${input.id}`
+              steered.set(input.id, steerId)
+              yield* session.prompt(input.prompt, steerId, "steer").pipe(Effect.timeout("15 seconds"))
+            }
+          })
           if ("control" in result) {
             yield* stopSession
             return controlled(result.control)
@@ -104,7 +130,7 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
             yield* stopSession
             return {
               outcome: "failed",
-              detail: "OpenCode requested a permission decision. Review the local OpenCode permissions and submit a new request.",
+              detail: improvementPermissionDetail,
             } satisfies RunResult
           }
           yield* session.wait
@@ -115,8 +141,15 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
               detail: "OpenCode could not finish the run. Check the configured model and the OpenCode session.",
             } satisfies RunResult
           }
-          const detail = yield* session.summary
-          return { outcome: "succeeded", detail: detail.slice(0, 8_000) || "OpenCode finished the run." } satisfies RunResult
+          const detail = yield* (session.replyTo?.(messageId) ?? session.summary)
+          const replies = new Map<number, string>()
+          if (session.replyTo !== undefined) {
+            for (const [id, steerId] of steered) replies.set(id, (yield* session.replyTo(steerId)).slice(0, 8_000))
+          }
+          return {
+            outcome: "succeeded", detail: detail.slice(0, 8_000) || "OpenCode finished the run.",
+            ...(replies.size === 0 ? {} : { steered: replies }),
+          } satisfies RunResult
         }).pipe(Effect.ensuring(subscription.close))
       }).pipe(
         Effect.timeout("30 minutes"),
@@ -136,10 +169,10 @@ export const processNextImprovement = Effect.uninterruptibleMask((restore) => Ef
   if (request === null) return false
 
   const result = yield* restore(runner.run(
-    request, (id) => store.recordSession(request.id, id), store.readControl(request.id),
+    request, (id) => store.recordSession(request.id, id), store.readControl(request.id), store.takeSteer(request),
   )).pipe(Effect.exit)
   if (Exit.isSuccess(result)) {
-    yield* store.finish(request.id, result.value.outcome, result.value.detail)
+    yield* store.finish(request.id, result.value.outcome, result.value.detail, result.value.steered)
   } else if (Cause.hasInterruptsOnly(result.cause)) {
     yield* store.finish(request.id, interrupted.outcome, interrupted.detail)
     return yield* Effect.failCause(result.cause)
