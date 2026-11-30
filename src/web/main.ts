@@ -244,12 +244,15 @@ const canOpenIdea = (model: Model, id: number) => model.page === "ideas" && mode
   && !model.ideas.saving && model.ideas.data?.ideas.some((idea) => idea.id === id) === true
 
 const canPreviewIdea = (model: Model, id: number) => canOpenIdea(model, id)
-  && model.ideas.selected === null && model.ideas.draggedId === null
+  && model.ideas.preferences.view === "kanban" && model.ideas.selected === null && model.ideas.draggedId === null
 
-const openIdea = (model: Model, id: number) => canOpenIdea(model, id) ? {
-  model: { ...model, ideas: { ...model.ideas, selected: id, preview: null } },
-  commands: [FocusIdeaControl({ id: ideaBackId })],
-} : { model }
+const openIdea = (model: Model, id: number, fromList = false) => {
+  if (!canOpenIdea(model, id) || model.ideas.selected === id) return { model }
+  return {
+    model: { ...model, ideas: { ...model.ideas, selected: id, preview: null } },
+    commands: fromList && model.ideas.selected !== null ? [] : [FocusIdeaControl({ id: ideaBackId })],
+  }
+}
 
 const unsavedTask = (model: Model) => ({
   model: model.dirty ? { ...model, error: "Save or discard your changes before leaving task details." } : model,
@@ -600,7 +603,7 @@ export const update = (model: Model, message: Message) =>
       model: { ...model, ideas: { ...model.ideas, preview: null } },
     }),
     FocusedIdeaControl: () => ({ model }),
-    SelectedIdea: ({ id }) => openIdea(model, id),
+    SelectedIdea: ({ id, fromList }) => openIdea(model, id, fromList),
     ClearedIdeaSelection: () => {
       const { ideas } = model
       if (ideas.editor !== null || ideas.selected === null) return { model }

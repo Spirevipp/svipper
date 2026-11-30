@@ -32,7 +32,7 @@ export const PreviewHoveredIdea = Command.define("PreviewHoveredIdea", {
 const mountPreview = (element: Element, id: number, dismiss: () => void) => {
   const panel = element.parentElement
   const card = document.getElementById(ideaAnchorId(id))
-  const scrollport = card?.closest(".ideas-kanban__scrollport, .ideas__list")
+  const scrollport = card?.closest(".ideas-kanban__scrollport")
   if (!(element instanceof HTMLElement) || panel === null || card === null || scrollport == null) {
     dismiss()
     return () => {}

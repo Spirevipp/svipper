@@ -63,13 +63,15 @@ const ideaPreview = (h: HtmlBuilder<Message>, idea: Idea, pinned: boolean) => h.
   ]),
 ])
 
-const ideaGroup = (h: HtmlBuilder<Message>, label: string, rows: readonly Idea[], preview: IdeasState["preview"], disabled: boolean) =>
+const ideaGroup = (h: HtmlBuilder<Message>, label: string, rows: readonly Idea[], selected: number | null, disabled: boolean) =>
   h.section([h.Class("ideas__group"), h.AriaLabel(label)], [
     h.h2([h.Class("ideas__group-title")], [label, h.span([h.Class("ideas__count")], [String(rows.length)])]),
     ...(rows.length === 0 ? [h.p([h.Class("ideas__empty")], [label === "Open" ? "No open Ideas." : "No closed Ideas."])] : [
       h.ul([h.Class("ideas__rows")], rows.map((idea) => h.li([h.Key(String(idea.id))], [
         h.button([
-          h.Type("button"), h.Class("ideas__row"), h.Disabled(disabled), ...ideaTrigger(h, idea, preview),
+          h.Id(ideaAnchorId(idea.id)), h.Type("button"), h.Class("ideas__row"), h.Disabled(disabled), h.Title(idea.title),
+          ...(selected === idea.id ? [h.AriaCurrent("true")] : []),
+          h.OnClick(Message.SelectedIdea({ id: idea.id, fromList: true })),
         ], [
           h.span([h.Class("ideas__number")], [ideaLabel(idea.id)]),
           h.span([h.Class("ideas__row-title")], [
@@ -284,9 +286,15 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const query = ideas.query.trim().toLowerCase()
   const shown = rows.filter((item) => query === "" || [ideaLabel(item.id), item.title, item.description, statuses[item.status].label,
     item.assignee ?? "", item.createdBy, item.closedBy ?? "", item.outcome].some((text) => text.toLowerCase().includes(query)))
-  const hasDetail = selected !== undefined || ideas.editor !== null
+  const detail = ideas.editor !== null ? ideaForm(h, ideas.editor, ideas.saving, ideas.loading)
+    : selected === undefined ? null : ideaDetail(h, selected, rows, ideas.loading)
+  const hasDetail = detail !== null
   const kanban = ideas.preferences.view === "kanban"
-  const preview = shown.find((item) => item.id === ideas.preview?.id)
+  const split = !kanban && hasDetail
+  const preview = kanban ? shown.find((item) => item.id === ideas.preview?.id) : undefined
+  const detailPane = detail === null ? [] : [
+    h.div([h.Key(`detail-${selected?.id ?? "new"}`), h.Class("ideas__full-view")], [detail]),
+  ]
   const search = h.input([
     h.Class("task-field__control ideas__search"), h.Type("search"), h.AriaLabel("Search Ideas"),
     h.Placeholder("Search Ideas"), h.Value(ideas.query), h.OnInput((query) => Message.ChangedIdeaSearch({ query })),
@@ -322,21 +330,22 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.ul([], ideas.data.issues.map(({ file, message }) => h.li([h.Key(file)], [h.code([], [file]), " · ", message]))),
         ]),
       ]),
-      h.div([h.Key("workspace"), h.Class("ideas__workspace"), h.Hidden(hasDetail)], [
-        h.div([h.Class("ideas__board")], [
+      h.div([
+        h.Key("workspace"), h.Class(`ideas__workspace${kanban ? "" : " ideas__workspace--list"}${split ? " ideas__workspace--split" : ""}`),
+        h.Hidden(kanban && hasDetail),
+      ], [
+        h.div([h.Key(kanban ? "kanban-board" : "list-board"), h.Class("ideas__board")], [
           kanban ? h.div([h.Key("kanban"), h.Class("ideas__kanban")], [search, kanbanBoard(h, ideas, shown)])
-            : h.div([h.Key("list"), h.Class("panel ideas__list")], [
+            : h.section([h.Key("list"), h.Class("panel ideas__list"), h.AriaLabel("Ideas list")], [
               search,
-              ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.preview, ideas.editor !== null),
-              ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.preview, ideas.editor !== null),
+              ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.selected, ideas.editor !== null),
+              ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.selected, ideas.editor !== null),
             ]),
           ...(!hasDetail && preview !== undefined && ideas.preview !== null ? [ideaPreview(h, preview, ideas.preview.pinned)] : []),
         ]),
+        ...(split ? detailPane : []),
       ]),
-      ...(hasDetail ? [h.div([h.Key(`detail-${selected?.id ?? "new"}`), h.Class("ideas__full-view")], [
-        ideas.editor !== null ? ideaForm(h, ideas.editor, ideas.saving, ideas.loading)
-          : ideaDetail(h, selected!, rows, ideas.loading),
-      ])] : []),
+      ...(kanban ? detailPane : []),
     ]),
   ])
 }

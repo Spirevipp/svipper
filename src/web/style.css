@@ -1665,11 +1665,29 @@
 .ideas__toolbar { flex: none; }
 .ideas__project-select { width: min(14rem, 100%); }
 .ideas__workspace, .ideas__full-view { flex: 1; min-height: 0; }
+.ideas__workspace--list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
+  grid-template-rows: minmax(0, 1fr);
+  transition: grid-template-columns var(--tab-transition-duration) var(--tab-transition-easing);
+}
+.ideas__workspace--split { grid-template-columns: minmax(0, 0.28fr) minmax(0, 1fr); gap: 0.85rem; }
 .ideas__board { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ideas__list, .ideas__detail-body { display: grid; gap: 1rem; min-width: 0; padding: 1rem; }
 .ideas__list { align-content: start; min-height: 0; overflow: auto; }
 .ideas__list > input { width: 100%; }
 .ideas__full-view { width: 100%; max-width: 60rem; margin-inline: auto; overflow: auto; }
+.ideas__workspace--split .ideas__full-view { max-width: none; }
+.ideas__workspace--split .ideas__list { gap: 0.65rem; padding: 0.65rem; }
+.ideas__workspace--split .ideas__row {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.3rem 0.45rem;
+  padding: 0.45rem;
+}
+.ideas__workspace--split .ideas__row-title { grid-column: 1 / -1; grid-row: 1; }
+.ideas__workspace--split .ideas__assignee { display: none; }
+.ideas__workspace--split .ideas__row > .ideas__number { grid-row: 2; }
+.ideas__workspace--split .ideas__row > .status-tag { grid-column: 2; grid-row: 2; justify-self: start; }
 
 .ideas__group-title {
   display: flex;
@@ -1697,7 +1715,7 @@
   cursor: pointer;
 }
 .ideas__row:not(:disabled):hover { background: var(--hover); }
-.ideas__row[aria-expanded="true"] {
+.ideas__row[aria-current="true"] {
   border-color: var(--selection);
   background: color-mix(in srgb, var(--selection) 10%, var(--surface));
 }
@@ -1753,6 +1771,15 @@
 .new-thread__idea-body { padding-block-start: 0.55rem; }
 .new-thread__idea-body > button { margin-inline-start: 0.65rem; }
 .new-thread__idea pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ideas__workspace--list { transition: none; }
+}
+
+@media (max-width: 46rem) {
+  .ideas__workspace--split { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ideas__workspace--split .ideas__board { display: none; }
+}
 
 @media (max-width: 450px) {
   .ideas__tools { width: 100%; }

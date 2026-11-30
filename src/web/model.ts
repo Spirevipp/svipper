@@ -264,7 +264,7 @@ export const Message = defineMessageUnion({
   ClickedIdea: { id: IdeaId },
   DismissedIdeaPreview: { id: IdeaId },
   FocusedIdeaControl: {},
-  SelectedIdea: { id: IdeaId },
+  SelectedIdea: { id: IdeaId, fromList: Schema.optionalKey(Schema.Boolean) },
   ClearedIdeaSelection: {},
   StartedIdea: {},
   EditedIdea: {},
