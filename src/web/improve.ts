@@ -3,15 +3,12 @@ import { SecureRandom } from "effect/crypto"
 import { Command, Subscription } from "foldkit"
 
 import {
-  ChatModel, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementInput, InvalidOpenCodeSelection,
+  ChatModel, Improvement, ImprovementAlreadySubmitted, ImprovementInput, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementNotFailed, ImprovementNotFound,
   ImprovementOrder, ImprovementOrderConflict, ProjectError, ProjectTarget, TaskId,
 } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
-
-const alreadyQueued = (error: ImprovementAlreadyQueued) =>
-  `This prompt already has an active run (#${error.id}).`
 
 export const FetchImprovements = Command.define("FetchImprovements", {
   args: { version: Schema.Int },
@@ -46,7 +43,6 @@ export const QueueImprovement = Command.define("QueueImprovement", {
         requestId: id,
         error: error instanceof ImprovementAlreadySubmitted
           ? "This request ID was already used with a different prompt or model. Edit the request and try again."
-          : error instanceof ImprovementAlreadyQueued ? alreadyQueued(error)
           : error instanceof InvalidOpenCodeSelection ? "That model or reasoning level is unavailable. Choose another model or level."
           : error instanceof ProjectError ? error.message
           : "Could not confirm submission. You can retry with the same prompt.",
@@ -76,7 +72,6 @@ export const RetryImprovement = Command.define("RetryImprovement", {
     Effect.catch((error) => Effect.succeed(Message.FailedToRetryImprovement({
       error: error instanceof ImprovementNotFound || error instanceof ImprovementNotFailed
         ? "This run is no longer eligible for retry. Refresh the run history."
-        : error instanceof ImprovementAlreadyQueued ? alreadyQueued(error)
         : "Could not confirm the retry. You can retry again without creating a duplicate.",
     }))),
   ),

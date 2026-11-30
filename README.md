@@ -136,8 +136,6 @@ The web server can restart while work continues. If the worker crashes and an Im
 
 Use **Retry** beside a failed run in **Run history** to queue the same prompt again. The original failure remains in the history. Each failed run can create one retry. If the retry also fails, use the button on that newer run.
 
-Svipper allows one queued, running, or stopped Improve request per exact prompt. Existing queued duplicates appear as **Skipped** in the run history.
-
 ## Task API
 
 Use the OpenAPI document at `/api/openapi.json` for the request and response schemas. The task endpoints are:

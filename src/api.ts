@@ -196,10 +196,6 @@ export class ImprovementAlreadySubmitted extends Schema.TaggedError<ImprovementA
   "ImprovementAlreadySubmitted", {}, { httpApiStatus: 409 },
 ) {}
 
-export class ImprovementAlreadyQueued extends Schema.TaggedError<ImprovementAlreadyQueued>()(
-  "ImprovementAlreadyQueued", { id: AgentRunId }, { httpApiStatus: 409 },
-) {}
-
 export class ImprovementNotFound extends Schema.TaggedError<ImprovementNotFound>()(
   "ImprovementNotFound", { id: AgentRunId }, { httpApiStatus: 404 },
 ) {}
@@ -446,13 +442,13 @@ export const Api = HttpApi.make("Svipper").add(
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       payload: ImprovementInput,
       success: Improvement.pipe(HttpApiSchema.status(202)),
-      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, ImprovementAlreadyQueued, InvalidOpenCodeSelection, ProjectError, Unavailable],
+      error: [HttpApiError.Forbidden, ImprovementAlreadySubmitted, InvalidOpenCodeSelection, ProjectError, Unavailable],
     }),
     HttpApiEndpoint.post("retry", "/api/improve/:id/retry", {
       params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
       headers: { "x-svipper-intent": Schema.Literal("improve") },
       success: Improvement.pipe(HttpApiSchema.status(202)),
-      error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementNotFailed, ImprovementAlreadyQueued, Unavailable],
+      error: [HttpApiError.Forbidden, ImprovementNotFound, ImprovementNotFailed, Unavailable],
     }),
     HttpApiEndpoint.post("control", "/api/improve/:id/control", {
       params: { id: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },

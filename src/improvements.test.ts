@@ -8,7 +8,7 @@ import { join } from "node:path"
 
 import { agentQueueLayer } from "./agent-queue"
 import {
-  AgentRunManagedByImprove, ImprovementAlreadyQueued, ImprovementAlreadySubmitted, ImprovementControlConflict,
+  AgentRunManagedByImprove, ImprovementAlreadySubmitted, ImprovementControlConflict,
   ImprovementNotFailed, ImprovementNotFound, ImprovementOrderConflict,
 } from "./api"
 import { Database, databaseLayer } from "./db"
@@ -105,21 +105,27 @@ test("a stopped Improve worker records interruption without rerunning the prompt
   }).pipe(Effect.scoped))
 })
 
-test("identical prompts cannot queue concurrently and may be submitted again after completion", async () => {
+test("identical prompts can queue independently and a retry joins the end of the queue", async () => {
   await withDatabase(Effect.gen(function*() {
     const store = yield* ImprovementStore
     const prompt = "Polish the graph actions."
-    const first = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt })
-    const enqueueAgain = store.enqueue({ requestId: crypto.randomUUID(), prompt })
-    expect(yield* Effect.flip(enqueueAgain)).toEqual(new ImprovementAlreadyQueued({ id: first.id }))
+    const enqueue = () => store.enqueue({ requestId: crypto.randomUUID(), prompt })
+    const first = yield* enqueue()
+    const second = yield* enqueue()
+    expect(second.queuePosition).toBeGreaterThan(first.queuePosition)
     yield* prepareQueuedTitles
     expect((yield* store.claim)?.id).toBe(first.id)
-    expect(yield* Effect.flip(enqueueAgain)).toEqual(new ImprovementAlreadyQueued({ id: first.id }))
+    const third = yield* enqueue()
+    expect(yield* store.claim).toBeNull()
     yield* store.finish(first.id, "failed", "Retry after updating settings.")
-    const second = yield* enqueueAgain
-    expect(second.id).not.toBe(first.id)
-    expect(yield* Effect.flip(store.retry(first.id))).toEqual(new ImprovementAlreadyQueued({ id: second.id }))
-    expect(yield* store.list).toHaveLength(2)
+    const retry = yield* store.retry(first.id)
+    expect(retry).toMatchObject({ prompt, retryOf: first.id, status: "queued" })
+    yield* prepareQueuedTitles
+    for (const run of [second, third, retry]) {
+      expect((yield* store.claim)?.id).toBe(run.id)
+      yield* store.finish(run.id, "succeeded", "Done")
+    }
+    expect(yield* store.list).toHaveLength(4)
   }))
 })
 
@@ -219,13 +225,17 @@ test("stop preserves the session and releases the slot only after the worker fin
     expect(yield* store.claim).toBeNull()
     expect(yield* Effect.flip(store.control(first.id, "start"))).toBeInstanceOf(ImprovementControlConflict)
     yield* store.finish(first.id, "stopped", "Paused")
-    expect(yield* Effect.flip(store.enqueue(input(first.prompt)))).toBeInstanceOf(ImprovementAlreadyQueued)
+    const samePrompt = yield* store.enqueue(input(first.prompt))
+    expect(samePrompt).toMatchObject({ status: "queued", prompt: first.prompt })
+    yield* prepareQueuedTitles
 
     const resumed = yield* store.control(first.id, "start")
-    expect(resumed.queuePosition).toBeGreaterThan(next.queuePosition)
+    expect(resumed.queuePosition).toBeGreaterThan(samePrompt.queuePosition)
     expect(resumed).toMatchObject({ status: "queued", outcome: null, control: null, sessionId: "session-existing" })
     expect((yield* store.claim)?.id).toBe(next.id)
     yield* store.finish(next.id, "succeeded", "Done")
+    expect((yield* store.claim)?.id).toBe(samePrompt.id)
+    yield* store.finish(samePrompt.id, "succeeded", "Done")
     expect((yield* store.claim)?.sessionId).toBe("session-existing")
   }))
 })

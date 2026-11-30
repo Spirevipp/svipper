@@ -2,7 +2,7 @@ import { Context, Data, type Effect, type Redacted } from "effect"
 
 import type {
   AgentRun, AgentRunKind, AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning,
-  ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadyQueued, ImprovementAlreadySubmitted,
+  ChatGptAuthorization, ChatGptStatus, DatabaseStatus, Improvement, ImprovementAlreadySubmitted,
   CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
@@ -58,9 +58,9 @@ export class AgentQueue extends Context.Service<AgentQueue, {
 export class ImprovementStore extends Context.Service<ImprovementStore, {
   readonly list: Effect.Effect<readonly Improvement[], StorageError>
   readonly enqueue: (input: ImprovementInput, resolveProject?: ResolveProject) =>
-    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ImprovementAlreadyQueued | ProjectError>
+    Effect.Effect<Improvement, StorageError | ImprovementAlreadySubmitted | ProjectError>
   readonly retry: (id: number) =>
-    Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed | ImprovementAlreadyQueued>
+    Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementNotFailed>
   readonly control: (id: number, action: ImprovementAction) =>
     Effect.Effect<Improvement, StorageError | ImprovementNotFound | ImprovementControlConflict>
   readonly readControl: (id: number) => Effect.Effect<ImprovementPendingControl | null, StorageError>
