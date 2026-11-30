@@ -103,7 +103,7 @@ const IdeasState = Schema.Struct({
   preferences: IdeasPreferences,
   draggedId: Schema.NullOr(IdeaId), dropTarget: Schema.NullOr(IdeaDropTarget), placement: Schema.NullOr(IdeaDropTarget),
   projectName: Schema.NullOr(ProjectName), data: Schema.NullOr(IdeasBoard),
-  selected: Schema.NullOr(IdeaId), query: Schema.String, editor: Schema.NullOr(IdeaEditor),
+  selected: Schema.NullOr(IdeaId), preview: Schema.NullOr(Schema.Struct({ id: IdeaId, pinned: Schema.Boolean })), query: Schema.String, editor: Schema.NullOr(IdeaEditor),
   loading: Schema.Boolean, saving: Schema.Boolean, error: Schema.NullOr(Schema.String), version: Schema.Int,
 })
 export type IdeasState = typeof IdeasState.Type
@@ -259,6 +259,11 @@ export const Message = defineMessageUnion({
   ReceivedIdeas: { data: IdeasBoard, version: Schema.Int },
   FailedIdeas: { error: Schema.String, version: Schema.Int },
   ChangedIdeaSearch: { query: Schema.String },
+  HoveredIdea: { id: IdeaId },
+  PreviewedHoveredIdea: { id: Schema.NullOr(IdeaId) },
+  ClickedIdea: { id: IdeaId },
+  DismissedIdeaPreview: { id: IdeaId },
+  FocusedIdeaControl: {},
   SelectedIdea: { id: IdeaId },
   ClearedIdeaSelection: {},
   StartedIdea: {},

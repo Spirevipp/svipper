@@ -57,7 +57,7 @@ const StoreIdeasPreferences = Command.define("StoreIdeasPreferences", {
 
 export const initialIdeas: IdeasState = {
   preferences: defaultIdeasPreferences, draggedId: null, dropTarget: null, placement: null,
-  data: null, projectName: null, selected: null, query: "", editor: null,
+  data: null, projectName: null, selected: null, preview: null, query: "", editor: null,
   loading: false, saving: false, error: null, version: 0,
 }
 
@@ -77,7 +77,7 @@ export const loadIdeas = (model: Model, name = defaultIdeasProject(model)) => {
   const version = ideas.version + 1
   return {
     model: { ...model, ideas: { ...(changed ? initialIdeas : ideas), preferences: ideas.preferences, projectName: name,
-      draggedId: null, dropTarget: null, loading: true, error: null, version } },
+      draggedId: null, dropTarget: null, preview: null, loading: true, error: null, version } },
     commands: [FetchIdeas({ name, version })],
   }
 }
@@ -94,7 +94,7 @@ export const startIdeaEditor = (model: Model, action: IdeaEditor["action"], idea
     person: "",
     openStatus: idea?.status === "in_progress" ? "in_progress" : "proposed", closedStatus: "implemented",
   }
-  return { model: { ...model, ideas: { ...model.ideas, editor, placement: null, error: null } } }
+  return { model: { ...model, ideas: { ...model.ideas, editor, preview: null, placement: null, error: null } } }
 }
 
 export const ideaChange = (editor: IdeaEditor): IdeaChange | string => {
@@ -135,7 +135,7 @@ const saveIdeaChange = (model: Model, change: IdeaChange, placement: IdeaDropTar
   if (ideas.data === null) return { model, commands: [] }
   const version = ideas.version + 1
   return {
-    model: { ...model, ideas: { ...ideas, saving: true, version, placement, error: null } },
+    model: { ...model, ideas: { ...ideas, saving: true, version, preview: null, placement, error: null } },
     commands: [SaveIdea({ name: ideas.projectName, directory: ideas.data.project.directory, ideasDirectory: ideas.data.ideasDirectory, version, change })],
   }
 }
@@ -148,8 +148,11 @@ const storePreferences = (model: Model, preferences: IdeasPreferences) => ({
 export const clearIdeaDrag = (model: Model): Model => model.ideas.draggedId === null && model.ideas.dropTarget === null
   ? model : { ...model, ideas: { ...model.ideas, draggedId: null, dropTarget: null } }
 
-export const selectIdeasView = (model: Model, view: IdeasPreferences["view"]) => view === model.ideas.preferences.view
-  ? { model } : storePreferences(clearIdeaDrag(model), { ...model.ideas.preferences, view })
+export const selectIdeasView = (model: Model, view: IdeasPreferences["view"]) => {
+  if (view === model.ideas.preferences.view) return { model }
+  const next = clearIdeaDrag(model)
+  return storePreferences({ ...next, ideas: { ...next.ideas, preview: null } }, { ...next.ideas.preferences, view })
+}
 
 export const orderedKanbanIdeas = (ideas: readonly Idea[], order: readonly number[]) => {
   const ranks = new Map(order.map((id, index) => [id, index]))

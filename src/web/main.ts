@@ -12,6 +12,7 @@ import { ChatPreferences, defaultChatPreferences, sameChatShortcut } from "./cha
 import { executionSettingsDraft, FetchExecutionSettings, SaveExecutionSettings } from "./execution-settings"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
+import { FocusIdeaControl, ideaAnchorId, ideaBackId, ideaOpenId, PreviewHoveredIdea } from "./idea-preview"
 import {
   ChangeImproveInput, ChangeImproveTask, ControlImprovement, CreateImproveChat, FetchImproveUsage, FetchImprovements, improveActiveChat,
   QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
@@ -235,8 +236,20 @@ const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(mode
 const navigateToPage = (model: Model, page: Model["page"]): Model => page === model.page ? model : {
   ...model,
   page,
+  ideas: { ...model.ideas, preview: null },
   pageEntrance: Page.literals.indexOf(page) > Page.literals.indexOf(model.page) ? "right" : "left",
 }
+
+const canOpenIdea = (model: Model, id: number) => model.page === "ideas" && model.ideas.editor === null
+  && !model.ideas.saving && model.ideas.data?.ideas.some((idea) => idea.id === id) === true
+
+const canPreviewIdea = (model: Model, id: number) => canOpenIdea(model, id)
+  && model.ideas.selected === null && model.ideas.draggedId === null
+
+const openIdea = (model: Model, id: number) => canOpenIdea(model, id) ? {
+  model: { ...model, ideas: { ...model.ideas, selected: id, preview: null } },
+  commands: [FocusIdeaControl({ id: ideaBackId })],
+} : { model }
 
 const unsavedTask = (model: Model) => ({
   model: model.dirty ? { ...model, error: "Save or discard your changes before leaving task details." } : model,
@@ -541,7 +554,7 @@ export const update = (model: Model, message: Message) =>
     SelectedIdeasView: ({ view }) => selectIdeasView(model, view),
     StoredIdeasPreferences: () => ({ model }),
     DraggedIdea: ({ id }) => canDragIdeas(model.ideas) ? {
-      model: { ...model, ideas: { ...model.ideas, draggedId: id, dropTarget: null } },
+      model: { ...model, ideas: { ...model.ideas, draggedId: id, dropTarget: null, preview: null } },
     } : { model },
     EnteredIdeaDropTarget: ({ target }) => model.ideas.draggedId !== null && !sameIdeaTarget(model.ideas.dropTarget, target) ? {
       model: { ...model, ideas: { ...model.ideas, dropTarget: target } },
@@ -566,13 +579,36 @@ export const update = (model: Model, message: Message) =>
     FailedIdeas: ({ error, version }) => version !== model.ideas.version ? { model } : ({
       model: { ...model, ideas: { ...model.ideas, loading: false, saving: false, placement: model.ideas.editor === null ? null : model.ideas.placement, error } },
     }),
-    ChangedIdeaSearch: ({ query }) => ({ model: { ...model, ideas: { ...model.ideas, query } } }),
-    SelectedIdea: ({ id }) => model.ideas.editor !== null || !model.ideas.data?.ideas.some((idea) => idea.id === id) ? { model } : ({
-      model: { ...model, ideas: { ...model.ideas, selected: id } },
+    ChangedIdeaSearch: ({ query }) => ({ model: { ...model, ideas: { ...model.ideas, query, preview: null } } }),
+    HoveredIdea: ({ id }) => !canPreviewIdea(model, id) || model.ideas.preview?.pinned || model.ideas.preview?.id === id
+      ? { model } : { model, commands: [PreviewHoveredIdea({ id })] },
+    PreviewedHoveredIdea: ({ id }) => {
+      const { ideas } = model
+      if (id === null || !canPreviewIdea(model, id) || ideas.preview?.pinned || ideas.preview?.id === id) return { model }
+      return { model: { ...model, ideas: { ...ideas, preview: { id, pinned: false } } } }
+    },
+    ClickedIdea: ({ id }) => {
+      const { ideas } = model
+      if (!canPreviewIdea(model, id)) return { model }
+      if (ideas.preview?.id === id && ideas.preview.pinned) return openIdea(model, id)
+      return {
+        model: { ...model, ideas: { ...ideas, preview: { id, pinned: true } } },
+        commands: [FocusIdeaControl({ id: ideaOpenId, keyboardSource: ideaAnchorId(id) })],
+      }
+    },
+    DismissedIdeaPreview: ({ id }) => model.ideas.preview?.id !== id ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, preview: null } },
     }),
-    ClearedIdeaSelection: () => model.ideas.editor !== null ? { model } : ({
-      model: { ...model, ideas: { ...model.ideas, selected: null } },
-    }),
+    FocusedIdeaControl: () => ({ model }),
+    SelectedIdea: ({ id }) => openIdea(model, id),
+    ClearedIdeaSelection: () => {
+      const { ideas } = model
+      if (ideas.editor !== null || ideas.selected === null) return { model }
+      return {
+        model: { ...model, ideas: { ...ideas, selected: null, preview: null } },
+        commands: [FocusIdeaControl({ id: ideaAnchorId(ideas.selected) })],
+      }
+    },
     StartedIdea: () => startIdeaEditor(model, "create"),
     EditedIdea: () => startIdeaEditor(model, "edit", currentIdea(model.ideas)),
     ClosedIdea: () => startIdeaEditor(model, "close", currentIdea(model.ideas)),

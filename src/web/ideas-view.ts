@@ -2,6 +2,7 @@ import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { IdeaClosedStatus, IdeaDescriptionLimit, IdeaOpenStatus, IdeaOutcomeLimit, IdeaStatus, ideaNumber, isClosedIdea, type Idea } from "../ideas-contract"
+import { ideaAnchorId, ideaBackId, ideaOpenId, ideaPreviewId, MountIdeaPreview } from "./idea-preview"
 import { canDragIdeas, canDropIdea, currentIdea, orderedKanbanIdeas, sameIdeaTarget } from "./ideas"
 import { IdeasPreferences, Message, type IdeaDropTarget, type IdeaEditor, type IdeasState, type Model } from "./model"
 import { searchSelect } from "./search-select"
@@ -28,14 +29,47 @@ const ideaStatus = (status: IdeaStatus, h: HtmlBuilder<Message>) => {
   return statusTag(label, tone, h)
 }
 
-const ideaGroup = (h: HtmlBuilder<Message>, label: string, rows: readonly Idea[], selected: number | null, disabled: boolean) =>
+const ideaTrigger = (h: HtmlBuilder<Message>, idea: Idea, preview: IdeasState["preview"]) => [
+  h.Id(ideaAnchorId(idea.id)), h.DataAttribute("idea-anchor", String(idea.id)), h.AriaHasPopup("dialog"),
+  h.AriaExpanded(preview?.id === idea.id),
+  ...(preview?.id === idea.id ? [h.AriaControls(ideaPreviewId)] : []),
+  h.OnMouseEnter(Message.HoveredIdea({ id: idea.id })), h.OnClick(Message.ClickedIdea({ id: idea.id })),
+]
+
+const ideaPreview = (h: HtmlBuilder<Message>, idea: Idea, pinned: boolean) => h.section([
+  h.Key(`preview-${idea.id}`), h.Id(ideaPreviewId), h.Class("panel anchored-preview"),
+  h.Role("dialog"), h.AriaLabelledBy("idea-preview-title"), h.DataAttribute("pinned", String(pinned)),
+  h.OnMount(MountIdeaPreview({ id: idea.id })),
+], [
+  h.div([h.Class("anchored-preview__heading")], [
+    h.h2([h.Id("idea-preview-title"), h.Class("anchored-preview__title"), h.Title(idea.title)], [idea.title]),
+    h.button([h.Class("button button--compact anchored-preview__close"), h.Type("button"), h.AriaLabel("Close Idea preview")], ["×"]),
+  ]),
+  h.div([h.Class("anchored-preview__summary"), h.Tabindex(0)], [
+    h.div([h.Class("anchored-preview__summary-content")], [
+      h.div([h.Class("anchored-preview__meta")], [
+        ideaStatus(idea.status, h), h.span([], [idea.assignee ?? "Unassigned"]),
+      ]),
+      ...(idea.description === "" ? [] : [
+        h.div([h.Class("ideas__markdown anchored-preview__description"), h.InnerHTML(idea.descriptionHtml)], []),
+      ]),
+    ]),
+  ]),
+  h.div([h.Class("anchored-preview__footer")], [
+    h.button([
+      h.Id(ideaOpenId), h.Class("button button--primary button--compact"), h.Type("button"),
+      h.OnClick(Message.SelectedIdea({ id: idea.id })),
+    ], ["Open"]),
+  ]),
+])
+
+const ideaGroup = (h: HtmlBuilder<Message>, label: string, rows: readonly Idea[], preview: IdeasState["preview"], disabled: boolean) =>
   h.section([h.Class("ideas__group"), h.AriaLabel(label)], [
     h.h2([h.Class("ideas__group-title")], [label, h.span([h.Class("ideas__count")], [String(rows.length)])]),
     ...(rows.length === 0 ? [h.p([h.Class("ideas__empty")], [label === "Open" ? "No open Ideas." : "No closed Ideas."])] : [
       h.ul([h.Class("ideas__rows")], rows.map((idea) => h.li([h.Key(String(idea.id))], [
         h.button([
-          h.Type("button"), h.Class("ideas__row"), h.AriaPressed(String(idea.id === selected)),
-          h.Disabled(disabled), h.OnClick(Message.SelectedIdea({ id: idea.id })),
+          h.Type("button"), h.Class("ideas__row"), h.Disabled(disabled), ...ideaTrigger(h, idea, preview),
         ], [
           h.span([h.Class("ideas__number")], [ideaLabel(idea.id)]),
           h.span([h.Class("ideas__row-title")], [
@@ -183,10 +217,10 @@ const kanbanBoard = (h: HtmlBuilder<Message>, ideas: IdeasState, shown: readonly
   return h.div([h.Class("ideas-kanban"), h.Role("region"), h.AriaLabel("Ideas Kanban board"), h.Tabindex(0)], IdeaStatus.literals.map((status) => {
     const column = cards.filter((idea) => idea.status === status)
     const tail = { status, beforeId: null }
-    const { label } = statuses[status]
+    const { label, tone } = statuses[status]
     const columnId = `ideas-kanban-${status}`
     return h.section([
-      h.Key(status), h.Class(`ideas-kanban__column${ideas.dropTarget?.status === status ? " ideas-kanban__column--target" : ""}`),
+      h.Key(status), h.Class(`ideas-kanban__column ideas-kanban__column--${tone}${ideas.dropTarget?.status === status ? " ideas-kanban__column--target" : ""}`),
       h.AriaLabelledBy(columnId),
     ], [
       h.div([h.Class("ideas-kanban__heading"), ...dropEvents(tail)], [
@@ -198,44 +232,46 @@ const kanbanBoard = (h: HtmlBuilder<Message>, ideas: IdeasState, shown: readonly
           h.Title("Add proposed Idea"), h.Disabled(!enabled), h.OnClick(Message.StartedIdea()),
         ], ["+"])] : []),
       ]),
-      h.ul([h.Class("ideas-kanban__cards"), h.Role("list")], column.map((idea, position) => {
-        const { id, title, assignee } = idea
-        const target = { status, beforeId: id }
-        return h.li([
-          h.Key(String(id)),
-          h.Class([
-            "ideas-kanban__slot",
-            ideas.draggedId === id ? "ideas-kanban__slot--dragging" : "",
-            sameIdeaTarget(ideas.dropTarget, target) ? "ideas-kanban__slot--target" : "",
-          ].filter(Boolean).join(" ")),
-          ...dropEvents(target),
-        ], [
-          h.button([
-            h.Type("button"), h.Class("ideas-kanban__card"), h.AriaPressed(String(ideas.selected === id)),
-            h.Disabled(ideas.editor !== null || ideas.saving), h.Draggable(enabled), h.OnClick(Message.SelectedIdea({ id })),
-            h.OnDragStart(Message.DraggedIdea({ id })), h.OnDragEnd(Message.EndedIdeaDrag()),
-            ...(enabled && column.length > 1 ? [h.AriaKeyshortcuts("Alt+ArrowUp Alt+ArrowDown")] : []),
-            h.OnKeyDownPreventDefault((key, modifiers) => {
-              if (!enabled || !modifiers.altKey) return Option.none()
-              if (key === "ArrowUp" && position > 0) {
-                return Option.some(Message.ReorderedIdea({ id, target: { status, beforeId: column[position - 1]!.id } }))
-              }
-              if (key === "ArrowDown" && position < column.length - 1) {
-                return Option.some(Message.ReorderedIdea({ id, target: { status, beforeId: column[position + 2]?.id ?? null } }))
-              }
-              return Option.none()
-            }),
+      h.div([h.Class("ideas-kanban__scrollport"), h.Tabindex(0), h.AriaLabel(`${label} cards`)], [
+        h.ul([h.Class("ideas-kanban__cards"), h.Role("list")], column.map((idea, position) => {
+          const { id, title, assignee } = idea
+          const target = { status, beforeId: id }
+          return h.li([
+            h.Key(String(id)),
+            h.Class([
+              "ideas-kanban__slot",
+              ideas.draggedId === id ? "ideas-kanban__slot--dragging" : "",
+              sameIdeaTarget(ideas.dropTarget, target) ? "ideas-kanban__slot--target" : "",
+            ].filter(Boolean).join(" ")),
+            ...dropEvents(target),
           ], [
-            h.span([h.Class("ideas__number")], [ideaLabel(id)]),
-            h.strong([], [title]),
-            h.span([h.Class("ideas__assignee")], [assignee ?? "Unassigned"]),
-          ]),
-        ])
-      })),
-      h.div([
-        h.Class(`ideas-kanban__tail${sameIdeaTarget(ideas.dropTarget, tail) ? " ideas-kanban__tail--target" : ""}`),
-        h.AriaHidden(true), ...dropEvents(tail),
-      ], []),
+            h.button([
+              h.Type("button"), h.Class("ideas-kanban__card"), h.Disabled(ideas.editor !== null || ideas.saving),
+              h.Draggable(enabled), ...ideaTrigger(h, idea, ideas.preview),
+              h.OnDragStart(Message.DraggedIdea({ id })), h.OnDragEnd(Message.EndedIdeaDrag()),
+              ...(enabled && column.length > 1 ? [h.AriaKeyshortcuts("Alt+ArrowUp Alt+ArrowDown")] : []),
+              h.OnKeyDownPreventDefault((key, modifiers) => {
+                if (!enabled || !modifiers.altKey) return Option.none()
+                if (key === "ArrowUp" && position > 0) {
+                  return Option.some(Message.ReorderedIdea({ id, target: { status, beforeId: column[position - 1]!.id } }))
+                }
+                if (key === "ArrowDown" && position < column.length - 1) {
+                  return Option.some(Message.ReorderedIdea({ id, target: { status, beforeId: column[position + 2]?.id ?? null } }))
+                }
+                return Option.none()
+              }),
+            ], [
+              h.span([h.Class("ideas__number")], [ideaLabel(id)]),
+              h.strong([], [title]),
+              h.span([h.Class("ideas__assignee")], [assignee ?? "Unassigned"]),
+            ]),
+          ])
+        })),
+        h.div([
+          h.Class(`ideas-kanban__tail${sameIdeaTarget(ideas.dropTarget, tail) ? " ideas-kanban__tail--target" : ""}`),
+          h.AriaHidden(true), ...dropEvents(tail),
+        ], []),
+      ]),
     ])
   }))
 }
@@ -250,6 +286,7 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
     item.assignee ?? "", item.createdBy, item.closedBy ?? "", item.outcome].some((text) => text.toLowerCase().includes(query)))
   const hasDetail = selected !== undefined || ideas.editor !== null
   const kanban = ideas.preferences.view === "kanban"
+  const preview = shown.find((item) => item.id === ideas.preview?.id)
   const search = h.input([
     h.Class("task-field__control ideas__search"), h.Type("search"), h.AriaLabel("Search Ideas"),
     h.Placeholder("Search Ideas"), h.Value(ideas.query), h.OnInput((query) => Message.ChangedIdeaSearch({ query })),
@@ -257,7 +294,9 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   return h.main([h.Key("ideas"), h.Class(`app__page workspace ideas${kanban ? " ideas--kanban" : ""}`), h.AriaLabel("Ideas")], [
     h.div([h.Class("ideas__toolbar")], [
       h.h1([h.Class("workspace__title")], ["Ideas"]),
-      h.div([h.Class("ideas__tools")], [
+      ...(hasDetail ? ideas.editor !== null ? [] : [h.button([
+        h.Id(ideaBackId), h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.ClearedIdeaSelection()),
+      ], ["Back to Ideas"])] : [h.div([h.Class("ideas__tools")], [
         h.div([h.Class("ideas__view-picker"), h.Role("group"), h.AriaLabel("Ideas view")], IdeasPreferences.fields.view.literals.map((view) => h.button([
           h.Key(view), h.Class("button button--compact ideas__view-option"), h.Type("button"),
           h.AriaPressed(String(ideas.preferences.view === view)), h.OnClick(Message.SelectedIdeasView({ view })),
@@ -269,8 +308,8 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
           onChange: (name) => Message.SelectedIdeasProject({ name }),
         }, h)]),
         button(h, "Refresh", Message.RefreshIdeas(), ideas.loading || ideas.saving || model.projects.loading),
-        button(h, "New Idea", Message.StartedIdea(), ideas.data === null || ideas.editor !== null || ideas.loading || ideas.saving, true),
-      ]),
+        button(h, "New Idea", Message.StartedIdea(), ideas.data === null || ideas.loading || ideas.saving, true),
+      ])]),
     ]),
     ...([ideas.error, model.projects.error].filter((message): message is string => message !== null)
       .map((message) => h.p([h.Class("workspace__error"), h.Role("alert"), h.Key(message)], [message]))),
@@ -283,19 +322,21 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.ul([], ideas.data.issues.map(({ file, message }) => h.li([h.Key(file)], [h.code([], [file]), " · ", message]))),
         ]),
       ]),
-      ...(hasDetail && ideas.editor === null ? [h.div([h.Class("ideas__back")], [
-        button(h, "Back to Ideas", Message.ClearedIdeaSelection()),
-      ])] : []),
-      h.div([h.Class(`ideas__board${kanban ? " ideas__board--kanban" : ""}${hasDetail ? " ideas__board--detail" : ""}`)], [
-        kanban ? h.div([h.Key("kanban"), h.Class("ideas__kanban")], [search, kanbanBoard(h, ideas, shown)])
-          : h.div([h.Key("list"), h.Class("panel ideas__list")], [
-            search,
-            ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.selected, ideas.editor !== null),
-            ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.selected, ideas.editor !== null),
-          ]),
-        ...(ideas.editor !== null ? [ideaForm(h, ideas.editor, ideas.saving, ideas.loading)]
-          : selected === undefined ? [] : [ideaDetail(h, selected, rows, ideas.loading)]),
+      h.div([h.Key("workspace"), h.Class("ideas__workspace"), h.Hidden(hasDetail)], [
+        h.div([h.Class("ideas__board")], [
+          kanban ? h.div([h.Key("kanban"), h.Class("ideas__kanban")], [search, kanbanBoard(h, ideas, shown)])
+            : h.div([h.Key("list"), h.Class("panel ideas__list")], [
+              search,
+              ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.preview, ideas.editor !== null),
+              ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.preview, ideas.editor !== null),
+            ]),
+          ...(!hasDetail && preview !== undefined && ideas.preview !== null ? [ideaPreview(h, preview, ideas.preview.pinned)] : []),
+        ]),
       ]),
+      ...(hasDetail ? [h.div([h.Key(`detail-${selected?.id ?? "new"}`), h.Class("ideas__full-view")], [
+        ideas.editor !== null ? ideaForm(h, ideas.editor, ideas.saving, ideas.loading)
+          : ideaDetail(h, selected!, rows, ideas.loading),
+      ])] : []),
     ]),
   ])
 }

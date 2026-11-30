@@ -3,6 +3,7 @@ import { Dom, Mount, Subscription } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskId, type Task } from "../api"
+import { positionAnchoredPreview } from "./anchored-preview"
 import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
@@ -30,39 +31,6 @@ export const graphSubscriptions = Subscription.make<Model, Message>()((entry) =>
   }),
 }))
 
-const positionPreview = (preview: HTMLElement, card: HTMLElement, viewport: HTMLElement, panel: HTMLElement) => {
-  const area = viewport.getBoundingClientRect()
-  const anchor = card.getBoundingClientRect()
-  if (anchor.bottom <= area.top || anchor.top >= area.bottom || anchor.right <= area.left || anchor.left >= area.right) {
-    return false
-  }
-
-  const inset = 8
-  const gap = 10
-  const left = area.left + inset
-  const right = area.right - inset
-  const top = area.top + inset
-  const bottom = area.bottom - inset
-  const width = preview.offsetWidth
-  const rightOfCard = anchor.right + gap
-  const leftOfCard = anchor.left - gap - width
-  const side = rightOfCard + width <= right ? rightOfCard : leftOfCard >= left ? leftOfCard : null
-  const above = anchor.top - gap - top
-  const below = bottom - anchor.bottom - gap
-  const areaHeight = Math.max(0, bottom - top)
-  // Leave room for the heading and actions even when the card is heavily zoomed.
-  const availableHeight = side === null ? Math.max(above, below, 128) : areaHeight
-  preview.style.maxHeight = `${Math.min(areaHeight, availableHeight)}px`
-  const height = preview.offsetHeight
-  const x = side ?? Math.max(left, Math.min(anchor.left, right - width))
-  const y = side !== null ? anchor.top : below >= above ? anchor.bottom + gap : anchor.top - gap - height
-  const bounds = panel.getBoundingClientRect()
-  preview.style.left = `${x - bounds.left - panel.clientLeft}px`
-  preview.style.top = `${Math.max(top, Math.min(y, bottom - height)) - bounds.top - panel.clientTop}px`
-  preview.style.visibility = "visible"
-  return true
-}
-
 const mountPreview = (element: Element, id: string, dismiss: () => void) => {
   const panel = element.parentElement
   const viewport = panel?.querySelector<HTMLElement>(".graph__scrollport")
@@ -81,7 +49,7 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
   let frame = 0
   const place = () => {
     frame = 0
-    if (!positionPreview(element, card, viewport, panel)) close()
+    if (!positionAnchoredPreview(element, card.getBoundingClientRect(), viewport.getBoundingClientRect(), panel)) close()
   }
   const schedule = () => {
     if (frame === 0) frame = requestAnimationFrame(place)
@@ -99,10 +67,10 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
       dismiss()
     }
   }, { capture: true, signal })
-  element.querySelector(".graph-preview__close")?.addEventListener("click", close, { signal })
+  element.querySelector(".anchored-preview__close")?.addEventListener("click", close, { signal })
   place()
   if (document.activeElement === card && element.style.visibility === "visible") {
-    element.querySelector<HTMLElement>(".graph-preview__open")?.focus({ preventScroll: true })
+    element.querySelector<HTMLElement>(".anchored-preview__open")?.focus({ preventScroll: true })
   }
 
   return () => {
@@ -135,22 +103,22 @@ export const graphTaskPreview = (
   const waitingFor = tasks.filter(({ id, status }) => status !== "done" && task.prerequisiteIds.includes(id))
   const description = task.previewDescription || task.description
   return h.section([
-    h.Key(task.id), h.Id(graphTaskPreviewId), h.Class("panel graph-preview"), h.Role("dialog"),
+    h.Key(task.id), h.Id(graphTaskPreviewId), h.Class("panel anchored-preview"), h.Role("dialog"),
     h.AriaLabelledBy("graph-task-preview-title"), h.OnMount(MountGraphPreview({ id: task.id })),
   ], [
-    h.div([h.Class("graph-preview__heading")], [
-      h.h2([h.Id("graph-task-preview-title"), h.Class("graph-preview__title"), h.Title(task.title)], [task.title]),
+    h.div([h.Class("anchored-preview__heading")], [
+      h.h2([h.Id("graph-task-preview-title"), h.Class("anchored-preview__title"), h.Title(task.title)], [task.title]),
       h.button([
-        h.Class("button button--compact graph-preview__close"), h.Type("button"), h.AriaLabel("Close task preview"),
+        h.Class("button button--compact anchored-preview__close"), h.Type("button"), h.AriaLabel("Close task preview"),
       ], ["×"]),
     ]),
-    h.div([h.Class("graph-preview__summary"), h.Tabindex(0)], [
-      h.div([h.Class("graph-preview__summary-content")], [
-        h.div([h.Class("graph-preview__meta")], [
+    h.div([h.Class("anchored-preview__summary"), h.Tabindex(0)], [
+      h.div([h.Class("anchored-preview__summary-content")], [
+        h.div([h.Class("anchored-preview__meta")], [
           taskStatusTag(status, h),
           h.span([], [`${priorityLabels[task.priority]} priority`]),
         ]),
-        ...(description ? [h.p([h.Class("graph-preview__description")], [description])] : []),
+        ...(description ? [h.p([h.Class("anchored-preview__description")], [description])] : []),
         ...(task.project == null ? [] : [h.p([h.Title(task.project.directory)], [h.strong([], ["Project "]), task.project.name])]),
         ...(source === undefined ? [] : [h.p([], [h.strong([], ["Source "]), source.title])]),
         ...(status === "blocked" && waitingFor.length > 0 ? [
@@ -159,9 +127,9 @@ export const graphTaskPreview = (
         ...(task.tags.length === 0 ? [] : [h.p([], [h.strong([], ["Tags "]), task.tags.join(", ")])]),
       ]),
     ]),
-    h.div([h.Class("graph-preview__footer")], [
+    h.div([h.Class("anchored-preview__footer")], [
       h.button([
-        h.Class("button button--primary button--compact graph-preview__open"), h.Type("button"),
+        h.Class("button button--primary button--compact anchored-preview__open"), h.Type("button"),
         h.OnClick(Message.SelectedTask({ id: task.id })),
       ], ["Open task"]),
     ]),
