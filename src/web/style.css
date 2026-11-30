@@ -159,6 +159,14 @@
   gap: 0.3rem;
 }
 
+.app__nav-separator {
+  flex: 0 0 1px;
+  align-self: center;
+  height: 1.15rem;
+  margin-inline: 0.2rem;
+  background: var(--control-border);
+}
+
 .app__nav[data-tab-indicator]::after {
   position: absolute;
   z-index: -1;
@@ -1607,11 +1615,12 @@
   .chat-expansion { display: none; }
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 55rem) {
   .app__identity { display: none; }
-  .app__header-controls { flex: 1; }
-  .app__nav { flex: 1; gap: 0.15rem; }
-  .app__tab { flex: 1; min-width: 2.5rem; min-height: 2.75rem; padding: 0; }
+  .app__header-controls { flex: 1; min-width: 0; }
+  .app__nav { flex: 1; min-width: 0; gap: 0.15rem; }
+  .app__nav-separator { margin-inline: 0.1rem; }
+  .app__tab { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0; }
   .app__tab-icon { width: 1.25rem; height: 1.25rem; }
   .app__tab-label { display: none; }
 }

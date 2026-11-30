@@ -301,11 +301,11 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
 }
 
 const pages = {
-  new: { label: "New", icon: "M12 5v14M5 12h14" },
   ideas: {
     label: "Ideas",
     icon: "M9 18h6m-5 3h4m-5-5c0-2-3-3-3-7a6 6 0 1 1 12 0c0 4-3 5-3 7M2 8h1m18 0h1",
   },
+  new: { label: "New", icon: "M12 5v14M5 12h14" },
   tasks: {
     label: "Tasks",
     icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 8h18m-9 0v12m-5-8h1m-1 4h1m8-4h1",
@@ -323,6 +323,8 @@ const pages = {
     icon: "M10.5 2h3l.6 2.5 1.8.8L18.2 4l2.1 2.1-1.3 2.3.7 1.8 2.3.3v3l-2.3.3-.7 1.8 1.3 2.3-2.1 2.1-2.3-1.3-1.8.8-.6 2.5h-3l-.6-2.5-1.8-.8L5.8 20l-2.1-2.1L5 15.6l-.7-1.8L2 13.5v-3l2.3-.3L5 8.4 3.7 6.1 5.8 4l2.3 1.3 1.8-.8L10.5 2ZM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6Z",
   },
 } as const
+
+const navSectionStarts = new Set<Model["page"]>(["new", "improve", "settings"])
 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
@@ -386,7 +388,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
             providerUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h),
           ]),
           h.div([h.Class("app__header-controls")], [
-            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.map((page) =>
+            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.flatMap((page) => [
+              ...(navSectionStarts.has(page) ? [h.span([
+                h.Key(`separator-${page}`), h.Class("app__nav-separator"), h.AriaHidden(true),
+              ], [])] : []),
               h.button([
                 h.Key(page),
                 h.Class("app__tab"),
@@ -402,7 +407,8 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                   h.ViewBox("0 0 24 24"),
                 ], [h.path([h.D(pages[page].icon)])]),
                 h.span([h.Class("app__tab-label")], [pages[page].label]),
-              ]))),
+              ]),
+            ])),
             themeToggle(model, h),
           ]),
         ]),

@@ -29,7 +29,7 @@ export const ThemePreferences = Schema.Struct({
   themes: Schema.Struct({ light: ThemeName, dark: ThemeName }),
 })
 export type ThemePreferences = typeof ThemePreferences.Type
-export const Page = Schema.Literals(["new", "ideas", "tasks", "graph", "improve", "settings"])
+export const Page = Schema.Literals(["ideas", "new", "tasks", "graph", "improve", "settings"])
 export const SettingsSection = Schema.Literals(["all", "connections", "models", "execution", "keybinds", "appearance", "projects"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 const UsageState = Schema.Struct({ open: Schema.Boolean, data: Schema.NullOr(ChatUsage), loading: Schema.Boolean, failed: Schema.Boolean })
