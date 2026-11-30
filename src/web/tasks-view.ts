@@ -117,7 +117,7 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
               const label = chatLabel(chat, chatsByTask.get(task.id)?.indexOf(chat) ?? 0, task)
               const waiting = chat.queuedInputs ?? 0
               const status = chat.running ? waiting > 0 ? `Running · ${waiting} queued` : "Running" : `${waiting} queued`
-              const messageId = chat.queuePosition
+              const messageId = chat.queueMessageId ?? chat.queuePosition
               const saving = messageId != null && model.taskList.overridingMessages.includes(messageId)
               return h.li([h.Key(chat.id), h.Class("tasks__task tasks__queue-row")], [
                 h.button([

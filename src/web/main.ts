@@ -4,9 +4,10 @@ import { Command, type Runtime, type Update } from "foldkit"
 
 import {
   ChatModel, ExecutionSettings, InvalidPrerequisites, OpenCodeModel, ProjectName, ProjectPath, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit,
-  type Task, type TitleChange,
+  type ChatQueueChange, type Task, type TitleChange,
 } from "../api"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
+import { ChatPreferences, defaultChatPreferences, sameChatShortcut } from "./chat-preferences"
 import { executionSettingsDraft, FetchExecutionSettings, SaveExecutionSettings } from "./execution-settings"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
@@ -20,16 +21,19 @@ import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
-import { ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
+import { ChangeChatQueue, ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, FocusChatDraft, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
 const improveModelKey = "svipper-improve-model"
 const setupDismissedKey = "svipper-setup-dismissed"
 const preferredProjectKey = "svipper-preferred-project"
+const chatPreferencesKey = "svipper-chat-preferences"
 const decodeImproveModel = Schema.decodeUnknownOption(Schema.fromJsonString(OpenCodeModel))
+const decodeChatPreferences = Schema.decodeUnknownOption(Schema.fromJsonString(ChatPreferences))
 export const Flags = Schema.Struct({
   theme: ThemePreferences, systemTheme: Theme, improveModel: ChatModel, setupDismissed: Schema.Boolean, preferredProject: Schema.NullOr(ProjectName),
+  chatPreferences: ChatPreferences,
 })
 type Flags = typeof Flags.Type
 
@@ -39,12 +43,22 @@ export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = E
   const improveModel = yield* store.get(improveModelKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   const setupDismissed = yield* store.get(setupDismissedKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   const preferred = yield* store.get(preferredProjectKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  const chatPreferences = yield* store.get(chatPreferencesKey).pipe(Effect.catch(() => Effect.succeed(undefined)))
   return {
     theme, systemTheme: readSystemTheme(),
     improveModel: Option.getOrNull(decodeImproveModel(improveModel)),
     setupDismissed: setupDismissed === "true",
     preferredProject: Schema.is(ProjectName)(preferred) ? preferred : null,
+    chatPreferences: Option.getOrElse(decodeChatPreferences(chatPreferences), () => defaultChatPreferences),
   }
+})
+
+const StoreChatPreferences = Command.define("StoreChatPreferences", {
+  args: { preferences: ChatPreferences },
+  messages: [Message.StoredChatPreferences],
+  execute: ({ preferences }) => KeyValueStore.KeyValueStore.use((store) => store.set(chatPreferencesKey, JSON.stringify(preferences))).pipe(
+    Effect.ignore, Effect.as(Message.StoredChatPreferences()),
+  ),
 })
 
 const StoreSetupPreference = Command.define("StoreSetupPreference", {
@@ -142,7 +156,7 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject }) => ({
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences }) => ({
   model: {
     theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
@@ -151,6 +165,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
+    chatPreferences, editingChatShortcut: null, chatShortcutError: null,
     execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
     projects: { data: null, loading: true, saving: false, error: null, name: "", path: "", preferred: preferredProject },
     setup: { step: null, dismissed: setupDismissed, layout: "", projectName: null, error: null },
@@ -187,7 +202,7 @@ const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
 
 const hasActiveTaskAction = (model: Model) =>
   model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true || model.thread?.creatingChat === true
-  || model.thread?.savingModel === true || model.thread?.savingTitle === true
+  || model.thread?.savingModel === true || model.thread?.savingTitle === true || model.thread?.queueBusy === true
 
 const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(model)
 const navigateToPage = (model: Model, page: Model["page"]): Model => page === model.page ? model : {
@@ -206,7 +221,35 @@ const emptyChat = {
   messages: [], context: null, model: null, turnState: null, reply: "", requestId: null, error: null,
   mode: "build", modeLocked: false, modeChoice: null, override: false, worktreeDirectory: null,
   polling: false, savingModel: false, titleEditor: null, savingTitle: false, metadataPending: false, handoffs: [],
+  queueBusy: false, queueDragged: null, queueTarget: null,
 } as const
+
+const changeChatQueue = (model: Model, change: ChatQueueChange) => {
+  const { thread } = model
+  if (thread === null || thread.chatId === null || thread.loadState !== "ready" || hasActiveTaskAction(model)) return { model }
+  const version = model.threadVersion + 1
+  return {
+    model: { ...model, threadVersion: version, thread: {
+      ...thread, queueBusy: true, queueDragged: null, queueTarget: null, polling: false, error: null,
+    } },
+    commands: [ChangeChatQueue({ taskId: thread.taskId, chatId: thread.chatId, version, change })],
+  }
+}
+
+const moveChatInput = (model: Model, id: number | null, target: number) => {
+  const { thread } = model
+  if (thread === null || id === null || id === target) return { model }
+  const expected = thread.messages.filter(({ turnState }) => turnState === "queued").map(({ id }) => id)
+  const to = expected.indexOf(target)
+  if (to === -1 || !expected.includes(id)) return { model }
+  const order = expected.filter((entry) => entry !== id).toSpliced(to, 0, id)
+  return changeChatQueue(model, { action: "reorder", expected, order })
+}
+
+const saveChatPreferences = (model: Model, preferences: ChatPreferences) => ({
+  model: { ...model, chatPreferences: preferences, editingChatShortcut: null, chatShortcutError: null },
+  commands: [StoreChatPreferences({ preferences })],
+})
 
 const refreshModelCatalog = (model: Model) => {
   const settings = refreshSettings(model.settings)
@@ -361,6 +404,20 @@ export const update = (model: Model, message: Message) =>
     TrackedTabIndicator: () => ({ model }),
     MountedSearchSelect: () => ({ model }),
     MountedHoverDropdown: () => ({ model }),
+    SelectedDefaultChatDelivery: ({ delivery }) => saveChatPreferences(model, { ...model.chatPreferences, delivery }),
+    EditingChatShortcut: ({ role }) => ({ model: { ...model, editingChatShortcut: role, chatShortcutError: null } }),
+    RecordedChatShortcut: ({ shortcut }) => {
+      const role = model.editingChatShortcut
+      if (role === null) return { model }
+      if (!shortcut.primary && !shortcut.alt && shortcut.key.length === 1) return { model: {
+        ...model, chatShortcutError: "Add Ctrl, Cmd, or Alt to use a character as a shortcut.",
+      } }
+      const other = model.chatPreferences.shortcuts[role === "default" ? "alternate" : "default"]
+      if (sameChatShortcut(shortcut, other)) return { model: { ...model, chatShortcutError: "This shortcut is already assigned." } }
+      return saveChatPreferences(model, { ...model.chatPreferences, shortcuts: { ...model.chatPreferences.shortcuts, [role]: shortcut } })
+    },
+    ResetChatShortcuts: () => saveChatPreferences(model, { ...model.chatPreferences, shortcuts: defaultChatPreferences.shortcuts }),
+    StoredChatPreferences: () => ({ model }),
     RefreshExecutionSettings: () => refreshExecutionSettings(model),
     ReceivedExecutionSettings: ({ data }) => ({ model: { ...model, execution: {
       data, parallelLimit: String(data.parallelLimit), overrideIgnoresLimit: data.overrideIgnoresLimit, busy: false, error: null,
@@ -630,7 +687,7 @@ export const update = (model: Model, message: Message) =>
     ClickedQueueOverride: ({ taskId, chatId, messageId }) => {
       const { taskList } = model
       const chat = taskList.activity.find((chat) => chat.taskId === taskId && chat.id === chatId)
-      if (chat?.queuePosition !== messageId || chat.mode === "discussion" || chat.queueOverride
+      if ((chat?.queueMessageId ?? chat?.queuePosition) !== messageId || chat?.mode === "discussion" || chat?.queueOverride
         || taskList.overridingMessages.includes(messageId)) return { model }
       return {
         model: { ...model, taskList: {
@@ -643,7 +700,7 @@ export const update = (model: Model, message: Message) =>
       const { taskList } = model
       const next: Model = { ...model, taskList: {
         ...taskList, overridingMessages: taskList.overridingMessages.filter((id) => id !== messageId),
-        activity: taskList.activity.map((chat) => chat.queuePosition === messageId ? { ...chat, queueOverride: true } : chat),
+        activity: taskList.activity.map((chat) => (chat.queueMessageId ?? chat.queuePosition) === messageId ? { ...chat, queueOverride: true } : chat),
       } }
       return model.page === "tasks" ? refreshChatActivity(next) : { model: next }
     },
@@ -872,10 +929,10 @@ export const update = (model: Model, message: Message) =>
       ? { model } : { model: { ...model, threadVersion: version + 1, thread: { ...model.thread, model: selection, savingModel: false, polling: false } } },
     FailedToSaveTaskChatModel: ({ error, version }) => model.thread === null || version !== model.threadVersion
       ? { model } : refreshModelCatalog({ ...model, thread: { ...model.thread, savingModel: false, error } }),
-    ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending || model.thread.creatingChat ? { model } : ({
+    ChangedThreadReply: ({ text }) => model.thread === null || model.thread.sending || model.thread.creatingChat || model.thread.queueBusy ? { model } : ({
       model: { ...model, thread: { ...model.thread, reply: text, requestId: null, error: null } },
     }),
-    SubmittedThreadReply: () => {
+    SubmittedThreadReply: ({ delivery }) => {
       const { thread } = model
       const task = currentTask(model)
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
@@ -888,14 +945,14 @@ export const update = (model: Model, message: Message) =>
         model: { ...model, thread: { ...thread, sending: true, error: null } },
         commands: [SendThreadReply({
           taskId: thread.taskId, chatId: thread.chatId, text: thread.reply, requestId: thread.requestId, version: model.threadVersion,
-          mode: thread.modeLocked ? thread.mode ?? "build" : thread.modeChoice ?? thread.mode ?? "build", override: thread.override,
+          mode: thread.modeLocked ? thread.mode ?? "build" : thread.modeChoice ?? thread.mode ?? "build", override: thread.override, delivery,
         })],
       }
     },
-    SentThreadReply: ({ message, version }) => {
+    SentThreadReply: ({ message, version, delivery }) => {
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
-      const messages = thread.messages.some(({ id }) => id === message.id) ? thread.messages : [...thread.messages, { ...message, turnState: "queued" as const }]
+      const messages = thread.messages.some(({ id }) => id === message.id) ? thread.messages : [...thread.messages, { ...message, delivery, turnState: "queued" as const }]
       return { model: { ...model, threadVersion: version + 1, thread: {
         ...thread, messages, reply: "", sending: false, requestId: null, polling: false,
         mode: thread.modeLocked ? thread.mode : thread.modeChoice ?? thread.mode, modeLocked: true, modeChoice: null, override: false,
@@ -904,6 +961,38 @@ export const update = (model: Model, message: Message) =>
     },
     FailedToSendThreadReply: ({ error, requestId, version }) => model.thread === null || version !== model.threadVersion
       ? { model } : { model: { ...model, thread: { ...model.thread, error, requestId, sending: false } } },
+    ChangedChatQueue: ({ change }) => changeChatQueue(model, change),
+    AppliedChatQueueChange: ({ version, result: { conversation: { task, ...conversation }, draft } }) => {
+      const { thread } = model
+      if (thread === null || version !== model.threadVersion) return { model }
+      const reply = draft === null ? thread.reply : [draft.text, thread.reply].filter(Boolean).join("\n\n")
+      return {
+        model: { ...syncConversationTask(model, task), thread: {
+          ...thread, ...conversation, queueBusy: false, reply,
+          ...(draft === null ? {} : { requestId: null, override: thread.override || draft.override }),
+        } },
+        commands: draft === null ? [] : [FocusChatDraft()],
+      }
+    },
+    FailedChatQueueChange: ({ version, error }) => {
+      const { thread } = model
+      if (thread === null || version !== model.threadVersion) return { model }
+      return {
+        model: { ...model, thread: { ...thread, queueBusy: false, polling: true, error } },
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version, background: true })],
+      }
+    },
+    DraggedChatInput: ({ id }) => model.thread === null || model.thread.queueBusy ? { model }
+      : { model: { ...model, thread: { ...model.thread, queueDragged: id } } },
+    TargetedChatInput: ({ id }) => model.thread === null || model.thread.queueDragged === null || model.thread.queueDragged === id
+      ? { model } : { model: { ...model, thread: { ...model.thread, queueTarget: id } } },
+    LeftChatInput: ({ id }) => model.thread?.queueTarget !== id ? { model }
+      : { model: { ...model, thread: { ...model.thread, queueTarget: null } } },
+    EndedChatInputDrag: () => model.thread === null ? { model }
+      : { model: { ...model, thread: { ...model.thread, queueDragged: null, queueTarget: null } } },
+    DroppedChatInput: ({ target }) => moveChatInput(model, model.thread?.queueDragged ?? null, target),
+    MovedChatInput: ({ id, target }) => moveChatInput(model, id, target),
+    FocusedChatDraft: () => ({ model }),
     SubmittedThreadStatus: ({ status }) => {
       const task = currentTask(model)
       if (!canLeaveTask(model) || task === undefined || model.loadState === "loading" || status === task.status) return { model }

@@ -2,7 +2,7 @@ import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Render, Subscription } from "foldkit"
 
-import { ChatMode, ChatModel, ChatNotFound, InvalidOpenCodeSelection, NewThread, ProjectError, ProjectName, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
+import { ChatDelivery, ChatMode, ChatModel, ChatNotFound, ChatQueueChange, InvalidOpenCodeSelection, NewThread, ProjectError, ProjectName, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
 
@@ -26,6 +26,7 @@ const threadError = (error: unknown, fallback: string) => {
       case "chat_mode_locked": return "This chat already started in another mode. Reopen it or start a new chat."
       case "invalid_override": return "Override is available for builds."
       case "not_queued": return "This message is no longer waiting in the task queue."
+      case "queue_changed": return "The queue changed while you were reordering it. Try again."
     }
   }
   return fallback
@@ -162,15 +163,15 @@ export const RevealTaskChat = Command.define("RevealTaskChat", {
 })
 
 export const SendThreadReply = Command.define("SendThreadReply", {
-  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int, text: Schema.String, requestId: Schema.NullOr(TaskId), mode: ChatMode, override: Schema.Boolean },
+  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int, text: Schema.String, requestId: Schema.NullOr(TaskId), mode: ChatMode, override: Schema.Boolean, delivery: ChatDelivery },
   messages: [Message.SentThreadReply, Message.FailedToSendThreadReply],
-  execute: ({ taskId, chatId, version, text, requestId, mode, override }) => Effect.gen(function*() {
+  execute: ({ taskId, chatId, version, text, requestId, mode, override, delivery }) => Effect.gen(function*() {
     const replyId = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
-      const payload = yield* Schema.decodeUnknownEffect(ThreadMessageInput)({ text, requestId: replyId, mode, override })
+      const payload = yield* Schema.decodeUnknownEffect(ThreadMessageInput)({ text, requestId: replyId, mode, override, delivery })
       const client = yield* BrowserApi
       const message = yield* client.tasks.sendTaskChatMessage({ params: { id: taskId, chatId }, payload, headers: intent })
-      return Message.SentThreadReply({ version, message })
+      return Message.SentThreadReply({ version, message, delivery })
     }).pipe(
       Effect.timeout("10 seconds"),
       Effect.catch((error) => Effect.succeed(Message.FailedToSendThreadReply({
@@ -180,6 +181,33 @@ export const SendThreadReply = Command.define("SendThreadReply", {
       }))),
     )
   }),
+})
+
+export const ChangeChatQueue = Command.define("ChangeChatQueue", {
+  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int, change: ChatQueueChange },
+  messages: [Message.AppliedChatQueueChange, Message.FailedChatQueueChange],
+  execute: ({ taskId, chatId, version, change }) => {
+    const request = BrowserApi.use((client) => client.tasks.changeChatQueue({
+      params: { id: taskId, chatId }, payload: change, headers: intent,
+    })).pipe(Effect.timeout("5 seconds"))
+    const update = change.action === "edit" ? request.pipe(Effect.retry({
+      times: 1, while: (error) => !(error instanceof ThreadConflict || error instanceof TaskNotFound || error instanceof ChatNotFound),
+    })) : request
+    return update.pipe(
+      Effect.map((result) => Message.AppliedChatQueueChange({ version, result })),
+      Effect.catch((error) => Effect.succeed(Message.FailedChatQueueChange({
+        version, error: threadError(error, "Could not update the queued messages. Try again."),
+      }))),
+    )
+  },
+})
+
+export const FocusChatDraft = Command.define("FocusChatDraft", {
+  messages: [Message.FocusedChatDraft],
+  execute: Render.afterCommit.pipe(Effect.andThen(Effect.sync(() => {
+    document.querySelector<HTMLTextAreaElement>(".chat-composer--chat .chat-composer__input")?.focus()
+    return Message.FocusedChatDraft()
+  }))),
 })
 
 export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => ({

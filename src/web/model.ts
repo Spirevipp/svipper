@@ -2,9 +2,10 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ChatContext, ChatMode, ChatModel, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
+import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
 export const Draft = Schema.Struct({
@@ -61,6 +62,9 @@ const ThreadState = Schema.Struct({
   reply: Schema.String,
   requestId: Schema.NullOr(TaskId),
   sending: Schema.Boolean,
+  queueBusy: Schema.Boolean,
+  queueDragged: Schema.NullOr(Schema.Int),
+  queueTarget: Schema.NullOr(Schema.Int),
   savingModel: Schema.Boolean,
   polling: Schema.Boolean,
   creatingChat: Schema.Boolean,
@@ -118,6 +122,9 @@ export const Model = Schema.Struct({
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
   settings: SettingsModel,
+  chatPreferences: ChatPreferences,
+  editingChatShortcut: Schema.NullOr(ChatShortcutRole),
+  chatShortcutError: Schema.NullOr(Schema.String),
   execution: Schema.Struct({
     data: Schema.NullOr(ExecutionSettings),
     parallelLimit: Schema.String,
@@ -168,6 +175,11 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
+  SelectedDefaultChatDelivery: { delivery: ChatDelivery },
+  EditingChatShortcut: { role: Schema.NullOr(ChatShortcutRole) },
+  RecordedChatShortcut: { shortcut: ChatPreferences.fields.shortcuts.fields.default },
+  ResetChatShortcuts: {},
+  StoredChatPreferences: {},
   RefreshExecutionSettings: {},
   ReceivedExecutionSettings: { data: ExecutionSettings },
   FailedExecutionSettings: { error: Schema.String },
@@ -271,9 +283,19 @@ export const Message = defineMessageUnion({
   SavedTaskChatModel: { model: ChatModel, version: Schema.Int },
   FailedToSaveTaskChatModel: { error: Schema.String, version: Schema.Int },
   ChangedThreadReply: { text: Schema.String },
-  SubmittedThreadReply: {},
-  SentThreadReply: { message: ThreadMessage, version: Schema.Int },
+  SubmittedThreadReply: { delivery: ChatDelivery },
+  SentThreadReply: { message: ThreadMessage, version: Schema.Int, delivery: ChatDelivery },
   FailedToSendThreadReply: { error: Schema.String, requestId: TaskId, version: Schema.Int },
+  ChangedChatQueue: { change: ChatQueueChange },
+  AppliedChatQueueChange: { version: Schema.Int, result: ChatQueueResult },
+  FailedChatQueueChange: { version: Schema.Int, error: Schema.String },
+  DraggedChatInput: { id: Schema.Int },
+  TargetedChatInput: { id: Schema.Int },
+  LeftChatInput: { id: Schema.Int },
+  EndedChatInputDrag: {},
+  DroppedChatInput: { target: Schema.Int },
+  MovedChatInput: { id: Schema.Int, target: Schema.Int },
+  FocusedChatDraft: {},
   SubmittedThreadStatus: { status: Schema.Literals(["pending", "done"]) },
   ClosedEditor: {},
   ChangedText: { field: Schema.Literals(["title", "description", "tags"]), value: Schema.String },

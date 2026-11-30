@@ -4,6 +4,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ChatMode, ThreadRelation, type Task, type TaskChat } from "../api"
 import { chatComposer } from "./chat-composer"
+import { chatDeliveryLabels } from "./chat-preferences"
+import { chatQueueView } from "./chat-queue-view"
 import { Message, type Model } from "./model"
 import { canStartInProject, selectedThreadProject } from "./projects"
 import { searchSelect } from "./search-select"
@@ -149,7 +151,7 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
 
 export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h: HtmlBuilder<Message>): Html => {
   const task = model.tasks.find(({ id }) => id === thread.taskId)
-  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat || thread.savingModel || thread.savingTitle
+  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat || thread.savingModel || thread.savingTitle || thread.queueBusy
   const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Task navigation")], [
     h.button([
       h.Class("button button--compact"), h.Type("button"),
@@ -177,6 +179,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const followUps = model.tasks.filter(({ id, sourceTaskId }) => sourceTaskId === task.id && !waiting.has(id))
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
   const turnActive = thread.turnState === "queued" || thread.turnState === "running"
+  const history = thread.messages.filter(({ turnState }) => turnState !== "queued")
   const mode = (thread.modeLocked ? thread.mode : thread.modeChoice ?? thread.mode) ?? "build"
   const inputDisabled = status === "blocked" || status === "done" || thread.loadState !== "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
@@ -338,16 +341,15 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       h.OnMount(FollowNewMessages()),
     ], [
       h.div([h.Class("thread__history-content")], [
-        ...(thread.loadState === "ready" && thread.messages.length > 0 ? [
+        ...(thread.loadState === "ready" && history.length > 0 ? [
           h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
-            thread.messages.map((message) => h.li([
+            history.map((message) => h.li([
               h.Key(String(message.id)), h.Class(`thread__message thread__message--${message.role}`),
             ], [
               h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
               h.p([h.Class("thread__text")], [message.text]),
-              ...(message.turnState === "queued" || message.turnState === "running" || message.turnState === "interrupted"
-                ? [h.small([h.Class("thread__message-state")], [message.turnState === "queued" ? "Queued"
-                  : message.turnState === "running" ? "Running" : "Stopped"])] : []),
+              ...(message.turnState === "running" || message.turnState === "interrupted"
+                ? [h.small([h.Class("thread__message-state")], [message.turnState === "running" ? "Running" : "Stopped"])] : []),
             ]))),
         ] : [
           h.div([h.Class("thread__empty")], [
@@ -366,10 +368,14 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       target: "chat", settings: model.settings, selection: thread.model, text: thread.reply, rows: 3, label: "Message",
       placeholder: status === "done" ? "Reopen this task to send a message."
         : status === "blocked" ? "This task is blocked." : "Write a message…",
-      busy: busy || thread.loadState !== "ready", inputDisabled, submitDisabled: inputDisabled || model.dirty,
-      submitLabel: thread.sending ? "Queuing…" : turnActive ? "Queue message" : "Send",
-      onInput: (text) => Message.ChangedThreadReply({ text }), onSubmit: Message.SubmittedThreadReply(),
-      beforeInput: thread.loadState === "ready" ? [executionControls("chat", mode, thread.override, thread.modeLocked === true, busy || inputDisabled, h)] : [],
+      busy: busy || thread.loadState !== "ready", submitDisabled: inputDisabled || model.dirty,
+      delivery: model.chatPreferences,
+      submitLabel: thread.sending ? "Sending…" : chatDeliveryLabels[model.chatPreferences.delivery],
+      onInput: (text) => Message.ChangedThreadReply({ text }), onSubmit: Message.SubmittedThreadReply({ delivery: model.chatPreferences.delivery }),
+      beforeInput: thread.loadState === "ready" ? [
+        executionControls("chat", mode, thread.override, thread.modeLocked === true, busy || inputDisabled, h),
+        ...chatQueueView(thread, busy, h),
+      ] : [],
       feedback: [
         ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
         ...(turnHint === "" ? [] : [h.p([h.Class("thread__hint"), h.Role("status")], [turnHint])]),

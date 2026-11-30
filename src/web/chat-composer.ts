@@ -1,6 +1,8 @@
+import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ThreadTextLimit, type OpenCodeModel } from "../api"
+import { alternateChatDelivery, chatDeliveryLabels, chatShortcutLabel, sameChatShortcut, shortcutFromKey, type ChatPreferences } from "./chat-preferences"
 import { Message } from "./model"
 import { searchSelect } from "./search-select"
 import { modelKey, modelSearchOptions, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
@@ -108,24 +110,43 @@ type Composer = {
   readonly submitDisabled?: boolean
   readonly beforeInput?: readonly Html[]
   readonly feedback?: readonly Html[]
+  readonly delivery?: ChatPreferences
 }
 
-export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html => h.form([
-  h.Class(`chat-composer chat-composer--${composer.target}`), h.OnSubmit(composer.onSubmit),
-], [
-  ...(composer.beforeInput ?? []),
-  h.textarea([
-    h.Class("task-field__control task-field__control--multiline chat-composer__input"),
-    h.AriaLabel(composer.label), h.Placeholder(composer.placeholder), h.Rows(composer.rows), h.Maxlength(ThreadTextLimit),
-    h.Value(composer.text), h.Required(true), h.Disabled(composer.busy || composer.inputDisabled === true), h.OnInput(composer.onInput),
-  ]),
-  ...(composer.feedback ?? []),
-  h.div([h.Class("chat-composer__actions")], [
-    composerPickers(composer.target, composer.settings, composer.selection, composer.busy, h),
-    h.button([
-      h.Class("button button--primary"), h.Type("submit"),
-      h.Disabled(composer.busy || composer.submitDisabled === true || composer.settings.busy
-        || composer.text.trim() === "" || !composerModelAvailable(composer.settings, composer.target, composer.selection)),
-    ], [composer.submitLabel]),
-  ]),
-])
+export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html => {
+  const { delivery } = composer
+  const disabled = composer.busy || composer.submitDisabled === true || composer.settings.busy
+    || composer.text.trim() === "" || composer.text.trim().length > ThreadTextLimit
+    || !composerModelAvailable(composer.settings, composer.target, composer.selection)
+  return h.form([
+    h.Class(`chat-composer chat-composer--${composer.target}`), h.OnSubmit(composer.onSubmit),
+  ], [
+    ...(composer.beforeInput ?? []),
+    h.textarea([
+      h.Class("task-field__control task-field__control--multiline chat-composer__input"),
+      h.AriaLabel(composer.label), h.Placeholder(composer.placeholder), h.Rows(composer.rows), h.Maxlength(ThreadTextLimit),
+      h.Value(composer.text), h.Required(true), h.Disabled(composer.busy || composer.inputDisabled === true), h.OnInput(composer.onInput),
+      ...(delivery === undefined ? [] : [h.OnKeyDownPreventDefault((key, modifiers) => {
+        if (disabled) return Option.none()
+        const chord = shortcutFromKey(key, modifiers)
+        if (sameChatShortcut(chord, delivery.shortcuts.default)) return Option.some(composer.onSubmit)
+        return sameChatShortcut(chord, delivery.shortcuts.alternate)
+          ? Option.some(Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })) : Option.none()
+      })]),
+    ]),
+    ...(composer.feedback ?? []),
+    h.div([h.Class("chat-composer__actions")], [
+      composerPickers(composer.target, composer.settings, composer.selection, composer.busy, h),
+      h.div([h.Class("chat-composer__send")], [
+        ...(delivery === undefined ? [] : [h.button([
+          h.Class("button"), h.Type("button"), h.Disabled(disabled), h.Title(chatShortcutLabel(delivery.shortcuts.alternate)),
+          h.OnClick(Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })),
+        ], [chatDeliveryLabels[alternateChatDelivery(delivery.delivery)]])]),
+        h.button([
+          h.Class("button button--primary"), h.Type("submit"), h.Disabled(disabled),
+          ...(delivery === undefined ? [] : [h.Title(chatShortcutLabel(delivery.shortcuts.default))]),
+        ], [composer.submitLabel]),
+      ]),
+    ]),
+  ])
+}
