@@ -1,8 +1,9 @@
+import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { IdeaClosedStatus, IdeaDescriptionLimit, IdeaOpenStatus, IdeaOutcomeLimit, ideaNumber, isClosedIdea, type Idea, type IdeaStatus } from "../ideas-contract"
-import { currentIdea } from "./ideas"
-import { Message, type IdeaEditor, type Model } from "./model"
+import { IdeaClosedStatus, IdeaDescriptionLimit, IdeaOpenStatus, IdeaOutcomeLimit, IdeaStatus, ideaNumber, isClosedIdea, type Idea } from "../ideas-contract"
+import { canDragIdeas, canDropIdea, currentIdea, orderedKanbanIdeas, sameIdeaTarget } from "./ideas"
+import { IdeasPreferences, Message, type IdeaDropTarget, type IdeaEditor, type IdeasState, type Model } from "./model"
 import { searchSelect } from "./search-select"
 import { statusTag, type StatusTone } from "./status-tag"
 
@@ -167,6 +168,78 @@ const ideaForm = (h: HtmlBuilder<Message>, draft: IdeaEditor, busy: boolean, loa
   ])
 }
 
+const kanbanBoard = (h: HtmlBuilder<Message>, ideas: IdeasState, shown: readonly Idea[]) => {
+  const directory = ideas.data?.project.directory
+  const order = directory === undefined ? [] : ideas.preferences.order[directory] ?? []
+  const cards = orderedKanbanIdeas(shown, order)
+  const enabled = canDragIdeas(ideas)
+  const dragging = ideas.data?.ideas.find(({ id }) => id === ideas.draggedId)
+  const dropEvents = (target: IdeaDropTarget) => dragging === undefined || target.beforeId === dragging.id || !canDropIdea(dragging, target.status)
+    ? [] : [
+      h.AllowDrop(), h.OnDragEnter(Message.EnteredIdeaDropTarget({ target })),
+      h.OnDragLeave(Message.LeftIdeaDropTarget({ target })), h.OnDrop(Message.DroppedIdea({ target })),
+    ]
+
+  return h.div([h.Class("ideas-kanban"), h.Role("region"), h.AriaLabel("Ideas Kanban board"), h.Tabindex(0)], IdeaStatus.literals.map((status) => {
+    const column = cards.filter((idea) => idea.status === status)
+    const tail = { status, beforeId: null }
+    const { label } = statuses[status]
+    const columnId = `ideas-kanban-${status}`
+    return h.section([
+      h.Key(status), h.Class(`ideas-kanban__column${ideas.dropTarget?.status === status ? " ideas-kanban__column--target" : ""}`),
+      h.AriaLabelledBy(columnId),
+    ], [
+      h.div([h.Class("ideas-kanban__heading"), ...dropEvents(tail)], [
+        h.h2([h.Id(columnId), h.Class("ideas__group-title")], [
+          label, h.span([h.Class("ideas__count")], [String(column.length)]),
+        ]),
+        ...(status === "proposed" ? [h.button([
+          h.Class("button button--compact ideas-kanban__add"), h.Type("button"), h.AriaLabel("Add proposed Idea"),
+          h.Title("Add proposed Idea"), h.Disabled(!enabled), h.OnClick(Message.StartedIdea()),
+        ], ["+"])] : []),
+      ]),
+      h.ul([h.Class("ideas-kanban__cards"), h.Role("list")], column.map((idea, position) => {
+        const { id, title, assignee } = idea
+        const target = { status, beforeId: id }
+        return h.li([
+          h.Key(String(id)),
+          h.Class([
+            "ideas-kanban__slot",
+            ideas.draggedId === id ? "ideas-kanban__slot--dragging" : "",
+            sameIdeaTarget(ideas.dropTarget, target) ? "ideas-kanban__slot--target" : "",
+          ].filter(Boolean).join(" ")),
+          ...dropEvents(target),
+        ], [
+          h.button([
+            h.Type("button"), h.Class("ideas-kanban__card"), h.AriaPressed(String(ideas.selected === id)),
+            h.Disabled(ideas.editor !== null || ideas.saving), h.Draggable(enabled), h.OnClick(Message.SelectedIdea({ id })),
+            h.OnDragStart(Message.DraggedIdea({ id })), h.OnDragEnd(Message.EndedIdeaDrag()),
+            ...(enabled && column.length > 1 ? [h.AriaKeyshortcuts("Alt+ArrowUp Alt+ArrowDown")] : []),
+            h.OnKeyDownPreventDefault((key, modifiers) => {
+              if (!enabled || !modifiers.altKey) return Option.none()
+              if (key === "ArrowUp" && position > 0) {
+                return Option.some(Message.ReorderedIdea({ id, target: { status, beforeId: column[position - 1]!.id } }))
+              }
+              if (key === "ArrowDown" && position < column.length - 1) {
+                return Option.some(Message.ReorderedIdea({ id, target: { status, beforeId: column[position + 2]?.id ?? null } }))
+              }
+              return Option.none()
+            }),
+          ], [
+            h.span([h.Class("ideas__number")], [ideaLabel(id)]),
+            h.strong([], [title]),
+            h.span([h.Class("ideas__assignee")], [assignee ?? "Unassigned"]),
+          ]),
+        ])
+      })),
+      h.div([
+        h.Class(`ideas-kanban__tail${sameIdeaTarget(ideas.dropTarget, tail) ? " ideas-kanban__tail--target" : ""}`),
+        h.AriaHidden(true), ...dropEvents(tail),
+      ], []),
+    ])
+  }))
+}
+
 export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { ideas } = model
   const projects = model.projects.data?.projects ?? []
@@ -176,10 +249,19 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const shown = rows.filter((item) => query === "" || [ideaLabel(item.id), item.title, item.description, statuses[item.status].label,
     item.assignee ?? "", item.createdBy, item.closedBy ?? "", item.outcome].some((text) => text.toLowerCase().includes(query)))
   const hasDetail = selected !== undefined || ideas.editor !== null
-  return h.main([h.Key("ideas"), h.Class("app__page workspace ideas"), h.AriaLabel("Ideas")], [
+  const kanban = ideas.preferences.view === "kanban"
+  const search = h.input([
+    h.Class("task-field__control ideas__search"), h.Type("search"), h.AriaLabel("Search Ideas"),
+    h.Placeholder("Search Ideas"), h.Value(ideas.query), h.OnInput((query) => Message.ChangedIdeaSearch({ query })),
+  ])
+  return h.main([h.Key("ideas"), h.Class(`app__page workspace ideas${kanban ? " ideas--kanban" : ""}`), h.AriaLabel("Ideas")], [
     h.div([h.Class("ideas__toolbar")], [
       h.h1([h.Class("workspace__title")], ["Ideas"]),
       h.div([h.Class("ideas__tools")], [
+        h.div([h.Class("ideas__view-picker"), h.Role("group"), h.AriaLabel("Ideas view")], IdeasPreferences.fields.view.literals.map((view) => h.button([
+          h.Key(view), h.Class("button button--compact ideas__view-option"), h.Type("button"),
+          h.AriaPressed(String(ideas.preferences.view === view)), h.OnClick(Message.SelectedIdeasView({ view })),
+        ], [view === "list" ? "List" : "Kanban"]))),
         ...(projects.length === 0 ? [] : [searchSelect({
           id: "ideas-project", label: "Ideas project", value: ideas.projectName ?? "", className: "ideas__project-select",
           disabled: ideas.editor !== null || ideas.saving,
@@ -204,15 +286,13 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
       ...(hasDetail && ideas.editor === null ? [h.div([h.Class("ideas__back")], [
         button(h, "Back to Ideas", Message.ClearedIdeaSelection()),
       ])] : []),
-      h.div([h.Class(`ideas__board${hasDetail ? " ideas__board--detail" : ""}`)], [
-        h.div([h.Class("panel ideas__list")], [
-          h.input([
-            h.Class("task-field__control"), h.Type("search"), h.AriaLabel("Search Ideas"),
-            h.Placeholder("Search Ideas"), h.Value(ideas.query), h.OnInput((query) => Message.ChangedIdeaSearch({ query })),
+      h.div([h.Class(`ideas__board${kanban ? " ideas__board--kanban" : ""}${hasDetail ? " ideas__board--detail" : ""}`)], [
+        kanban ? h.div([h.Key("kanban"), h.Class("ideas__kanban")], [search, kanbanBoard(h, ideas, shown)])
+          : h.div([h.Key("list"), h.Class("panel ideas__list")], [
+            search,
+            ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.selected, ideas.editor !== null),
+            ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.selected, ideas.editor !== null),
           ]),
-          ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.selected, ideas.editor !== null),
-          ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.selected, ideas.editor !== null),
-        ]),
         ...(ideas.editor !== null ? [ideaForm(h, ideas.editor, ideas.saving, ideas.loading)]
           : selected === undefined ? [] : [ideaDetail(h, selected, rows, ideas.loading)]),
       ]),

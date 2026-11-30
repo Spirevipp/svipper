@@ -1,9 +1,10 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
+import { KeyValueStore } from "effect/persistence"
 import { Command } from "foldkit"
 
 import { ProjectError, ProjectName, ProjectPath } from "../api"
-import { IdeaChange, IdeaDetails, IdeaError, IdeaId, ideaNumber, isClosedIdea, type Idea } from "../ideas-contract"
-import { Message, type IdeaEditor, type IdeasState, type Model } from "./model"
+import { IdeaChange, IdeaDetails, IdeaError, IdeaId, IdeaOpenStatus, ideaNumber, isClosedIdea, type Idea } from "../ideas-contract"
+import { IdeasPreferences, Message, type IdeaDropTarget, type IdeaEditor, type IdeasState, type Model } from "./model"
 import { BrowserApi } from "./services"
 
 const versionedProject = { name: Schema.NullOr(ProjectName), version: Schema.Int }
@@ -37,7 +38,25 @@ const SaveIdea = Command.define("SaveIdea", {
   })))),
 })
 
+const ideasPreferencesKey = "svipper-ideas-preferences"
+const defaultIdeasPreferences: IdeasPreferences = { view: "list", order: {} }
+const decodeIdeasPreferences = Schema.decodeUnknownOption(Schema.fromJsonString(IdeasPreferences))
+
+export const readIdeasPreferences = KeyValueStore.KeyValueStore.use((store) => store.get(ideasPreferencesKey)).pipe(
+  Effect.catch(() => Effect.succeed(undefined)),
+  Effect.map((value) => Option.getOrElse(decodeIdeasPreferences(value), () => defaultIdeasPreferences)),
+)
+
+const StoreIdeasPreferences = Command.define("StoreIdeasPreferences", {
+  args: { preferences: IdeasPreferences },
+  messages: [Message.StoredIdeasPreferences],
+  execute: ({ preferences }) => KeyValueStore.KeyValueStore.use((store) => store.set(ideasPreferencesKey, JSON.stringify(preferences))).pipe(
+    Effect.ignore, Effect.as(Message.StoredIdeasPreferences()),
+  ),
+})
+
 export const initialIdeas: IdeasState = {
+  preferences: defaultIdeasPreferences, draggedId: null, dropTarget: null, placement: null,
   data: null, projectName: null, selected: null, query: "", editor: null,
   loading: false, saving: false, error: null, version: 0,
 }
@@ -57,7 +76,8 @@ export const loadIdeas = (model: Model, name = defaultIdeasProject(model)) => {
   const changed = name !== ideas.projectName || (ideas.data !== null && directory !== ideas.data.project.directory)
   const version = ideas.version + 1
   return {
-    model: { ...model, ideas: { ...(changed ? initialIdeas : ideas), projectName: name, loading: true, error: null, version } },
+    model: { ...model, ideas: { ...(changed ? initialIdeas : ideas), preferences: ideas.preferences, projectName: name,
+      draggedId: null, dropTarget: null, loading: true, error: null, version } },
     commands: [FetchIdeas({ name, version })],
   }
 }
@@ -74,7 +94,7 @@ export const startIdeaEditor = (model: Model, action: IdeaEditor["action"], idea
     person: "",
     openStatus: idea?.status === "in_progress" ? "in_progress" : "proposed", closedStatus: "implemented",
   }
-  return { model: { ...model, ideas: { ...model.ideas, editor, error: null } } }
+  return { model: { ...model, ideas: { ...model.ideas, editor, placement: null, error: null } } }
 }
 
 export const ideaChange = (editor: IdeaEditor): IdeaChange | string => {
@@ -102,11 +122,86 @@ export const submitIdea = (model: Model) => {
   if (ideas.loading || ideas.saving || ideas.editor === null || ideas.data === null) return { model }
   const change = ideaChange(ideas.editor)
   if (typeof change === "string") return { model: { ...model, ideas: { ...ideas, error: change } } }
+  return saveIdeaChange(model, change, ideas.placement)
+}
+
+const saveIdeaChange = (model: Model, change: IdeaChange, placement: IdeaDropTarget | null) => {
+  const { ideas } = model
+  if (ideas.data === null) return { model, commands: [] }
   const version = ideas.version + 1
   return {
-    model: { ...model, ideas: { ...ideas, saving: true, version, error: null } },
+    model: { ...model, ideas: { ...ideas, saving: true, version, placement, error: null } },
     commands: [SaveIdea({ name: ideas.projectName, directory: ideas.data.project.directory, version, change })],
   }
+}
+
+const storePreferences = (model: Model, preferences: IdeasPreferences) => ({
+  model: { ...model, ideas: { ...model.ideas, preferences } },
+  commands: [StoreIdeasPreferences({ preferences })],
+})
+
+export const clearIdeaDrag = (model: Model): Model => model.ideas.draggedId === null && model.ideas.dropTarget === null
+  ? model : { ...model, ideas: { ...model.ideas, draggedId: null, dropTarget: null } }
+
+export const selectIdeasView = (model: Model, view: IdeasPreferences["view"]) => view === model.ideas.preferences.view
+  ? { model } : storePreferences(clearIdeaDrag(model), { ...model.ideas.preferences, view })
+
+export const orderedKanbanIdeas = (ideas: readonly Idea[], order: readonly number[]) => {
+  const ranks = new Map(order.map((id, index) => [id, index]))
+  return [...ideas].sort((a, b) => (ranks.get(a.id) ?? -1) - (ranks.get(b.id) ?? -1) || b.id - a.id)
+}
+
+export const sameIdeaTarget = (left: IdeaDropTarget | null, right: IdeaDropTarget) =>
+  left?.status === right.status && left.beforeId === right.beforeId
+
+export const canDropIdea = (idea: Idea, status: IdeaDropTarget["status"]) =>
+  idea.status === status || !isClosedIdea(idea.status)
+
+export const canDragIdeas = (ideas: IdeasState) =>
+  ideas.preferences.view === "kanban" && ideas.data !== null && !ideas.loading && !ideas.saving && ideas.editor === null
+
+const commitPlacement = (model: Model, idea: Idea, target: IdeaDropTarget) => {
+  const { data, preferences } = model.ideas
+  if (data === null || idea.status !== target.status || target.beforeId === idea.id) return { model, commands: [] }
+  const directory = data.project.directory
+  const ordered = orderedKanbanIdeas(data.ideas, preferences.order[directory] ?? [])
+  const remaining = ordered.filter(({ id }) => id !== idea.id)
+  const before = remaining.findIndex(({ id, status }) => id === target.beforeId && status === target.status)
+  const last = remaining.findLastIndex(({ status }) => status === target.status)
+  const index = before !== -1 ? before : last !== -1 ? last + 1 : 0
+  const order = remaining.map(({ id }) => id)
+  order.splice(index, 0, idea.id)
+  if (order.every((id, position) => id === ordered[position]?.id)) return { model, commands: [] }
+  return storePreferences(model, { ...preferences, order: { ...preferences.order, [directory]: order } })
+}
+
+export const dropIdea = (model: Model, id: number | null, target: IdeaDropTarget) => {
+  const next = clearIdeaDrag(model)
+  const { ideas } = next
+  const idea = ideas.data?.ideas.find((item) => item.id === id)
+  if (!canDragIdeas(ideas) || idea === undefined || !canDropIdea(idea, target.status)) return { model: next }
+  if (idea.status === target.status) return commitPlacement(next, idea, target)
+  if (Schema.is(IdeaOpenStatus)(target.status)) {
+    const { id, revision, title, description, assignee, related } = idea
+    return saveIdeaChange(next, { action: "edit", id, revision, title, description, assignee, related, status: target.status }, target)
+  }
+  const closing = startIdeaEditor(next, "close", idea).model
+  const editor = closing.ideas.editor
+  if (editor === null) return { model: next }
+  return { model: { ...closing, ideas: { ...closing.ideas, selected: idea.id, editor: { ...editor, closedStatus: target.status }, placement: target } } }
+}
+
+export const applySavedIdea = (model: Model, idea: Idea, version: number) => {
+  const { ideas } = model
+  if (version !== ideas.version || ideas.data === null) return { model, commands: [] }
+  const saved: Model = { ...model, ideas: {
+    ...ideas, editor: null, placement: null, saving: false, error: null,
+    selected: ideas.editor === null ? ideas.selected : idea.id, query: ideas.editor === null ? ideas.query : "",
+    data: { ...ideas.data, ideas: [idea, ...ideas.data.ideas.filter(({ id }) => id !== idea.id)].sort((a, b) => b.id - a.id) },
+  } }
+  const placed = ideas.placement === null ? { model: saved, commands: [] } : commitPlacement(saved, idea, ideas.placement)
+  const refreshed = loadIdeas(placed.model)
+  return { model: refreshed.model, commands: [...placed.commands, ...refreshed.commands] }
 }
 
 export const ideaPrompt = (thread: Model["newThread"]) => {

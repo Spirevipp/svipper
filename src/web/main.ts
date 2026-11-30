@@ -16,8 +16,11 @@ import {
   ChangeImproveInput, ChangeImproveTask, ControlImprovement, CreateImproveChat, FetchImproveUsage, FetchImprovements, improveActiveChat,
   QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
-import { currentIdea, ideaPrompt, initialIdeas, loadIdeas, startIdeaEditor, submitIdea } from "./ideas"
-import { Draft, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
+import {
+  applySavedIdea, canDragIdeas, clearIdeaDrag, currentIdea, dropIdea, ideaPrompt, initialIdeas, loadIdeas, readIdeasPreferences,
+  sameIdeaTarget, selectIdeasView, startIdeaEditor, submitIdea,
+} from "./ideas"
+import { Draft, IdeasPreferences, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
 import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameModel } from "./settings-model"
@@ -37,7 +40,7 @@ const decodeImproveModel = Schema.decodeUnknownOption(Schema.fromJsonString(Open
 const decodeChatPreferences = Schema.decodeUnknownOption(Schema.fromJsonString(ChatPreferences))
 export const Flags = Schema.Struct({
   theme: ThemePreferences, systemTheme: Theme, improveModel: ChatModel, setupDismissed: Schema.Boolean, preferredProject: Schema.NullOr(ProjectName),
-  chatPreferences: ChatPreferences,
+  chatPreferences: ChatPreferences, ideasPreferences: IdeasPreferences,
 })
 type Flags = typeof Flags.Type
 
@@ -54,6 +57,7 @@ export const flags: Effect.Effect<Flags, never, KeyValueStore.KeyValueStore> = E
     setupDismissed: setupDismissed === "true",
     preferredProject: Schema.is(ProjectName)(preferred) ? preferred : null,
     chatPreferences: Option.getOrElse(decodeChatPreferences(chatPreferences), () => defaultChatPreferences),
+    ideasPreferences: yield* readIdeasPreferences,
   }
 })
 
@@ -169,7 +173,7 @@ const RemoveTask = Command.define("RemoveTask", {
   ),
 })
 
-export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences }) => {
+export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences, ideasPreferences }) => {
   const model: Model = {
     theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
@@ -178,7 +182,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0, chatUsageVersion: 0,
     settings: initialSettings,
-    ideas: initialIdeas,
+    ideas: { ...initialIdeas, preferences: ideasPreferences },
     settingsSection: "all",
     providerUsage: { data: null, loading: true, failed: false },
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
@@ -534,6 +538,20 @@ export const update = (model: Model, message: Message) =>
       if (model.execution.busy || model.execution.data === null || !Schema.is(ExecutionSettings)(candidate)) return { model }
       return { model: { ...model, execution: { ...model.execution, busy: true, error: null } }, commands: [SaveExecutionSettings(candidate)] }
     },
+    SelectedIdeasView: ({ view }) => selectIdeasView(model, view),
+    StoredIdeasPreferences: () => ({ model }),
+    DraggedIdea: ({ id }) => canDragIdeas(model.ideas) ? {
+      model: { ...model, ideas: { ...model.ideas, draggedId: id, dropTarget: null } },
+    } : { model },
+    EnteredIdeaDropTarget: ({ target }) => model.ideas.draggedId !== null && !sameIdeaTarget(model.ideas.dropTarget, target) ? {
+      model: { ...model, ideas: { ...model.ideas, dropTarget: target } },
+    } : { model },
+    LeftIdeaDropTarget: ({ target }) => sameIdeaTarget(model.ideas.dropTarget, target) ? {
+      model: { ...model, ideas: { ...model.ideas, dropTarget: null } },
+    } : { model },
+    EndedIdeaDrag: () => ({ model: clearIdeaDrag(model) }),
+    DroppedIdea: ({ target }) => dropIdea(model, model.ideas.draggedId, target),
+    ReorderedIdea: ({ id, target }) => dropIdea(model, id, target),
     RefreshIdeas: () => model.projects.data === null ? refreshProjects(model) : loadIdeas(model),
     SelectedIdeasProject: ({ name }) => model.ideas.editor !== null || model.ideas.saving
       || !model.projects.data?.projects.some((project) => project.name === name) ? { model } : loadIdeas(model, name),
@@ -543,7 +561,7 @@ export const update = (model: Model, message: Message) =>
       return { model: { ...model, ideas: { ...model.ideas, data, selected, loading: false, error: null } } }
     },
     FailedIdeas: ({ error, version }) => version !== model.ideas.version ? { model } : ({
-      model: { ...model, ideas: { ...model.ideas, loading: false, saving: false, error } },
+      model: { ...model, ideas: { ...model.ideas, loading: false, saving: false, placement: model.ideas.editor === null ? null : model.ideas.placement, error } },
     }),
     ChangedIdeaSearch: ({ query }) => ({ model: { ...model, ideas: { ...model.ideas, query } } }),
     SelectedIdea: ({ id }) => model.ideas.editor !== null || !model.ideas.data?.ideas.some((idea) => idea.id === id) ? { model } : ({
@@ -560,7 +578,7 @@ export const update = (model: Model, message: Message) =>
       return idea !== undefined && isClosedIdea(idea.status) ? startIdeaEditor(model, "create", idea) : { model }
     },
     CancelledIdeaEdit: () => model.ideas.saving ? { model } : ({
-      model: { ...model, ideas: { ...model.ideas, editor: null, error: null } },
+      model: { ...model, ideas: { ...model.ideas, editor: null, placement: null, error: null } },
     }),
     ChangedIdeaField: ({ field, text }) => model.ideas.editor === null || model.ideas.saving ? { model } : ({
       model: { ...model, ideas: { ...model.ideas, editor: { ...model.ideas.editor, [field]: text }, error: null } },
@@ -572,14 +590,7 @@ export const update = (model: Model, message: Message) =>
       model: { ...model, ideas: { ...model.ideas, editor: { ...model.ideas.editor, closedStatus: status } } },
     }),
     SubmittedIdea: () => submitIdea(model),
-    SavedIdea: ({ idea, version }) => {
-      const { ideas } = model
-      if (version !== ideas.version || ideas.data === null) return { model }
-      return loadIdeas({ ...model, ideas: {
-        ...ideas, editor: null, saving: false, error: null, selected: idea.id, query: "",
-        data: { ...ideas.data, ideas: [idea, ...ideas.data.ideas.filter(({ id }) => id !== idea.id)].sort((a, b) => b.id - a.id) },
-      } })
-    },
+    SavedIdea: ({ idea, version }) => applySavedIdea(model, idea, version),
     StartedIdeaTask: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       const { ideas, newThread } = model
@@ -676,7 +687,7 @@ export const update = (model: Model, message: Message) =>
       if (page === "graph" && model.page === "graph") return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
-        ...navigateToPage(model, page), thread: null, draft: null, error: null, graphTaskId: null,
+        ...navigateToPage(clearIdeaDrag(model), page), thread: null, draft: null, error: null, graphTaskId: null,
         graphPreviewTaskId: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },

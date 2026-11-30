@@ -5,7 +5,7 @@ import {
   ProviderTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, IdeasBoard, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   ImproveInputAction, ImproveTask, ImproveTaskChange, ImproveWorkspace, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
-import { Idea, IdeaClosedStatus, IdeaId, IdeaOpenStatus } from "../ideas-contract"
+import { Idea, IdeaClosedStatus, IdeaId, IdeaOpenStatus, IdeaStatus } from "../ideas-contract"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
@@ -91,7 +91,17 @@ export const IdeaEditor = Schema.Struct({
 export type IdeaEditor = typeof IdeaEditor.Type
 const IdeaEditorTextField = Schema.Literals(["title", "description", "assignee", "related", "person", "outcome"])
 
+export const IdeasPreferences = Schema.Struct({
+  view: Schema.Literals(["list", "kanban"]),
+  order: Schema.Record(ProjectTarget.fields.directory, Schema.Array(IdeaId)),
+})
+export type IdeasPreferences = typeof IdeasPreferences.Type
+
+const IdeaDropTarget = Schema.Struct({ status: IdeaStatus, beforeId: Schema.NullOr(IdeaId) })
+export type IdeaDropTarget = typeof IdeaDropTarget.Type
 const IdeasState = Schema.Struct({
+  preferences: IdeasPreferences,
+  draggedId: Schema.NullOr(IdeaId), dropTarget: Schema.NullOr(IdeaDropTarget), placement: Schema.NullOr(IdeaDropTarget),
   projectName: Schema.NullOr(ProjectName), data: Schema.NullOr(IdeasBoard),
   selected: Schema.NullOr(IdeaId), query: Schema.String, editor: Schema.NullOr(IdeaEditor),
   loading: Schema.Boolean, saving: Schema.Boolean, error: Schema.NullOr(Schema.String), version: Schema.Int,
@@ -237,6 +247,14 @@ export const Message = defineMessageUnion({
   ToggledChatOverride: { target: Schema.Literals(["new", "chat"]) },
   SelectedPage: { page: Page },
   RefreshIdeas: {},
+  SelectedIdeasView: { view: IdeasPreferences.fields.view },
+  StoredIdeasPreferences: {},
+  DraggedIdea: { id: IdeaId },
+  EnteredIdeaDropTarget: { target: IdeaDropTarget },
+  LeftIdeaDropTarget: { target: IdeaDropTarget },
+  EndedIdeaDrag: {},
+  DroppedIdea: { target: IdeaDropTarget },
+  ReorderedIdea: { id: IdeaId, target: IdeaDropTarget },
   SelectedIdeasProject: { name: ProjectName },
   ReceivedIdeas: { data: IdeasBoard, version: Schema.Int },
   FailedIdeas: { error: Schema.String, version: Schema.Int },

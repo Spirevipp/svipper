@@ -101,6 +101,8 @@ Open status values are `proposed` and `in_progress`. Closing uses `implemented`,
 
 Each project allocates the next number from its own files. Two branches can allocate the same number. Before merging, renumber one of the new files and update incoming references to it. A separate checkout gives a test instance its own board when it points to that checkout. The local `ideas-index.sqlite` file is a rebuildable cache under Svipper's state directory. If an interrupted save leaves `ideas/.svipper-write-lock` behind, remove that directory after stopping instances using that project.
 
+**Ideas** remembers whether you use **List** or **Kanban** in this browser. Create an Idea in either view. In Kanban, drag cards within a column to reorder them, or move an open Idea to another status column. Dropping into a closed column opens the close form for confirmation. With a card focused, Alt/Option and the Up or Down arrow reorders it within the column. Card order is local to the browser and project. Status changes are saved to the project files.
+
 **Create Task** opens **New** with the Idea's project selected and a snapshot of the description and file path attached. Review the attachment and add instructions before queueing. The task and its agent chats stay local.
 
 ### Add a project tab
