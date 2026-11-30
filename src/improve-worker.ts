@@ -10,16 +10,17 @@ import { openCodeHostLayer } from "./opencode-host"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { improvementRunnerLayer } from "./run-improvement"
 import { runMetadataWorker } from "./run-metadata"
+import { tokenUsageStoreLayer } from "./token-usage"
 import { runWorker } from "./worker"
 
 const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
   const { stateDir } = yield* readInstanceConfig(root)
-  const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
+  const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer, tokenUsageStoreLayer)
     .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
   const args = Bun.argv.slice(2)
-  const host = openCodeHostLayer(stateDir)
+  const host = openCodeHostLayer(stateDir).pipe(Layer.provide(stores))
   const worker = improvementRunnerLayer(root).pipe(
     Layer.provideMerge(host),
     Layer.provideMerge(stores),

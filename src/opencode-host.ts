@@ -9,7 +9,9 @@ import {
 } from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
 import { projectPermissionResource } from "./projects"
+import type { UsageConnection } from "./schema"
 import { OpenCodeError } from "./services"
+import { TokenUsageStore, type ReadUsageMessages, type UsageMessage } from "./token-usage"
 
 export type OpenCodeModelInfo = {
   readonly providerID: string
@@ -113,8 +115,9 @@ const connectionStatus = (
   needsAuth: connections.some((connection) => connection.status !== undefined),
   removable: connections.some((connection) => connection.type === "credential"),
   active: active !== undefined && connections.includes(active),
+  ...(active === undefined || !connections.includes(active) ? {} : { activeMethod: active.type === "env" ? "env" as const : active.method }),
   accounts: connections.flatMap((connection) => connection.type === "credential" ? [{
-    id: connection.id, label: connection.label, active: connection === active, needsAuth: connection.status !== undefined,
+    id: connection.id, label: connection.label, active: connection === active, needsAuth: connection.status !== undefined, method: connection.method,
   }] : []),
 })
 
@@ -145,6 +148,58 @@ const sdk = <A>(request: (signal: AbortSignal) => Promise<A>) => Effect.tryPromi
   try: request,
   catch: (cause) => new OpenCodeError({ cause }),
 })
+
+const usageConnections = (integrations: readonly SdkIntegration[]): Readonly<Record<string, UsageConnection>> =>
+  Object.fromEntries(integrations.flatMap<[string, UsageConnection]>(({ id, connections }) => {
+    const active = connections[0]
+    if (active === undefined || active.status !== undefined) return []
+    if (id === openCodeGoProviderId || (active.type === "credential" && active.method === "oauth")) {
+      return [[id, { kind: "subscription", accountId: active.type === "credential" ? active.id : null }]]
+    }
+    if (active.type === "env" || active.method === "key") {
+      return [[id, { kind: "api", accountId: active.type === "credential" ? active.id : null }]]
+    }
+    return []
+  }))
+
+const readUsageMessages = (client: OpenCode.Interface): ReadUsageMessages => (rootSessionId, from, until) =>
+  Stream.unwrap(Effect.acquireRelease(
+    Effect.sync(() => new AbortController()), (controller) => Effect.sync(() => controller.abort()),
+  ).pipe(Effect.map((controller) =>
+    Stream.fromAsyncIterable((async function*() {
+      // A child can use a different model or provider from the chat that started it.
+      async function* messages(sessionId: string): AsyncGenerator<readonly UsageMessage[]> {
+        let cursor: string | undefined
+        do {
+          const page = await client.message.list({ sessionID: sessionId, order: "desc", limit: 50, cursor }, { signal: controller.signal })
+          const rows = page.data.flatMap((message) => {
+            if (message.time.created < from || message.time.created >= until
+              || (message.type !== "assistant" && (message.type !== "compaction" || message.status !== "completed"))
+              || message.model === undefined || message.tokens === undefined) return []
+            const { input, output, reasoning, cache } = message.tokens
+            if (input + output + reasoning + cache.read + cache.write === 0) return []
+            return [{
+              sessionId, messageId: message.id, recordedAt: message.time.created,
+              providerId: message.model.providerID, modelId: message.model.id,
+              input, output, reasoning, cacheRead: cache.read, cacheWrite: cache.write,
+            }]
+          })
+          if (rows.length > 0) yield rows
+          if (page.data.some((message) => message.time.created < from)) break
+          cursor = page.cursor.next ?? undefined
+        } while (cursor !== undefined)
+        cursor = undefined
+        do {
+          const page = await client.sessions.list({ parentID: sessionId, limit: 50, cursor }, { signal: controller.signal })
+          for (const child of page.data) {
+            if (child.time.created < until && child.time.updated >= from && child.fork === undefined) yield* messages(child.id)
+          }
+          cursor = page.cursor.next ?? undefined
+        } while (cursor !== undefined)
+      }
+      yield* messages(rootSessionId)
+    })(), (cause) => new OpenCodeError({ cause })),
+  )))
 
 const goWindow = Schema.Struct({
   percent: Schema.Finite, status: Schema.Literals(["ok", "rate-limited"]), resetsAt: Schema.DateFromString,
@@ -194,39 +249,50 @@ export const hasOpenCodeModel = (
   models.some((model) => model.enabled && model.id === selection.id && model.providerID === selection.providerID
     && (selection.variant === null || model.variants.includes(selection.variant)))
 
-const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession => ({
-  id: sessionID,
-  subscribe: Effect.acquireRelease(
-    Effect.sync(() => {
-      const controller = new AbortController()
-      const close = Effect.sync(() => controller.abort())
-      const events = Stream.fromAsyncIterable(
-        client.events.subscribe({ types: subscribedEvents, signal: controller.signal }),
-        (cause) => new OpenCodeError({ cause }),
-      ).pipe(
-        Stream.filter((event) => event.type === "server.connected" || event.data.sessionID === sessionID),
-        Stream.map((event) => eventNames[event.type]),
-      )
-      return { events, close }
-    }),
-    (subscription) => subscription.close,
-  ),
-  prompt: (text, id, delivery) => sdk((signal) => client.sessions.prompt({ sessionID, text, id, delivery }, { signal })).pipe(Effect.asVoid),
-  wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
-  interrupt: sdk((signal) => client.sessions.interrupt({ sessionID, resume: false }, { signal })).pipe(Effect.asVoid),
-  summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
-    Effect.map((messages) => {
-      const lastText = messages.findLast((message) => message.type === "assistant"
-        && message.content.some((content) => content.type === "text"))
-      return lastText?.type === "assistant"
-        ? lastText.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n\n").trim()
-        : ""
-    }),
-  ),
-})
+type TrackUsage = (sessionId: string) => Effect.Effect<void>
 
-const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeChatSession => ({
-  ...session(client, sessionID),
+const session = (client: OpenCode.Interface, sessionID: string, trackUsage: TrackUsage): OpenCodeSession => {
+  let tracked = false
+  return {
+    id: sessionID,
+    subscribe: Effect.acquireRelease(
+      Effect.sync(() => {
+        const controller = new AbortController()
+        const close = Effect.sync(() => controller.abort())
+        const events = Stream.fromAsyncIterable(
+          client.events.subscribe({ types: subscribedEvents, signal: controller.signal }),
+          (cause) => new OpenCodeError({ cause }),
+        ).pipe(
+          Stream.filter((event) => event.type === "server.connected" || event.data.sessionID === sessionID),
+          Stream.map((event) => eventNames[event.type]),
+        )
+        return { events, close }
+      }),
+      (subscription) => subscription.close,
+    ),
+    prompt: (text, id, delivery) => Effect.gen(function*() {
+      if (!tracked) {
+        yield* trackUsage(sessionID)
+        tracked = true
+      }
+      yield* sdk((signal) => client.sessions.prompt({ sessionID, text, id, delivery }, { signal }))
+    }),
+    wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
+    interrupt: sdk((signal) => client.sessions.interrupt({ sessionID, resume: false }, { signal })).pipe(Effect.asVoid),
+    summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
+      Effect.map((messages) => {
+        const lastText = messages.findLast((message) => message.type === "assistant"
+          && message.content.some((content) => content.type === "text"))
+        return lastText?.type === "assistant"
+          ? lastText.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n\n").trim()
+          : ""
+      }),
+    ),
+  }
+}
+
+const chatSession = (client: OpenCode.Interface, sessionID: string, trackUsage: TrackUsage): OpenCodeChatSession => ({
+  ...session(client, sessionID, trackUsage),
   setContext: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
     sessionID, key: "svipper-task-context", value: text,
   }, { signal })),
@@ -260,7 +326,7 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
   }),
 })
 
-const locationClient = (client: OpenCode.Interface, directory: string): OpenCodeLocation => {
+const locationClient = (client: OpenCode.Interface, directory: string, trackUsage: TrackUsage): OpenCodeLocation => {
   const location = { directory }
   const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
   const ready = Effect.gen(function*() {
@@ -415,9 +481,9 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       location, integrationID, attemptID: id,
     }, { signal })),
     openSession: (sessionID) => sdk((signal) => client.sessions.get({ sessionID }, { signal })).pipe(
-      Effect.map(({ id }) => session(client, id)),
+      Effect.map(({ id }) => session(client, id, trackUsage)),
     ),
-    createSession: (request) => createSession(request).pipe(Effect.map(({ id }) => session(client, id))),
+    createSession: (request) => createSession(request).pipe(Effect.map(({ id }) => session(client, id, trackUsage))),
     chatSession: ({ id, title, create, model, readOnly }) => sdk((signal) => client.sessions.get({ sessionID: id }, { signal })).pipe(
       Effect.catch((error) => {
         const { cause } = error
@@ -427,17 +493,18 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
       Effect.tap((info) => info.model?.id === model.id && info.model.providerID === model.providerID
         && (info.model.variant ?? null) === model.variant ? Effect.void
         : sdk((signal) => client.sessions.switchModel({ sessionID: info.id, model: sdkModel(model) }, { signal }))),
-      Effect.map((info) => chatSession(client, info.id)),
+      Effect.map((info) => chatSession(client, info.id, trackUsage)),
     ),
   }
 }
 
-export const openCodeHostLayer = (stateDir: string) => Layer.effect(
+export const openCodeHostLayer = (stateDir: string, recoverUsage = false) => Layer.effect(
   OpenCodeHost,
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const scope = yield* Scope.Scope
+    const usage = yield* TokenUsageStore
     const database = { path: path.join(stateDir, "opencode.sqlite") }
     const create = fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 }).pipe(
       Effect.mapError((cause) => new OpenCodeError({ cause })),
@@ -456,9 +523,34 @@ export const openCodeHostLayer = (stateDir: string) => Layer.effect(
       yield* Ref.set(reader, client)
       return client
     }))
+    if (recoverUsage) {
+      const recover = usage.recover((...args) => Stream.unwrap(shared.pipe(
+        Effect.map((client) => readUsageMessages(client)(...args)),
+      )))
+      yield* Effect.forkScoped(recover.pipe(
+        Effect.catch(() => Effect.logWarning("Could not check for uncollected OpenCode usage")),
+        Effect.andThen(Effect.sleep("1 minute")), Effect.forever,
+      ))
+    }
     return OpenCodeHost.of({
-      open: (directory) => acquire.pipe(Effect.map((client) => locationClient(client, directory))),
-      shared: (directory) => shared.pipe(Effect.map((client) => locationClient(client, directory))),
+      open: (directory) => Effect.gen(function*() {
+        const client = yield* acquire
+        const runScope = yield* Scope.Scope
+        const trackUsage: TrackUsage = (sessionId) => Effect.gen(function*() {
+          const { data } = yield* sdk((signal) => client.integration.list({ location: { directory } }, { signal }))
+            .pipe(Effect.timeout("2 seconds"), Effect.catch(() =>
+              Effect.logWarning("Could not identify the OpenCode connection for token usage").pipe(Effect.as({ data: [] })),
+            ))
+          yield* Effect.acquireRelease(usage.begin(sessionId, usageConnections(data)), (id) =>
+            usage.collect(id, readUsageMessages(client)).pipe(
+              Effect.interruptible, Effect.timeout("10 seconds"),
+              Effect.catch(() => Effect.logWarning("OpenCode token usage will be reconciled later")),
+            ),
+          ).pipe(Effect.provideService(Scope.Scope, runScope))
+        }).pipe(Effect.catch(() => Effect.logWarning("Could not start recording OpenCode token usage")))
+        return locationClient(client, directory, trackUsage)
+      }),
+      shared: (directory) => shared.pipe(Effect.map((client) => locationClient(client, directory, () => Effect.void))),
     })
   }),
 )

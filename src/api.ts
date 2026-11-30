@@ -279,11 +279,13 @@ export const OpenCodeRemovalTarget = Schema.Union([
 export type OpenCodeRemovalTarget = typeof OpenCodeRemovalTarget.Type
 export const OpenCodeAccountSelection = Schema.Struct({ target: OpenCodeConnectionTarget, accountId: OpenCodeId })
 export type OpenCodeAccountSelection = typeof OpenCodeAccountSelection.Type
+const CredentialMethod = Schema.Literals(["key", "oauth", "external"])
 export const OpenCodeConnectionAccount = Schema.Struct({
   id: OpenCodeId,
   label: Schema.String,
   active: Schema.Boolean,
   needsAuth: Schema.Boolean,
+  method: Schema.optionalKey(CredentialMethod),
 })
 export type OpenCodeConnectionAccount = typeof OpenCodeConnectionAccount.Type
 
@@ -343,6 +345,7 @@ const OpenCodeConnection = Schema.Struct({
   needsAuth: Schema.Boolean,
   removable: Schema.Boolean,
   active: Schema.Boolean,
+  activeMethod: Schema.optionalKey(Schema.Literals([...CredentialMethod.literals, "env"])),
   accounts: Schema.Array(OpenCodeConnectionAccount),
 })
 export const OpenCodeProvider = Schema.Struct({
@@ -384,6 +387,16 @@ export const OpenCodeGoUsage = Schema.Struct({
 })
 export type OpenCodeGoUsage = typeof OpenCodeGoUsage.Type
 
+export const ApiTokenUsage = Schema.Array(Schema.Struct({
+  providerId: OpenCodeId,
+  accountId: Schema.NullOr(OpenCodeId),
+  modelId: OpenCodeId,
+  tokens: ChatUsage.fields.tokens,
+  last30Days: Schema.Finite,
+  chats: Schema.Int,
+}))
+export type ApiTokenUsage = typeof ApiTokenUsage.Type
+
 export class InvalidOpenCodeSelection extends Schema.TaggedError<InvalidOpenCodeSelection>()(
   "InvalidOpenCodeSelection", {}, { httpApiStatus: 422 },
 ) {}
@@ -420,6 +433,9 @@ export const Api = HttpApi.make("Svipper").add(
     }),
   ),
   HttpApiGroup.make("chatUsage").add(
+    HttpApiEndpoint.get("apiTokens", "/api/usage/api-tokens", {
+      success: ApiTokenUsage, error: [Unavailable, HttpApiError.Forbidden],
+    }),
     HttpApiEndpoint.get("read", "/api/tasks/:id/chats/:chatId/usage", {
       params: { ...TaskPath, chatId: TaskId }, success: Schema.NullOr(ChatUsage),
       error: [ChatNotFound, Unavailable, HttpApiError.Forbidden],

@@ -21,6 +21,7 @@ import { projectsLayer } from "./projects"
 import { runChatWorker } from "./run-chat"
 import { runMetadataWorker } from "./run-metadata"
 import { taskStoreLayer } from "./task-store"
+import { tokenUsageStoreLayer } from "./token-usage"
 
 const hostname = "127.0.0.1"
 const development = Bun.argv.includes("--dev")
@@ -38,10 +39,11 @@ const program = Effect.gen(function*() {
   }
 
   const stores = Layer.mergeAll(
-    storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer, chatTurnStoreLayer,
+    storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer,
+    chatTurnStoreLayer, tokenUsageStoreLayer,
   )
     .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
-  const openCode = openCodeHostLayer(stateDir)
+  const openCode = openCodeHostLayer(stateDir, true).pipe(Layer.provide(stores))
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
   const chatUsage = chatUsageLayer(root).pipe(Layer.provide([stores, openCode]))
   const chats = Layer.effectDiscard(Effect.all([

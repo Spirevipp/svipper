@@ -4,6 +4,7 @@ import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
 import { Api, InvalidOpenCodeSelection, type OpenCodeModel } from "./api"
 import { ChatUsageReader } from "./chat-usage"
+import { TokenUsageStore } from "./token-usage"
 import { Database, mapStorageError } from "./db"
 import { readExecutionSettings, saveExecutionSettings } from "./execution-settings"
 import { Projects } from "./projects"
@@ -108,7 +109,10 @@ const requireLocalRequest = Effect.gen(function*() {
 
 const ChatUsageHandlers = HttpApiBuilder.group(Api, "chatUsage", (handlers) => Effect.gen(function*() {
   const usage = yield* ChatUsageReader
-  return handlers.handle("read", ({ params }) => requireLocalRequest.pipe(Effect.andThen(
+  const tokenUsage = yield* TokenUsageStore
+  return handlers.handle("apiTokens", () => requireLocalRequest.pipe(
+    Effect.andThen(tokenUsage.apiTotals.pipe(handleStorage("API token totals lookup failed"))),
+  )).handle("read", ({ params }) => requireLocalRequest.pipe(Effect.andThen(
     usage.read(params.id, params.chatId).pipe(
       handleStorage("Chat usage lookup failed"), Effect.timeout("8 seconds"),
       Effect.catchTags({

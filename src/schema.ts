@@ -171,3 +171,39 @@ export const opencodeAddedProviders = sqliteTable("opencode_added_providers", {
 export const opencodeDisabledProviders = sqliteTable("opencode_disabled_providers", {
   id: text().primaryKey(),
 })
+
+export type UsageConnection = {
+  readonly kind: "api" | "subscription"
+  readonly accountId: string | null
+}
+
+export const tokenUsageRuns = sqliteTable("token_usage_runs", {
+  id: text().primaryKey(),
+  sessionId: text("session_id").notNull(),
+  openedAt: integer("opened_at").notNull(),
+  closedAt: integer("closed_at"),
+  retryAt: integer("retry_at").notNull(),
+  connections: text({ mode: "json" }).$type<Readonly<Record<string, UsageConnection>>>().notNull(),
+}, (run) => [
+  index("token_usage_runs_by_retry").on(run.retryAt),
+  index("token_usage_runs_by_session").on(run.sessionId),
+])
+
+export const tokenUsage = sqliteTable("token_usage", {
+  sessionId: text("session_id").notNull(),
+  messageId: text("message_id").notNull(),
+  chatSessionId: text("chat_session_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  modelId: text("model_id").notNull(),
+  accountId: text("account_id"),
+  kind: text({ enum: ["api", "subscription", "unattributed"] }).notNull(),
+  recordedAt: integer("recorded_at").notNull(),
+  input: integer().notNull(),
+  output: integer().notNull(),
+  reasoning: integer().notNull(),
+  cacheRead: integer("cache_read").notNull(),
+  cacheWrite: integer("cache_write").notNull(),
+}, (usage) => [
+  primaryKey({ columns: [usage.sessionId, usage.messageId] }),
+  index("token_usage_by_connection").on(usage.kind, usage.providerId, usage.accountId, usage.modelId),
+])
