@@ -69,6 +69,7 @@ export const openCodeSettingsLayer = (root: string) => Layer.effect(
     return OpenCodeSettingsService.of({
       status,
       catalog,
+      goUsage: host.pipe(Effect.flatMap((client) => client.goUsage)),
       validate: Effect.fn("OpenCodeSettings.validate")(function*(defaults) {
         if (defaults.model === null) return
         const client = yield* host

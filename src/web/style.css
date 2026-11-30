@@ -139,6 +139,7 @@
   font-weight: 650;
   letter-spacing: -0.025em;
 }
+.app__identity { display: flex; align-items: center; gap: 0.65rem; }
 
 .app__header-controls {
   display: flex;
@@ -891,6 +892,7 @@
 .thread__context-content dt { margin-block-start: 0.4rem; color: var(--muted); font-weight: 650; }
 .thread__context-content dd { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-usage__toggle { width: fit-content; max-width: 100%; }
+.thread__usage-bar { display: flex; flex-wrap: wrap; align-items: center; flex: none; gap: 0.4rem 0.7rem; padding: 0 1rem 0.5rem; }
 .thread-usage__summary, .thread-usage__model, .thread-usage__hint { color: var(--muted); }
 .thread-usage__body { max-height: 28dvh; font-size: 0.8rem; }
 .thread-usage__header { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-block-end: 0.5rem; }
@@ -1384,6 +1386,16 @@
 }
 .hover-dropdown__disclosure[aria-expanded="true"] { background: var(--hover); }
 .hover-dropdown__disclosure[aria-expanded="true"] .hover-dropdown__chevron { rotate: 225deg; translate: 0 0.08rem; }
+.usage-tracker > .hover-dropdown__disclosure { display: inline-flex; width: auto; min-height: 1.75rem; gap: 0.45rem; padding: 0.25rem 0.5rem; font-size: 0.75rem; }
+.usage-tracker__label { font-weight: 650; }
+.usage-tracker__reading { margin: 0; color: var(--muted); }
+.usage-tracker__entry { display: grid; gap: 0.4rem; font-size: 0.8rem; }
+.usage-tracker__entry + .usage-tracker__entry { margin-block-start: 0.3rem; padding-block-start: 0.6rem; border-top: 1px solid var(--line); }
+.usage-tracker__entry .button { justify-self: start; }
+.usage-tracker__link { color: var(--selection); justify-self: start; }
+.usage-tracker__window { display: grid; gap: 0.2rem; }
+.usage-tracker__window-line { display: flex; justify-content: space-between; gap: 0.5rem; }
+.usage-tracker__meter { width: 100%; height: 0.45rem; accent-color: var(--selection); }
 @media (pointer: coarse) {
   .hover-dropdown__disclosure { width: 2rem; }
 }
@@ -1557,7 +1569,12 @@
   .improve__grid { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 56rem) {
+  .usage-tracker--header > button .usage-tracker__reading { display: none; }
+}
+
 @media (max-width: 48rem) {
+  .usage-tracker--header { display: none; }
   .settings__layout { grid-template-columns: minmax(0, 1fr); }
   .settings__sidebar { position: static; display: flex; flex-wrap: wrap; }
 }
@@ -1607,7 +1624,7 @@
 }
 
 @media (max-width: 40rem) {
-  .app__brand { display: none; }
+  .app__identity { display: none; }
   .app__header-controls { flex: 1; }
   .app__nav { flex: 1; gap: 0.15rem; }
   .app__tab { flex: 1; min-width: 2.5rem; min-height: 2.75rem; padding: 0; }

@@ -247,7 +247,7 @@ export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => 
   }),
   chatUsage: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread }) => ({
-      active: page === "tasks" && thread?.usage.open === true && thread.turnState === "running",
+      active: page === "tasks" && thread?.turnState === "running",
     }),
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("8 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshChatUsage)) : Stream.empty,

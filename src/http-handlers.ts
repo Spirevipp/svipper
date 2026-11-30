@@ -179,6 +179,7 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
       .handle("read", () => readOnly(Effect.all({
         models: defaults.modelSettings, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
       }).pipe(Effect.map(({ models, ...rest }) => ({ ...models, ...rest })))))
+      .handle("goUsage", () => readOnly(settings.goUsage))
       .handle("save", ({ payload }) => handleSettings(Effect.forEach(
         Object.values(payload), validate, { discard: true, concurrency: "unbounded" },
       ).pipe(

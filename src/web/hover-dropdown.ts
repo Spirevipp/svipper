@@ -9,7 +9,8 @@ type HoverDropdown = {
   readonly id: string
   readonly label: string
   readonly className?: string
-  readonly trigger: Html
+  readonly trigger?: Html
+  readonly disclosureContent?: readonly Html[]
   readonly content: readonly Html[]
 }
 
@@ -96,12 +97,12 @@ const MountHoverDropdown = Mount.define("MountHoverDropdown", {
   ).pipe(Effect.as(Message.MountedHoverDropdown())),
 })
 
-export const hoverDropdown = ({ id, label, className, trigger, content }: HoverDropdown, h: HtmlBuilder<Message>): Html =>
+export const hoverDropdown = ({ id, label, className, trigger, disclosureContent, content }: HoverDropdown, h: HtmlBuilder<Message>): Html =>
   h.div([h.Key(id), h.Class(className === undefined ? "hover-dropdown" : `hover-dropdown ${className}`), h.OnMount(MountHoverDropdown())], [
-    trigger,
+    ...(trigger === undefined ? [] : [trigger]),
     h.button([
       h.Class("button hover-dropdown__disclosure"), h.Type("button"), h.Popovertarget(id),
       h.AriaLabel(label), h.Title(label), h.AriaControls(id), h.AriaExpanded(false),
-    ], [h.span([h.Class("hover-dropdown__chevron"), h.AriaHidden(true)], [])]),
+    ], [...(disclosureContent ?? []), h.span([h.Class("hover-dropdown__chevron"), h.AriaHidden(true)], [])]),
     h.div([h.Class("hover-dropdown__panel"), h.Id(id), h.Popover("auto"), h.Role("group"), h.AriaLabel(label)], content),
   ])

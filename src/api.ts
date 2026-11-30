@@ -266,6 +266,7 @@ export class ImprovementOrderConflict extends Schema.TaggedError<ImprovementOrde
 
 export const openAiProviderId = "openai"
 export const builtInOpenCodeProviderId = "opencode"
+export const openCodeGoProviderId = "opencode-go"
 export const OpenCodeConnectionTarget = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("subscription") }),
   Schema.Struct({ kind: Schema.Literal("provider"), id: OpenCodeId }),
@@ -374,6 +375,14 @@ export const OpenCodeSettings = Schema.Struct({
   disabledProviders: Schema.Array(OpenCodeId),
 })
 export type OpenCodeSettings = typeof OpenCodeSettings.Type
+
+const SubscriptionWindow = Schema.Struct({
+  percent: Schema.Finite, limited: Schema.Boolean, resetsAt: Schema.Finite,
+})
+export const OpenCodeGoUsage = Schema.Struct({
+  rolling: SubscriptionWindow, weekly: SubscriptionWindow, monthly: SubscriptionWindow,
+})
+export type OpenCodeGoUsage = typeof OpenCodeGoUsage.Type
 
 export class InvalidOpenCodeSelection extends Schema.TaggedError<InvalidOpenCodeSelection>()(
   "InvalidOpenCodeSelection", {}, { httpApiStatus: 422 },
@@ -559,6 +568,7 @@ export const Api = HttpApi.make("Svipper").add(
   ),
   HttpApiGroup.make("settings").add(
     HttpApiEndpoint.get("read", "/api/settings", { success: OpenCodeSettings, error: SettingsErrors }),
+    HttpApiEndpoint.get("goUsage", "/api/settings/opencode-go/usage", { success: Schema.NullOr(OpenCodeGoUsage), error: SettingsErrors }),
     HttpApiEndpoint.put("save", "/api/settings", {
       headers: SettingsIntent,
       payload: OpenCodeDefaults,

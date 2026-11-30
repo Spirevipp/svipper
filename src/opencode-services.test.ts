@@ -14,7 +14,7 @@ import { ChatTurnStore, chatTurnStoreLayer } from "./chat-turn-store"
 import { ChatUsageReader, chatUsageLayer } from "./chat-usage"
 import { Database, databaseLayer } from "./db"
 import { claimMetadata, finishMetadata, readMetadataInput } from "./metadata-store"
-import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
+import { directGoUsage, OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./opencode-host"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
@@ -35,6 +35,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   defaultModel: Effect.succeed(model),
   chatUsage: () => Effect.die("Unexpected usage lookup"),
+  goUsage: Effect.succeed(null),
   generateText: () => Effect.succeed('{"title":"Accessibility check"}'),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{
@@ -58,6 +59,24 @@ const request: Improvement = {
   status: "running", outcome: null, detail: null, sessionId: null, queuedAt: 0, finishedAt: null,
   queuePosition: 1, control: null,
 }
+
+test("OpenCode Go reads the documented allowance windows using the selected key", async () => {
+  const resetsAt = "2030-01-02T00:00:00.000Z"
+  const syntheticKey = "go-fixture-key"
+  const observed = await Effect.runPromise(directGoUsage(syntheticKey, async (url, init) => {
+    assert.equal(url, "https://opencode.ai/inference/go/v1/usage")
+    assert.equal(init.redirect, "error")
+    assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${syntheticKey}`)
+    return Response.json({ usage: {
+      rolling: { percent: 37, status: "ok", resetsAt },
+      weekly: { percent: 100, status: "rate-limited", resetsAt },
+      monthly: { percent: 18, status: "ok", resetsAt },
+    } })
+  }))
+  assert.deepEqual(observed.rolling, { percent: 37, limited: false, resetsAt: Date.parse(resetsAt) })
+  assert.equal(observed.weekly.limited, true)
+  assert.equal(observed.monthly.percent, 18)
+})
 
 test("chat usage reads each chat's own OpenCode session and working directory", async () => {
   const opens: string[] = []

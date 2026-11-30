@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
-  ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
+  OpenCodeGoUsage, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
 import { SettingsMessage, SettingsModel } from "./settings-model"
@@ -127,6 +127,10 @@ export const Model = Schema.Struct({
   improve: ImproveModel,
   settings: SettingsModel,
   settingsSection: SettingsSection,
+  goUsage: Schema.Struct({
+    connection: Schema.NullOr(Schema.String), data: Schema.NullOr(OpenCodeGoUsage), version: Schema.Int,
+    loading: Schema.Boolean, failed: Schema.Boolean,
+  }),
   chatPreferences: ChatPreferences,
   editingChatShortcut: Schema.NullOr(ChatShortcutRole),
   chatShortcutError: Schema.NullOr(Schema.String),
@@ -181,6 +185,9 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
+  RefreshGoUsage: {},
+  ReceivedGoUsage: { version: Schema.Int, data: Schema.NullOr(OpenCodeGoUsage) },
+  FailedGoUsage: { version: Schema.Int },
   SelectedSettingsSection: { section: SettingsSection },
   RevealedSettingsSection: {},
   SelectedDefaultChatDelivery: { delivery: ChatDelivery },

@@ -24,9 +24,8 @@ export const chatUsageView = (
   const tokens = stats?.tokens
   const total = tokens === undefined ? 0 : tokens.input + tokens.output + tokens.reasoning + tokens.cacheRead + tokens.cacheWrite
   const ratio = measured === null || limit === null ? null : measured / limit
-  const contextSummary = ratio !== null ? `${percent.format(ratio)} context` : window !== null ? `${compact.format(window)} context`
-    : inputLimit === null ? "" : `${compact.format(inputLimit)} input limit`
-  const summary = [contextSummary, ...(total === 0 ? [] : [`${compact.format(total)} tokens`])].filter(Boolean).join(" · ")
+  const current = measured === null ? "—" : compact.format(measured)
+  const max = limit === null ? "—" : compact.format(limit)
   const tokenRows = tokens === undefined ? [] : [
     ["Input (uncached)", tokens.input], ["Output", tokens.output], ["Reasoning", tokens.reasoning],
     ["Cache read", tokens.cacheRead], ["Cache write", tokens.cacheWrite],
@@ -37,7 +36,8 @@ export const chatUsageView = (
     h.OnToggle((open) => Message.ToggledChatUsage({ chatId, open })),
   ], [
     h.summary([h.Class("thread__context-toggle thread-usage__toggle")], [
-      "Context & token usage", ...(summary === "" ? [] : [h.span([h.Class("thread-usage__summary")], [` · ${summary}`])]),
+      h.span([h.Title("Last measured input / model input limit")], [`Context ${current} / ${max}`]),
+      h.span([h.Class("thread-usage__summary"), h.Title("Cumulative session tokens")], [` · Tokens ${total === 0 ? "—" : compact.format(total)}`]),
     ]),
     h.div([h.Class("thread__context-scroll thread-usage__body")], [
       h.div([h.Class("thread-usage__header")], [

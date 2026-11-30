@@ -10,6 +10,7 @@ import { hoverDropdown } from "./hover-dropdown"
 import { Message, Page, type Draft, type Model } from "./model"
 import { searchSelect } from "./search-select"
 import { settingsView } from "./settings-view"
+import { subscriptionUsageView } from "./subscription-usage-view"
 import { TrackTabIndicator } from "./tab-indicator"
 import { priorityLabels, taskStatus } from "./task-status"
 import { tasksView } from "./tasks-view"
@@ -360,6 +361,7 @@ const themeToggle = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const scheme = activeTheme(model)
+  const settings = model.settings.data
   return {
     title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page].label} · Svipper`,
     body: h.div([
@@ -373,7 +375,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
     ], [
       h.header([h.Class("app__header")], [
         h.div([h.Class("app__header-inner")], [
-          h.span([h.Class("app__brand")], ["Svipper"]),
+          h.div([h.Class("app__identity")], [
+            h.span([h.Class("app__brand")], ["Svipper"]),
+            subscriptionUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h),
+          ]),
           h.div([h.Class("app__header-controls")], [
             h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.map((page) =>
               h.button([
