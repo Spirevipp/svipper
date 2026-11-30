@@ -133,6 +133,7 @@ export const graphTaskPreview = (
 ): Html => {
   const source = tasks.find(({ id }) => id === task.sourceTaskId)
   const waitingFor = tasks.filter(({ id, status }) => status !== "done" && task.prerequisiteIds.includes(id))
+  const description = task.previewDescription || task.description
   return h.section([
     h.Key(task.id), h.Id(graphTaskPreviewId), h.Class("panel graph-preview"), h.Role("dialog"),
     h.AriaLabelledBy("graph-task-preview-title"), h.OnMount(MountGraphPreview({ id: task.id })),
@@ -149,7 +150,7 @@ export const graphTaskPreview = (
           taskStatusTag(status, h),
           h.span([], [`${priorityLabels[task.priority]} priority`]),
         ]),
-        ...(task.description ? [h.p([h.Class("graph-preview__description")], [task.description])] : []),
+        ...(description ? [h.p([h.Class("graph-preview__description")], [description])] : []),
         ...(source === undefined ? [] : [h.p([], [h.strong([], ["Source "]), source.title])]),
         ...(status === "blocked" && waitingFor.length > 0 ? [
           h.p([], [h.strong([], ["Waiting for "]), waitingFor.map(({ title }) => title).join(", ")]),

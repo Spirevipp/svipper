@@ -30,7 +30,7 @@ const taskOverview = (
   const lastActive = chats.reduce((active, chat, index) =>
     active < 0 || chat.lastActivityAt >= chats[active]!.lastActivityAt ? index : active, -1)
   const activeChat = chats[lastActive]
-  const activeLabel = activeChat === undefined ? "—" : chatLabel(activeChat, lastActive)
+  const activeLabel = activeChat === undefined ? "—" : chatLabel(activeChat, lastActive, task)
   const subChatsId = `task-chats-${task.id}`
   return h.li([h.Key(task.id), h.Class("tasks__task")], [
     h.div([h.Class("tasks__task-row")], [
@@ -54,7 +54,7 @@ const taskOverview = (
         h.button([
           h.Class("tasks__task-button tasks__task-button--sub-chat"), h.Type("button"),
           h.OnClick(Message.SelectedTask({ id: task.id, chatId: chat.id })),
-        ], [chatLabel(chat, index)]),
+        ], [chatLabel(chat, index, task)]),
       ])),
     )] : []),
   ])

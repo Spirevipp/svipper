@@ -2,7 +2,7 @@ import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Render, Subscription } from "foldkit"
 
-import { ChatModel, ChatNotFound, InvalidOpenCodeSelection, NewThread, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput } from "../api"
+import { ChatModel, ChatNotFound, InvalidOpenCodeSelection, NewThread, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
 
@@ -78,6 +78,21 @@ export const FetchTaskChat = Command.define("FetchTaskChat", {
   ),
 })
 
+export const ChangeTitle = Command.define("ChangeTitle", {
+  args: { taskId: TaskId, version: Schema.Int, change: TitleChange },
+  messages: [Message.SavedTitleChange, Message.FailedTitleChange],
+  execute: ({ taskId, version, change }) => Effect.gen(function*() {
+    const client = yield* BrowserApi
+    yield* client.tasks.changeTitle({ params: { id: taskId }, payload: change, headers: intent })
+    return Message.SavedTitleChange({ version, change })
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch((error) => Effect.succeed(Message.FailedTitleChange({
+      version, error: threadError(error, "Could not update the title. Try again."),
+    }))),
+  ),
+})
+
 export const FetchChatActivity = Command.define("FetchChatActivity", {
   args: { version: Schema.Int },
   messages: [Message.ReceivedChatActivity, Message.FailedToLoadChatActivity],
@@ -147,9 +162,19 @@ export const SendThreadReply = Command.define("SendThreadReply", {
 })
 
 export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => ({
+  taskMetadata: entry({ active: Schema.Boolean }, {
+    modelToDependencies: ({ page, thread, tasks, loadState }) => ({
+      active: (page === "graph" || page === "tasks") && thread === null && loadState === "ready"
+        && tasks.some(({ metadataPending }) => metadataPending === true),
+    }),
+    dependenciesToStream: ({ active }) => active
+      ? Stream.tick("2 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshTaskMetadata))
+      : Stream.empty,
+  }),
   chatPoll: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread }) => ({
-      active: page === "tasks" && thread?.loadState === "ready" && (thread.turnState === "queued" || thread.turnState === "running"),
+      active: page === "tasks" && thread?.loadState === "ready" &&
+        (thread.metadataPending === true || thread.turnState === "queued" || thread.turnState === "running"),
     }),
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("1 second").pipe(Stream.drop(1), Stream.map(Message.PollTaskChat))

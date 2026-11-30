@@ -2,7 +2,7 @@ import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
-import { ChatModel, InvalidPrerequisites, OpenCodeModel, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task } from "../api"
+import { ChatModel, InvalidPrerequisites, OpenCodeModel, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit, type Task, type TitleChange } from "../api"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
@@ -14,7 +14,7 @@ import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameDefaults } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
+import { ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -57,13 +57,14 @@ const StoreImproveModel = Command.define("StoreImproveModel", {
 })
 
 const FetchTasks = Command.define("FetchTasks", {
+  args: { background: Schema.Boolean },
   messages: [Message.ReceivedTasks, Message.FailedToLoadTasks],
-  execute: Effect.gen(function*() {
+  execute: ({ background }) => Effect.gen(function*() {
     const client = yield* BrowserApi
-    return Message.ReceivedTasks({ tasks: yield* client.tasks.list() })
+    return Message.ReceivedTasks({ tasks: yield* client.tasks.list(), background })
   }).pipe(
     Effect.timeout("10 seconds"),
-    Effect.catch(() => Effect.succeed(Message.FailedToLoadTasks())),
+    Effect.catch(() => Effect.succeed(Message.FailedToLoadTasks({ background }))),
   ),
 })
 
@@ -140,7 +141,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
       queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
     },
   },
-  commands: [FetchTasks()],
+  commands: [FetchTasks({ background: false })],
 })
 
 const validGraphRoot = (tasks: Model["tasks"], id: Model["graphRootId"]) =>
@@ -161,7 +162,7 @@ const editDraft = (model: Model, edit: (draft: Draft) => Draft) =>
 
 const hasActiveTaskAction = (model: Model) =>
   model.taskAction !== "idle" || model.newThread.saving || model.thread?.sending === true || model.thread?.creatingChat === true
-  || model.thread?.savingModel === true
+  || model.thread?.savingModel === true || model.thread?.savingTitle === true
 
 const canLeaveTask = (model: Model) => !model.dirty && !hasActiveTaskAction(model)
 const navigateToPage = (model: Model, page: Model["page"]): Model => page === model.page ? model : {
@@ -176,7 +177,10 @@ const unsavedTask = (model: Model) => ({
 
 const currentTask = (model: Model) => model.tasks.find((task) => task.id === model.thread?.taskId)
 
-const emptyChat = { messages: [], context: null, model: null, turnState: null, reply: "", requestId: null, error: null, polling: false, savingModel: false } as const
+const emptyChat = {
+  messages: [], context: null, model: null, turnState: null, reply: "", requestId: null, error: null,
+  polling: false, savingModel: false, titleEditor: null, savingTitle: false, metadataPending: false, handoffs: [],
+} as const
 
 const refreshModelCatalog = (model: Model) => {
   const settings = refreshSettings(model.settings)
@@ -222,7 +226,9 @@ const mergeTasks = (tasks: Model["tasks"], ...updates: readonly Task[]) => {
 }
 
 const syncConversationTask = (model: Model, task: Task): Model => {
-  if ((model.tasks.find(({ id }) => id === task.id)?.revision ?? 0) >= task.revision) return model
+  const current = model.tasks.find(({ id }) => id === task.id)
+  if (current !== undefined && (current.revision > task.revision
+    || (current.revision === task.revision && current.metadataPending === task.metadataPending))) return model
   return {
     ...model, tasks: mergeTasks(model.tasks, task),
     draft: model.draft?.id === task.id && !model.dirty && model.taskAction === "idle" ? taskDraft(task) : model.draft,
@@ -307,7 +313,11 @@ export const update = (model: Model, message: Message) =>
         improve: { ...model.improve, draggedId: null, dropTarget: null },
       }
       if (page === "settings" || page === "new") return refreshModelCatalog(next)
-      if (page === "tasks") return refreshChatActivity(next)
+      if (page === "tasks") {
+        const activity = refreshChatActivity(next)
+        return { ...activity, commands: [...activity.commands, FetchTasks({ background: true })] }
+      }
+      if (page === "graph") return { model: next, commands: [FetchTasks({ background: true })] }
       if (page !== "improve") return { model: next }
       const queue = refreshImprovements(next)
       const catalog = refreshModelCatalog(queue.model)
@@ -418,7 +428,7 @@ export const update = (model: Model, message: Message) =>
     },
     ClickedRefresh: () => hasActiveTaskAction(model) || model.loadState === "loading"
       ? { model }
-      : { model: { ...model, loadState: "loading" }, commands: [FetchTasks()] },
+      : { model: { ...model, loadState: "loading" }, commands: [FetchTasks({ background: false })] },
     DeselectedGraphTask: () => model.graphTaskId === null
       ? { model }
       : { model: { ...model, graphTaskId: null, graphPreviewTaskId: null } },
@@ -470,7 +480,8 @@ export const update = (model: Model, message: Message) =>
     ClosedThread: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread === null) return { model }
-      return refreshChatActivity({ ...navigateToPage(model, "tasks"), thread: null, draft: null, error: null })
+      const activity = refreshChatActivity({ ...navigateToPage(model, "tasks"), thread: null, draft: null, error: null })
+      return { ...activity, commands: [...activity.commands, FetchTasks({ background: true })] }
     },
     ViewedThreadGraph: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
@@ -479,12 +490,56 @@ export const update = (model: Model, message: Message) =>
       return { model: {
         ...navigateToPage(model, "graph"), thread: null, draft: null, error: null, graphTaskId: task.id,
         graphRootId: graphRootForTask(layoutGraph(model.tasks), task.id, model.graphRootId),
-      } }
+      }, commands: [FetchTasks({ background: true })] }
     },
     ClickedThreadDetails: ({ id }) => {
       const task = currentTask(model)
       return task?.id === id && model.draft === null && !hasActiveTaskAction(model)
         ? { model: { ...model, draft: taskDraft(task), error: null } } : { model }
+    },
+    OpenedTitleEditor: ({ target, text }) => {
+      const { thread } = model
+      return thread?.loadState !== "ready" || !canLeaveTask(model) ? { model } : {
+        model: { ...model, thread: { ...thread, titleEditor: { target, text }, error: null } },
+      }
+    },
+    ClosedTitleEditor: () => model.thread === null || model.thread.savingTitle ? { model } : {
+      model: { ...model, thread: { ...model.thread, titleEditor: null } },
+    },
+    ChangedTitleText: ({ text }) => {
+      const { thread } = model
+      return thread === null || thread.titleEditor === null || thread.savingTitle ? { model } : {
+        model: { ...model, thread: { ...thread, titleEditor: { ...thread.titleEditor, text } } },
+      }
+    },
+    SubmittedTitleChange: ({ regenerate }) => {
+      const { thread } = model
+      if (thread === null || thread.titleEditor === null || thread.chatId === null || !canLeaveTask(model)) return { model }
+      const { target, text } = thread.titleEditor
+      const title = text.trim()
+      if (!regenerate && (title === "" || title.length > 160)) return { model }
+      if (regenerate && target === "chat" && !thread.messages.some(({ role }) => role === "user")) return { model }
+      const change: TitleChange = {
+        ...(target === "chat" ? { chatId: thread.chatId } : {}), ...(regenerate ? {} : { title }),
+      }
+      return {
+        model: { ...model, thread: { ...thread, savingTitle: true, error: null } },
+        commands: [ChangeTitle({ taskId: thread.taskId, version: model.threadVersion, change })],
+      }
+    },
+    SavedTitleChange: ({ version, change }) => {
+      const { thread } = model
+      if (thread === null || version !== model.threadVersion) return { model }
+      return {
+        model: { ...model, threadVersion: version + 1, thread: {
+          ...thread, savingTitle: false, polling: true, titleEditor: null,
+          metadataPending: change.title === undefined || thread.metadataPending === true,
+        } },
+        commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version: version + 1, background: true })],
+      }
+    },
+    FailedTitleChange: ({ version, error }) => model.thread === null || version !== model.threadVersion ? { model } : {
+      model: { ...model, thread: { ...model.thread, savingTitle: false, error } },
     },
     ChangedThreadPrompt: ({ text }) => model.newThread.saving ? { model } : ({
       model: { ...model, newThread: { ...model.newThread, text, requestId: null, error: null } },
@@ -670,18 +725,30 @@ export const update = (model: Model, message: Message) =>
         commands: [RemoveTask({ id: draft.id, revision: draft.revision })],
       }
     },
-    ReceivedTasks: ({ tasks }) => {
+    RefreshTaskMetadata: () => ({ model, commands: [FetchTasks({ background: true })] }),
+    ReceivedTasks: ({ tasks, background }) => {
+      if (background) {
+        if (model.thread !== null || model.loadState !== "ready" || (model.page !== "tasks" && model.page !== "graph")) return { model }
+        const updates = new Map(tasks.map((task) => [task.id, task]))
+        const next = { ...model, tasks: model.tasks.map((task) => {
+          const update = updates.get(task.id)
+          return update !== undefined && update.revision >= task.revision ? update : task
+        }) }
+        return model.page === "tasks" && model.tasks.some(({ metadataPending }) => metadataPending)
+          ? refreshChatActivity(next) : { model: next }
+      }
       const current = tasks.find((task) => task.id === model.draft?.id)
       const draft = model.draft !== null && !model.dirty
         ? current === undefined ? null : taskDraft(current)
         : model.draft
       return { model: { ...withTasks(model, tasks), loadState: "ready", draft } }
     },
-    FailedToLoadTasks: () => ({ model: { ...model, loadState: "failed" } }),
+    FailedToLoadTasks: ({ background }) => background ? { model } : { model: { ...model, loadState: "failed" } },
     SavedTask: ({ task, keepEditor }) => {
       const tasks = mergeTasks(model.tasks, task)
       return { model: {
         ...withTasks(model, tasks), draft: keepEditor ? taskDraft(task) : null, dirty: false, taskAction: "idle", error: null,
+        thread: task.status === "done" && model.thread?.taskId === task.id ? { ...model.thread, metadataPending: true } : model.thread,
       } }
     },
     RemovedTask: ({ id }) => {
@@ -695,7 +762,7 @@ export const update = (model: Model, message: Message) =>
       const refreshed = refreshChatActivity({
         ...withTasks(model, tasks), loadState: "loading", thread: null, draft: null, dirty: false, taskAction: "idle", error: null,
       })
-      return { ...refreshed, commands: [FetchTasks(), ...refreshed.commands] }
+      return { ...refreshed, commands: [FetchTasks({ background: false }), ...refreshed.commands] }
     },
     FailedTaskAction: ({ message }) => ({ model: { ...model, taskAction: "idle", error: message } }),
   })

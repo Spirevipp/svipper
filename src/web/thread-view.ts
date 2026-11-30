@@ -14,7 +14,8 @@ const relationLabels = {
   dependent: "Waits for the source task to complete",
 }
 
-export const chatLabel = (chat: TaskChat, index: number) => chat.title ?? `Chat ${index + 1}`
+export const chatLabel = (chat: TaskChat, index: number, task: Task) =>
+  chat.title ?? (chat.id === task.id ? task.title : `Chat ${index + 1}`)
 
 const FollowNewMessages = Mount.define("FollowNewMessages", {
   messages: [Message.FollowingNewMessages],
@@ -90,7 +91,7 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
 
 export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h: HtmlBuilder<Message>): Html => {
   const task = model.tasks.find(({ id }) => id === thread.taskId)
-  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat || thread.savingModel
+  const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat || thread.savingModel || thread.savingTitle
   const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Task navigation")], [
     h.button([
       h.Class("button button--compact"), h.Type("button"),
@@ -121,11 +122,18 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const inputDisabled = status === "blocked" || status === "done" || thread.loadState !== "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
-  const chatLabels = new Map(thread.chats.map((chat, index) => [chat.id, chatLabel(chat, index)]))
+  const chatLabels = new Map(thread.chats.map((chat, index) => [chat.id, chatLabel(chat, index, task)]))
   const chatOptions = [...chatLabels]
-  const { context } = thread
-  const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0)
-  const turnHint = thread.turnState === "queued" ? status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
+  const { context, titleEditor } = thread
+  const handoffs = thread.handoffs ?? []
+  const hasContext = context !== null && (context.description.trim() !== "" || context.summaries.length > 0 || context.sourceTask !== undefined)
+  const titleButton = (target: "task" | "chat", text: string) => h.button([
+    h.Class("button button--compact"), h.Type("button"), h.AriaExpanded(titleEditor?.target === target),
+    h.Disabled(busy || model.dirty || thread.loadState !== "ready"),
+    h.OnClick(Message.OpenedTitleEditor({ target, text })),
+  ], [`Rename ${target}`])
+  const turnHint = thread.turnState === "queued"
+    ? thread.metadataPending ? "Preparing…" : status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
     : thread.turnState === "running" ? "OpenCode is working…"
     : thread.turnState === "model_unavailable" ? "That model or reasoning level was unavailable. Change the selection and send the message again."
     : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
@@ -135,6 +143,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       h.div([h.Class("thread__toolbar")], [
         navigation,
         h.div([h.Class("thread__actions")], [
+          titleButton("task", task.title),
           h.button([
             h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || model.draft !== null),
             h.OnClick(Message.ClickedThreadDetails({ id: task.id })),
@@ -148,6 +157,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
       h.div([h.Class("thread__toolbar")], [
         taskStatusTag(status, h, true),
+        ...(thread.metadataPending && !turnActive ? [h.span([h.Class("thread__metadata-status"), h.Role("status")], ["Preparing metadata…"])] : []),
         h.div([h.Class("thread__actions")], [
           ...(canPause ? [h.button([
             h.Class("button button--compact"), h.Type("button"),
@@ -201,6 +211,25 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
             ], [label]),
           )),
         ]),
+        ...(thread.chatId === null ? [] : [titleButton("chat", chatLabels.get(thread.chatId) ?? "")]),
+        ...(titleEditor === null ? [] : [
+          h.form([h.Class("thread__title-editor"), h.OnSubmit(Message.SubmittedTitleChange({ regenerate: false }))], [
+            h.input([
+              h.Class("task-field__control"), h.Type("text"), h.AriaLabel(`${titleEditor.target === "task" ? "Task" : "Chat"} title`),
+              h.Value(titleEditor.text), h.Maxlength(160), h.Required(true), h.Disabled(thread.savingTitle),
+              h.OnInput((text) => Message.ChangedTitleText({ text })),
+            ]),
+            h.button([h.Class("button button--compact"), h.Type("submit"), h.Disabled(busy)], ["Save title"]),
+            h.button([
+              h.Class("button button--compact"), h.Type("button"),
+              h.Disabled(busy || (titleEditor.target === "chat" && !thread.messages.some(({ role }) => role === "user"))),
+              h.OnClick(Message.SubmittedTitleChange({ regenerate: true })),
+            ], ["Regenerate title"]),
+            h.button([
+              h.Class("button button--compact"), h.Type("button"), h.Disabled(busy), h.OnClick(Message.ClosedTitleEditor()),
+            ], ["Cancel"]),
+          ]),
+        ]),
         ...(hasContext ? [
           h.details([h.Key(thread.chatId ?? "context"), h.Class("thread__context")], [
             h.summary([h.Class("thread__context-toggle")], ["Chat context"]),
@@ -208,6 +237,10 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
               h.dl([h.Class("thread__context-content")], [
                 ...(context.description.trim() === "" ? [] : [
                   h.dt([], ["Task description"]), h.dd([], [context.description]),
+                ]),
+                ...(context.sourceTask === undefined ? [] : [
+                  h.dt([], [`Source task · ${context.sourceTask.title}`]),
+                  h.dd([], [context.sourceTask.summary?.text || context.sourceTask.description || "No saved summary."]),
                 ]),
                 ...context.summaries.flatMap(({ chatId, summary }) => [
                   h.dt([h.Key(`${chatId}-title`)], [`${chatLabels.get(chatId) ?? "Earlier chat"} summary`]),
@@ -217,6 +250,19 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
             ]),
           ]),
         ] : []),
+        ...(task.summary == null && handoffs.length === 0 ? [] : [
+          h.details([h.Class("thread__context")], [
+            h.summary([h.Class("thread__context-toggle")], ["Task summary and handoffs"]),
+            h.div([h.Class("thread__context-scroll")], [
+              h.dl([h.Class("thread__context-content")], [
+                ...(task.summary == null ? [] : [h.dt([], ["Task summary"]), h.dd([], [task.summary.text])]),
+                ...handoffs.flatMap(({ taskId, title, summary }) => [
+                  h.dt([h.Key(`${taskId}-title`)], [`Completed · ${title}`]), h.dd([h.Key(taskId)], [summary.text]),
+                ]),
+              ]),
+            ]),
+          ]),
+        ]),
       ]),
     ]),
     h.div([

@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ChatContext, ChatModel, CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
-  TaskStatus, ThreadMessage, ThreadRelation,
+  TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
@@ -34,6 +34,10 @@ const ThreadState = Schema.Struct({
   chats: TaskConversation.fields.chats,
   messages: TaskConversation.fields.messages,
   turnState: TaskConversation.fields.turnState,
+  metadataPending: TaskConversation.fields.metadataPending,
+  handoffs: TaskConversation.fields.handoffs,
+  titleEditor: Schema.NullOr(Schema.Struct({ target: Schema.Literals(["task", "chat"]), text: Schema.String })),
+  savingTitle: Schema.Boolean,
   model: ChatModel,
   taskId: TaskId,
   chatId: Schema.NullOr(TaskId),
@@ -163,6 +167,12 @@ export const Message = defineMessageUnion({
   ClosedThread: {},
   ViewedThreadGraph: {},
   ClickedThreadDetails: { id: TaskId },
+  OpenedTitleEditor: { target: Schema.Literals(["task", "chat"]), text: Schema.String },
+  ClosedTitleEditor: {},
+  ChangedTitleText: { text: Schema.String },
+  SubmittedTitleChange: { regenerate: Schema.Boolean },
+  SavedTitleChange: { version: Schema.Int, change: TitleChange },
+  FailedTitleChange: { version: Schema.Int, error: Schema.String },
   ChangedThreadPrompt: { text: Schema.String },
   StartedFollowUp: { id: TaskId },
   ChangedThreadRelation: { relation: ThreadRelation },
@@ -194,8 +204,9 @@ export const Message = defineMessageUnion({
   ClickedRemoveTask: {},
   CancelledTaskRemoval: {},
   ConfirmedTaskRemoval: {},
-  ReceivedTasks: { tasks: Schema.Array(Task) },
-  FailedToLoadTasks: {},
+  RefreshTaskMetadata: {},
+  ReceivedTasks: { tasks: Schema.Array(Task), background: Schema.Boolean },
+  FailedToLoadTasks: { background: Schema.Boolean },
   SavedTask: { task: Task, keepEditor: Schema.Boolean },
   RemovedTask: { id: TaskId },
   FailedTaskAction: { message: Schema.String },

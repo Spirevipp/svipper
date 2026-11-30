@@ -843,6 +843,9 @@
 .thread__context-content { margin: 0; font-size: 0.83rem; }
 .thread__context-content dt { margin-block-start: 0.4rem; color: var(--muted); font-weight: 650; }
 .thread__context-content dd { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread__metadata-status { color: var(--muted); font-size: 0.8rem; }
+.thread__title-editor { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.thread__title-editor > input { flex: 1 1 12rem; min-width: 0; }
 .thread__title {
   margin: 0;
   font-size: clamp(1.15rem, 2.5vw, 1.5rem);

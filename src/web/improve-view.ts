@@ -96,8 +96,8 @@ const runView = (
     ] : []),
     h.details([h.Class("improve-run__details")], [
       h.summary([h.Class("improve-run__summary")], [
-        h.span([h.Class("improve-run__prompt")], [run.prompt]),
-        statusTag(labels[status], tones[status], h),
+        h.span([h.Class("improve-run__prompt")], [run.title ?? run.prompt]),
+        statusTag(run.preparing && status === "queued" ? "Preparing…" : labels[status], tones[status], h),
         h.span([h.Class("improve-run__selection")], [selection]),
       ]),
       h.div([h.Class("improve-run__detail")], [
