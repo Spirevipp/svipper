@@ -2,7 +2,7 @@ import { Effect, Queue, Schema, Stream } from "effect"
 import { Command, Mount, Render } from "foldkit"
 
 import { IdeaId } from "../ideas-contract"
-import { positionAnchoredPreview, previewIntersects } from "./anchored-preview"
+import { positionAnchoredPreview, previewIntersects, retireAnchoredPreview } from "./anchored-preview"
 import { Message } from "./model"
 
 export const ideaAnchorId = (id: number) => `idea-card-${id}`
@@ -93,6 +93,7 @@ const mountPreview = (element: Element, id: number, dismiss: () => void) => {
     listeners.abort()
     resize.disconnect()
     cancelAnimationFrame(frame)
+    retireAnchoredPreview(element, panel)
     clearTimeout(closeTimer)
   }
 }

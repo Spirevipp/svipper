@@ -3,7 +3,7 @@ import { Dom, Mount, Subscription } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskId, type Task } from "../api"
-import { positionAnchoredPreview } from "./anchored-preview"
+import { positionAnchoredPreview, retireAnchoredPreview } from "./anchored-preview"
 import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
@@ -78,6 +78,7 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
     resize.disconnect()
     zoom.disconnect()
     cancelAnimationFrame(frame)
+    retireAnchoredPreview(element, panel)
   }
 }
 
