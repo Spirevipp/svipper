@@ -2,19 +2,42 @@ import { Effect } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { ThreadRelation, type Task, type TaskChat } from "../api"
+import { ChatMode, ThreadRelation, type Task, type TaskChat } from "../api"
 import { chatComposer } from "./chat-composer"
 import { Message, type Model } from "./model"
 import { canStartInProject, selectedThreadProject } from "./projects"
 import { searchSelect } from "./search-select"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
+import { toggleSwitch } from "./toggle-switch"
 
 const relationLabels = {
   follow_up: "Independent follow-up",
   prerequisite: "Blocks the source task until complete",
   dependent: "Waits for the source task to complete",
 }
+
+export const chatModeLabels: Record<ChatMode, string> = { discussion: "Discussion", build: "Build", worktree: "Build in worktree" }
+
+const executionControls = (
+  target: "new" | "chat", mode: ChatMode, override: boolean, locked: boolean, disabled: boolean, h: HtmlBuilder<Message>,
+) => h.div([h.Class("chat-execution")], [
+  locked ? h.span([h.Class("chat-execution__mode")], [chatModeLabels[mode]]) : h.label([h.Class("task-field")], [
+    h.span([], ["Chat mode"]),
+    h.select([
+      h.Class("task-field__control dropdown"), h.Value(mode), h.Disabled(disabled),
+      h.OnChange((value) => Message.SelectedChatMode({ target, mode: ChatMode.literals.find((entry) => entry === value) ?? mode })),
+    ], ChatMode.literals.map((entry) => h.option([h.Value(entry), h.Selected(entry === mode)], [chatModeLabels[entry]]))),
+  ]),
+  ...(mode === "discussion" ? [] : [toggleSwitch({
+    label: "Override for this message", checked: override, disabled, onClick: Message.ToggledChatOverride({ target }),
+  }, h)]),
+  ...(!locked || override ? [h.small([h.Class("chat-execution__hint")], [override
+    ? "Allows this build to run alongside other builds. The run limit follows Settings."
+    : mode === "discussion" ? "Can inspect project files. File edits and shell commands are disabled."
+      : mode === "build" ? "Works in the project folder, one shared build at a time."
+        : "Creates a separate Git worktree and branch for this chat."])] : []),
+])
 
 export const chatLabel = (chat: TaskChat, index: number, task: Task) =>
   chat.title ?? (chat.id === task.id ? task.title : `Chat ${index + 1}`)
@@ -60,9 +83,10 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
     chatComposer({
       target: "new", settings: model.settings, selection: model.newThread.model, text, rows: 7, label: "Prompt",
       placeholder: "What would you like to do?", busy: saving, submitDisabled: model.loadState === "loading" || !canStartInProject(model),
-      submitLabel: saving ? "Creating…" : source === null ? "Start chat" : "Create follow-up",
+      submitLabel: saving ? "Queuing…" : source === null ? "Queue chat" : "Queue follow-up",
       onInput: (text) => Message.ChangedThreadPrompt({ text }), onSubmit: Message.SubmittedNewThread(),
       beforeInput: [
+        executionControls("new", model.newThread.mode, model.newThread.override, false, saving, h),
         ...(projects.length === 0 ? [] : [
           h.div([h.Class("task-field")], [
             h.span([], ["Project"]),
@@ -153,6 +177,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
   const followUps = model.tasks.filter(({ id, sourceTaskId }) => sourceTaskId === task.id && !waiting.has(id))
   const blocking = model.tasks.filter(({ id }) => waiting.has(id) && id !== source?.id)
   const turnActive = thread.turnState === "queued" || thread.turnState === "running"
+  const mode = (thread.modeLocked ? thread.mode : thread.modeChoice ?? thread.mode) ?? "build"
   const inputDisabled = status === "blocked" || status === "done" || thread.loadState !== "ready"
   const canPause = status === "in_progress" || status === "waiting_on_input"
   const error = thread.error ?? (model.draft === null ? model.error : null)
@@ -167,10 +192,11 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
     h.OnClick(Message.OpenedTitleEditor({ target, text })),
   ], [`Rename ${target}`])
   const turnHint = thread.turnState === "queued"
-    ? thread.metadataPending ? "Preparing…" : status === "blocked" ? "Queued until prerequisites are complete." : "Queued for OpenCode…"
+    ? thread.metadataPending ? "Preparing…" : status === "blocked" ? "Queued until the task is unblocked." : "Waiting in the task queue…"
     : thread.turnState === "running" ? "OpenCode is working…"
     : thread.turnState === "model_unavailable" ? "That model or reasoning level was unavailable. Change the selection and send the message again."
     : thread.turnState === "project_unavailable" ? `Restore the project folder at ${task.project?.directory ?? "its saved location"} and send the message again.`
+    : thread.turnState === "worktree_unavailable" ? "Could not open this chat’s worktree. Check that the project has a Git commit and that the saved worktree is still available."
     : thread.turnState === "failed" ? "OpenCode couldn’t finish the last message. Check the connection in Settings and send a message to continue."
     : thread.turnState === "interrupted" ? "The last turn stopped. Send a message to continue this session." : ""
   return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("thread-title")], [
@@ -192,6 +218,9 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
       ...(task.project == null ? [] : [
         h.p([h.Class("thread__project"), h.Title(task.project.directory)], [`Project · ${task.project.name}`]),
+      ]),
+      ...(thread.worktreeDirectory == null ? [] : [
+        h.p([h.Class("thread__project"), h.Title(thread.worktreeDirectory)], [`Worktree · ${thread.worktreeDirectory}`]),
       ]),
       h.div([h.Class("thread__toolbar")], [
         taskStatusTag(status, h, true),
@@ -316,6 +345,9 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
             ], [
               h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
               h.p([h.Class("thread__text")], [message.text]),
+              ...(message.turnState === "queued" || message.turnState === "running" || message.turnState === "interrupted"
+                ? [h.small([h.Class("thread__message-state")], [message.turnState === "queued" ? "Queued"
+                  : message.turnState === "running" ? "Running" : "Stopped"])] : []),
             ]))),
         ] : [
           h.div([h.Class("thread__empty")], [
@@ -334,9 +366,10 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       target: "chat", settings: model.settings, selection: thread.model, text: thread.reply, rows: 3, label: "Message",
       placeholder: status === "done" ? "Reopen this task to send a message."
         : status === "blocked" ? "This task is blocked." : "Write a message…",
-      busy: busy || thread.loadState !== "ready", inputDisabled, submitDisabled: inputDisabled || turnActive || model.dirty,
-      submitLabel: thread.sending ? "Sending…" : "Send",
+      busy: busy || thread.loadState !== "ready", inputDisabled, submitDisabled: inputDisabled || model.dirty,
+      submitLabel: thread.sending ? "Queuing…" : turnActive ? "Queue message" : "Send",
       onInput: (text) => Message.ChangedThreadReply({ text }), onSubmit: Message.SubmittedThreadReply(),
+      beforeInput: thread.loadState === "ready" ? [executionControls("chat", mode, thread.override, thread.modeLocked === true, busy || inputDisabled, h)] : [],
       feedback: [
         ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
         ...(turnHint === "" ? [] : [h.p([h.Class("thread__hint"), h.Role("status")], [turnHint])]),

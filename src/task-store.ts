@@ -115,7 +115,8 @@ const readChatActivity = (db: TaskReader) => db.select({
   lastActivityAt: sql`max(${taskChats.createdAt}, coalesce(max(${threadMessages.createdAt}), ${taskChats.createdAt}))`.mapWith(Number),
   queuedInputs: sql`count(*) filter (where ${threadMessages.agentState} = 'queued')`.mapWith(Number),
   running: sql`count(${threadMessages.agentLeaseUntil}) > 0`.mapWith(Boolean),
-  queuePosition: sql<number | null>`min(${threadMessages.id}) filter (where ${threadMessages.agentState} = 'queued')`,
+  queuePosition: sql`min(${threadMessages.id}) filter (where ${threadMessages.agentState} = 'queued')`
+    .mapWith((value) => value === null ? null : Number(value)),
 }).from(taskChats)
   .leftJoin(threadMessages, eq(taskChats.id, threadMessages.chatId))
   .groupBy(taskChats.id)

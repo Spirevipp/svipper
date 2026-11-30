@@ -3,10 +3,11 @@ import { KeyValueStore } from "effect/persistence"
 import { Command, type Runtime, type Update } from "foldkit"
 
 import {
-  ChatModel, InvalidPrerequisites, OpenCodeModel, ProjectName, ProjectPath, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit,
+  ChatModel, ExecutionSettings, InvalidPrerequisites, OpenCodeModel, ProjectName, ProjectPath, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit,
   type Task, type TitleChange,
 } from "../api"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
+import { executionSettingsDraft, FetchExecutionSettings, SaveExecutionSettings } from "./execution-settings"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
 import {
@@ -134,7 +135,8 @@ const RemoveTask = Command.define("RemoveTask", {
     Effect.timeout("10 seconds"),
     Effect.catch((error) => Effect.succeed(Message.FailedTaskAction({
       message: error instanceof TaskConflict
-        ? "This task changed elsewhere. Close the editor and refresh before removing it."
+        ? error.reason === "chat_running" ? "Pause this task and wait for its chats to stop before removing it."
+          : "This task changed elsewhere. Close the editor and refresh before removing it."
         : "Could not confirm the removal. Refresh the graph to check the server state.",
     }))),
   ),
@@ -149,6 +151,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
+    execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
     projects: { data: null, loading: true, saving: false, error: null, name: "", path: "", preferred: preferredProject },
     setup: { step: null, dismissed: setupDismissed, layout: "", projectName: null, error: null },
     improve: {
@@ -201,6 +204,7 @@ const currentTask = (model: Model) => model.tasks.find((task) => task.id === mod
 
 const emptyChat = {
   messages: [], context: null, model: null, turnState: null, reply: "", requestId: null, error: null,
+  mode: "build", modeLocked: false, modeChoice: null, override: false, worktreeDirectory: null,
   polling: false, savingModel: false, titleEditor: null, savingTitle: false, metadataPending: false, handoffs: [],
 } as const
 
@@ -219,7 +223,19 @@ const refreshSetupData = (model: Model) => {
   return { model: catalog.model, commands: [...project.commands, ...(catalog.commands ?? [])] }
 }
 
-const openSetup = (model: Model) => refreshSetupData({
+const refreshExecutionSettings = (model: Model) => model.execution.busy ? { model, commands: [] } : {
+  model: { ...model, execution: { ...model.execution, busy: true, error: null } },
+  commands: [FetchExecutionSettings()],
+}
+
+const refreshSettingsPage = (model: Model) => {
+  const setup = refreshSetupData(model)
+  if (setup.model.execution.data !== null) return setup
+  const execution = refreshExecutionSettings(setup.model)
+  return { model: execution.model, commands: [...setup.commands, ...execution.commands] }
+}
+
+const openSetup = (model: Model) => refreshSettingsPage({
   ...navigateToPage(model, "settings"), setup: { ...model.setup, step: "connections", error: null },
 })
 
@@ -345,6 +361,22 @@ export const update = (model: Model, message: Message) =>
     TrackedTabIndicator: () => ({ model }),
     MountedSearchSelect: () => ({ model }),
     MountedHoverDropdown: () => ({ model }),
+    RefreshExecutionSettings: () => refreshExecutionSettings(model),
+    ReceivedExecutionSettings: ({ data }) => ({ model: { ...model, execution: {
+      data, parallelLimit: String(data.parallelLimit), overrideIgnoresLimit: data.overrideIgnoresLimit, busy: false, error: null,
+    } } }),
+    FailedExecutionSettings: ({ error }) => ({ model: { ...model, execution: { ...model.execution, busy: false, error } } }),
+    ChangedParallelLimit: ({ value }) => model.execution.busy ? { model } : {
+      model: { ...model, execution: { ...model.execution, parallelLimit: value, error: null } },
+    },
+    ToggledOverrideLimit: () => model.execution.busy ? { model } : {
+      model: { ...model, execution: { ...model.execution, overrideIgnoresLimit: !model.execution.overrideIgnoresLimit, error: null } },
+    },
+    SubmittedExecutionSettings: () => {
+      const candidate = executionSettingsDraft(model.execution)
+      if (model.execution.busy || model.execution.data === null || !Schema.is(ExecutionSettings)(candidate)) return { model }
+      return { model: { ...model, execution: { ...model.execution, busy: true, error: null } }, commands: [SaveExecutionSettings(candidate)] }
+    },
     RefreshProjectSettings: () => refreshProjects(model),
     ReceivedProjects: ({ data }) => checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } }),
     FailedProjectSettings: ({ error }) => ({
@@ -426,7 +458,8 @@ export const update = (model: Model, message: Message) =>
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
       }
-      if (page === "settings" || page === "new") return refreshSetupData(next)
+      if (page === "settings") return refreshSettingsPage(next)
+      if (page === "new") return refreshSetupData(next)
       if (page === "tasks") {
         const activity = refreshChatActivity(next)
         return { ...activity, commands: [...activity.commands, FetchTasks({ background: true })] }
@@ -566,7 +599,7 @@ export const update = (model: Model, message: Message) =>
       ? { model: { ...model, graphPreviewTaskId: null } } : { model },
     SelectedTask: ({ id, chatId }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
-      if (model.thread?.taskId === id) {
+      if (model.thread?.taskId === id && (chatId === undefined || model.thread.chatId === chatId)) {
         return model.thread.listOpen ? { model: { ...model, thread: { ...model.thread, listOpen: false } } } : { model }
       }
       if (!model.tasks.some((task) => task.id === id)) return { model }
@@ -583,6 +616,11 @@ export const update = (model: Model, message: Message) =>
     },
     FollowingNewMessages: () => ({ model }),
     RetriedChatActivity: () => model.taskList.loadState === "loading" ? { model } : refreshChatActivity(model),
+    PollTaskQueue: () => {
+      if (model.page !== "tasks" || (model.taskList.version > 0 && model.taskList.loadState === "loading")) return { model }
+      const activity = refreshChatActivity(model)
+      return { ...activity, commands: [...activity.commands, ...(model.thread === null ? [FetchTasks({ background: true })] : [])] }
+    },
     ReceivedChatActivity: ({ activity, version }) => version !== model.taskList.version ? { model } : ({
       model: { ...model, taskList: { ...model.taskList, activity, loadState: "ready" } },
     }),
@@ -691,11 +729,12 @@ export const update = (model: Model, message: Message) =>
       const { newThread } = model
       if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(newThread.text)
         || !composerModelAvailable(model.settings, "new", newThread.model) || !canStartInProject(model)) return { model }
-      const { text, source, requestId } = newThread
+      const { text, source, requestId, mode, override } = newThread
       return {
         model: { ...model, newThread: { ...newThread, saving: true, error: null } },
         commands: [CreateThread({
-          text, source, requestId, model: effectiveComposerModel(model.settings, "new", newThread.model), projectName: selectedThreadProject(model),
+          text, source, requestId, mode, override,
+          model: effectiveComposerModel(model.settings, "new", newThread.model), projectName: selectedThreadProject(model),
         })],
       }
     },
@@ -713,6 +752,25 @@ export const update = (model: Model, message: Message) =>
     FailedToCreateThread: ({ error, requestId }) => ({
       model: { ...model, newThread: { ...model.newThread, saving: false, error, requestId } },
     }),
+    SelectedChatMode: ({ target, mode }) => {
+      if (hasActiveTaskAction(model)) return { model }
+      if (target === "new") return { model: { ...model, newThread: {
+        ...model.newThread, mode, override: false, requestId: null, error: null,
+      } } }
+      const { thread } = model
+      return thread?.loadState !== "ready" || thread.modeLocked ? { model } : { model: { ...model, thread: {
+        ...thread, modeChoice: mode, override: false, requestId: null, error: null,
+      } } }
+    },
+    ToggledChatOverride: ({ target }) => {
+      if (hasActiveTaskAction(model)) return { model }
+      if (target === "new") return model.newThread.mode === "discussion" ? { model } : { model: { ...model, newThread: {
+        ...model.newThread, override: !model.newThread.override, requestId: null, error: null,
+      } } }
+      const { thread } = model
+      return thread?.loadState !== "ready" || (thread.modeChoice ?? thread.mode) === "discussion"
+        ? { model } : { model: { ...model, thread: { ...thread, override: !thread.override, requestId: null, error: null } } }
+    },
     SelectedTaskChat: ({ id }) => {
       const { thread } = model
       if (thread === null || hasActiveTaskAction(model) || thread.chatId === id || !thread.chats.some((chat) => chat.id === id)) {
@@ -794,7 +852,7 @@ export const update = (model: Model, message: Message) =>
       const { thread } = model
       const task = currentTask(model)
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
-        || model.dirty || !canSubmitText(thread.reply) || thread.turnState === "queued" || thread.turnState === "running"
+        || model.dirty || !canSubmitText(thread.reply)
         || model.settings.busy || !composerModelAvailable(model.settings, "chat", thread.model)) return { model }
       const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
       const status = taskStatus(task, waiting)
@@ -803,15 +861,18 @@ export const update = (model: Model, message: Message) =>
         model: { ...model, thread: { ...thread, sending: true, error: null } },
         commands: [SendThreadReply({
           taskId: thread.taskId, chatId: thread.chatId, text: thread.reply, requestId: thread.requestId, version: model.threadVersion,
+          mode: thread.modeLocked ? thread.mode ?? "build" : thread.modeChoice ?? thread.mode ?? "build", override: thread.override,
         })],
       }
     },
     SentThreadReply: ({ message, version }) => {
       const { thread } = model
       if (thread === null || version !== model.threadVersion) return { model }
-      const messages = thread.messages.some(({ id }) => id === message.id) ? thread.messages : [...thread.messages, message]
+      const messages = thread.messages.some(({ id }) => id === message.id) ? thread.messages : [...thread.messages, { ...message, turnState: "queued" as const }]
       return { model: { ...model, threadVersion: version + 1, thread: {
-        ...thread, messages, reply: "", sending: false, requestId: null, turnState: "queued", polling: false,
+        ...thread, messages, reply: "", sending: false, requestId: null, polling: false,
+        mode: thread.modeLocked ? thread.mode : thread.modeChoice ?? thread.mode, modeLocked: true, modeChoice: null, override: false,
+        turnState: thread.turnState === "running" ? "running" : "queued",
       } } }
     },
     FailedToSendThreadReply: ({ error, requestId, version }) => model.thread === null || version !== model.threadVersion

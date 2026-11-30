@@ -5,7 +5,7 @@ import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { chatLabel, threadView } from "./thread-view"
+import { chatLabel, chatModeLabels, threadView } from "./thread-view"
 
 const sections = [
   { id: "waiting", label: "Waiting on User" },
@@ -68,6 +68,9 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
   const showSections = model.loadState === "ready" || model.tasks.length > 0
   const { thread } = model
   const chatsByTask = Map.groupBy(model.taskList.activity, ({ taskId }) => taskId)
+  const queuedChats = model.taskList.activity.filter(({ running, queuedInputs, taskId }) =>
+    byId.has(taskId) && (running || (queuedInputs ?? 0) > 0)).sort((a, b) =>
+    Number(b.running ?? false) - Number(a.running ?? false) || (a.queuePosition ?? 0) - (b.queuePosition ?? 0))
   const expandedTasks = new Set(model.taskList.expandedTaskIds)
   const layoutClass = thread === null ? "" : thread.listOpen ? " tasks--open tasks--list-open" : " tasks--open"
   const activeTask = thread === null ? undefined : byId.get(thread.taskId)
@@ -102,6 +105,23 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
               h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetriedChatActivity()),
             ], ["Retry"]),
           ])] : []),
+          ...(queuedChats.length === 0 ? [] : [h.section([
+            h.Key("queue"), h.Class("panel tasks__group"), h.AriaLabelledBy("task-queue-title"),
+          ], [
+            h.div([h.Class("panel__heading tasks__heading")], [h.h2([h.Id("task-queue-title"), h.Class("panel__title")], ["Task queue"])]),
+            h.ul([h.Class("tasks__list"), h.Role("list")], queuedChats.map((chat) => {
+              const task = byId.get(chat.taskId)!
+              const label = chatLabel(chat, chatsByTask.get(task.id)?.indexOf(chat) ?? 0, task)
+              const waiting = chat.queuedInputs ?? 0
+              const status = chat.running ? waiting > 0 ? `Running · ${waiting} queued` : "Running" : `${waiting} queued`
+              return h.li([h.Key(chat.id), h.Class("tasks__task")], [h.button([
+                h.Class("tasks__task-button"), h.Type("button"), h.OnClick(Message.SelectedTask({ id: task.id, chatId: chat.id })),
+              ], [
+                h.span([h.Class("tasks__task-title"), h.Title(label)], [label]),
+                h.span([h.Class("tasks__queue-state")], [`${chatModeLabels[chat.mode ?? "build"]} · ${status}`]),
+              ])])
+            })),
+          ])]),
           ...(showSections ? sections.map(({ id, label }) => {
             const tasks = tasksBySection.get(id) ?? []
             const headingId = `tasks-${id}`

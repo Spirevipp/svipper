@@ -49,12 +49,18 @@ test("task workers share task limits and shared-build exclusion, independently o
       const worktree = yield* queueChat(tasks, "worktree", "Worktree build")
       const overridden = yield* queueChat(tasks, "build", "Override build", true)
       const later = yield* tasks.sendThreadMessage(one.task.id, { requestId: crypto.randomUUID(), text: "After my first message", override: true })
+      expect((yield* tasks.chatActivity).find(({ id }) => id === one.task.id)).toMatchObject({
+        mode: "build", queuedInputs: 2, running: false, queuePosition: one.message.id,
+      })
 
       const claims = yield* Effect.all([queue.claim, otherQueue.claim, queue.claim, otherQueue.claim], { concurrency: 4 })
       expect(claims.map((turn) => turn?.id).toSorted()).toEqual([
         one.message.id, discussion.message.id, otherDiscussion.message.id, undefined,
       ].toSorted())
       const firstBuild = claims.find((turn) => turn?.id === one.message.id)!
+      expect((yield* tasks.chatActivity).find(({ id }) => id === one.task.id)).toMatchObject({
+        queuedInputs: 1, running: true, queuePosition: later.id,
+      })
       expect(yield* queue.claim).toBeUndefined()
 
       const improvement = yield* improve.enqueue({ requestId: crypto.randomUUID(), prompt: "Independent Improve run" })

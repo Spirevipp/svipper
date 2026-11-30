@@ -2,6 +2,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { composerModelAvailable } from "./chat-composer"
 import { connectionsView } from "./connections-view"
+import { executionSettingsView } from "./execution-settings"
 import { modelSettingsView } from "./model-settings-view"
 import { Message, SetupStep, ThemeName, type Model } from "./model"
 import { projectsView, setupLayoutView } from "./projects-view"
@@ -90,6 +91,7 @@ export const settingsView = (app: Model, h: HtmlBuilder<Message>): Html => {
     ...(model.error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [model.error])]),
     ...(model.notice === null ? [] : [h.p([h.Class("settings__notice"), h.Role("status")], [model.notice])]),
     h.div([h.Class("settings__grid")], [connectionsView(model, h), modelSettingsView(model, h)]),
+    executionSettingsView(app.execution, h),
     appearance(app.theme, h),
     projectsView(app.projects, h),
   ])

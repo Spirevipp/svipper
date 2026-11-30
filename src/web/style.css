@@ -716,6 +716,7 @@
 }
 .tasks__task-button--overview .tasks__task-title, .tasks__last-chat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks__last-chat { color: var(--muted); }
+.tasks__queue-state { flex: none; color: var(--muted); font-size: 0.76rem; }
 .tasks__task-button--overview .status-tag { justify-self: end; }
 .tasks__sub-chats {
   margin: 0 0.65rem 0.6rem 2.4rem;
@@ -815,6 +816,10 @@
 .chat-composer__select--model { max-width: 18rem; }
 .chat-composer--improve { padding: 1.1rem; }
 .chat-composer--improve .chat-composer__input { min-height: 10rem; }
+.chat-execution { display: flex; flex-wrap: wrap; align-items: end; gap: 0.35rem 0.75rem; }
+.chat-execution__mode, .chat-execution__hint { color: var(--muted); font-size: 0.76rem; }
+.chat-execution__hint { flex-basis: 100%; }
+.chat-execution .task-field__control { min-height: 2rem; padding-block: 0.25rem; }
 .improve__project { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .improve__project p { display: grid; gap: 0.25rem; margin: 0; min-width: 0; font-size: 0.83rem; }
 .improve__project code { color: var(--muted); overflow-wrap: anywhere; }
@@ -951,6 +956,7 @@
 }
 .thread__message--user { align-self: flex-end; background: var(--hover); }
 .thread__sender { display: block; margin-bottom: 0.28rem; color: var(--muted); font-size: 0.75rem; }
+.thread__message-state { display: block; margin-top: 0.25rem; color: var(--muted); font-size: 0.72rem; }
 .thread__text { margin: 0; font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread__empty { display: flex; align-items: center; gap: 0.7rem; padding: 0 1rem; color: var(--muted); font-size: 0.85rem; }
 .chat-composer--chat {
@@ -993,7 +999,8 @@
 .settings__form .button { justify-self: start; }
 .settings__actions { display: flex; flex-wrap: wrap; gap: 0.65rem; }
 .settings__notice { color: var(--done); font-size: 0.9rem; }
-.settings__appearance { margin-block-start: 1rem; }
+.settings__appearance, .settings__execution { margin-block-start: 1rem; }
+.settings__execution-limit { width: 6rem; }
 .settings__themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 .settings > .projects { margin-block-start: 1rem; }
 .projects__heading { justify-content: space-between; }

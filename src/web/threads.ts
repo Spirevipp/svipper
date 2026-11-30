@@ -2,12 +2,12 @@ import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Render, Subscription } from "foldkit"
 
-import { ChatModel, ChatNotFound, InvalidOpenCodeSelection, NewThread, ProjectError, ProjectName, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
+import { ChatMode, ChatModel, ChatNotFound, InvalidOpenCodeSelection, NewThread, ProjectError, ProjectName, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
 
 export const emptyNewThread: Model["newThread"] = {
-  text: "", source: null, model: null, projectName: null, requestId: null, saving: false, error: null,
+  text: "", source: null, model: null, mode: "discussion", override: false, projectName: null, requestId: null, saving: false, error: null,
 }
 const intent = { "x-svipper-intent": "chat" } as const
 
@@ -23,6 +23,8 @@ const threadError = (error: unknown, fallback: string) => {
       case "complete": return "This task is complete. Reopen it before sending."
       case "request": return "This submission ID is already in use. Edit the text before retrying."
       case "prerequisite_limit": return "The source task has reached its prerequisite limit."
+      case "chat_mode_locked": return "This chat already started in another mode. Reopen it or start a new chat."
+      case "invalid_override": return "Override is available for builds."
     }
   }
   return fallback
@@ -31,13 +33,14 @@ const threadError = (error: unknown, fallback: string) => {
 export const CreateThread = Command.define("CreateThread", {
   args: {
     text: Schema.String, requestId: Schema.NullOr(TaskId), source: NewThread.fields.source, model: ChatModel, projectName: Schema.NullOr(ProjectName),
+    mode: ChatMode, override: Schema.Boolean,
   },
   messages: [Message.CreatedThread, Message.FailedToCreateThread],
-  execute: ({ text, requestId, source, model, projectName }) => Effect.gen(function*() {
+  execute: ({ text, requestId, source, model, projectName, mode, override }) => Effect.gen(function*() {
     const id = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
       const payload = yield* Schema.decodeUnknownEffect(NewThread)({
-        text, requestId: id, source, model, ...(projectName === null ? {} : { projectName }),
+        text, requestId: id, source, model, mode, override, ...(projectName === null ? {} : { projectName }),
       })
       const client = yield* BrowserApi
       return Message.CreatedThread({ result: yield* client.tasks.createThread({ payload, headers: intent }) })
@@ -144,12 +147,12 @@ export const RevealTaskChat = Command.define("RevealTaskChat", {
 })
 
 export const SendThreadReply = Command.define("SendThreadReply", {
-  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int, text: Schema.String, requestId: Schema.NullOr(TaskId) },
+  args: { taskId: TaskId, chatId: TaskId, version: Schema.Int, text: Schema.String, requestId: Schema.NullOr(TaskId), mode: ChatMode, override: Schema.Boolean },
   messages: [Message.SentThreadReply, Message.FailedToSendThreadReply],
-  execute: ({ taskId, chatId, version, text, requestId }) => Effect.gen(function*() {
+  execute: ({ taskId, chatId, version, text, requestId, mode, override }) => Effect.gen(function*() {
     const replyId = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
-      const payload = yield* Schema.decodeUnknownEffect(ThreadMessageInput)({ text, requestId: replyId })
+      const payload = yield* Schema.decodeUnknownEffect(ThreadMessageInput)({ text, requestId: replyId, mode, override })
       const client = yield* BrowserApi
       const message = yield* client.tasks.sendTaskChatMessage({ params: { id: taskId, chatId }, payload, headers: intent })
       return Message.SentThreadReply({ version, message })
@@ -165,6 +168,11 @@ export const SendThreadReply = Command.define("SendThreadReply", {
 })
 
 export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => ({
+  taskQueue: entry({ active: Schema.Boolean }, {
+    modelToDependencies: ({ page }) => ({ active: page === "tasks" }),
+    dependenciesToStream: ({ active }) => active
+      ? Stream.tick("2 seconds").pipe(Stream.drop(1), Stream.map(Message.PollTaskQueue)) : Stream.empty,
+  }),
   taskMetadata: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread, tasks, loadState }) => ({
       active: (page === "graph" || page === "tasks") && thread === null && loadState === "ready"

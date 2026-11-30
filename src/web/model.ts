@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ChatContext, ChatModel, CreatedThread, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ChatContext, ChatMode, ChatModel, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { SettingsMessage, SettingsModel } from "./settings-model"
@@ -44,6 +44,11 @@ const ThreadState = Schema.Struct({
   turnState: TaskConversation.fields.turnState,
   metadataPending: TaskConversation.fields.metadataPending,
   handoffs: TaskConversation.fields.handoffs,
+  mode: TaskConversation.fields.mode,
+  modeLocked: TaskConversation.fields.modeLocked,
+  worktreeDirectory: TaskConversation.fields.worktreeDirectory,
+  modeChoice: Schema.NullOr(ChatMode),
+  override: Schema.Boolean,
   titleEditor: Schema.NullOr(Schema.Struct({ target: Schema.Literals(["task", "chat"]), text: Schema.String })),
   savingTitle: Schema.Boolean,
   model: ChatModel,
@@ -65,6 +70,8 @@ const ThreadState = Schema.Struct({
 
 const NewThreadState = Schema.Struct({
   model: ChatModel,
+  mode: ChatMode,
+  override: Schema.Boolean,
   text: Schema.String,
   projectName: Schema.NullOr(ProjectName),
   source: NewThread.fields.source,
@@ -111,6 +118,13 @@ export const Model = Schema.Struct({
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
   settings: SettingsModel,
+  execution: Schema.Struct({
+    data: Schema.NullOr(ExecutionSettings),
+    parallelLimit: Schema.String,
+    overrideIgnoresLimit: Schema.Boolean,
+    busy: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  }),
   projects: Schema.Struct({
     data: Schema.NullOr(ProjectSettings),
     loading: Schema.Boolean,
@@ -152,6 +166,14 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
+  RefreshExecutionSettings: {},
+  ReceivedExecutionSettings: { data: ExecutionSettings },
+  FailedExecutionSettings: { error: Schema.String },
+  ChangedParallelLimit: { value: Schema.String },
+  ToggledOverrideLimit: {},
+  SubmittedExecutionSettings: {},
+  SelectedChatMode: { target: Schema.Literals(["new", "chat"]), mode: ChatMode },
+  ToggledChatOverride: { target: Schema.Literals(["new", "chat"]) },
   SelectedPage: { page: Page },
   RefreshProjectSettings: {},
   ReceivedProjects: { data: ProjectSettings },
@@ -210,6 +232,7 @@ export const Message = defineMessageUnion({
   ToggledTaskChats: { id: TaskId },
   FollowingNewMessages: {},
   RetriedChatActivity: {},
+  PollTaskQueue: {},
   ReceivedChatActivity: { activity: Schema.Array(TaskChatActivity), version: Schema.Int },
   FailedToLoadChatActivity: { version: Schema.Int },
   MeasuredGraphChatOrigin: { id: TaskId, origin: Schema.NullOr(GraphChatOrigin) },
