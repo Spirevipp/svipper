@@ -954,6 +954,7 @@
 .improve-run__summary:focus-visible { outline: 2px solid var(--selection); outline-offset: -3px; }
 .improve-run__prompt { font-weight: 650; }
 .improve-run__summary .status-tag { margin-inline-start: 0.65rem; }
+.improve-run__selection { display: block; margin-top: 0.25rem; color: var(--muted); font-size: 0.76rem; }
 .improve-run__detail { padding: 0 1.1rem 0.9rem; font-size: 0.84rem; overflow-wrap: anywhere; }
 .improve-run__meta { color: var(--muted); font: 0.75rem/1.5 var(--font-mono); margin: 0 0 0.55rem; }
 .improve-run__text, .improve-run__result { white-space: pre-wrap; }

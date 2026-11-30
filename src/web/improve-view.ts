@@ -1,10 +1,10 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { chatComposer } from "./chat-composer"
-
 import type { Improvement, ImprovementAction } from "../api"
+import { chatComposer } from "./chat-composer"
 import { queuedImprovements } from "./improve"
 import { Message, type Model } from "./model"
+import { modelKey } from "./settings-model"
 import { statusTag, type StatusTone } from "./status-tag"
 
 const labels = {
@@ -42,11 +42,17 @@ type QueueControls = {
 }
 
 const runView = (
-  run: Improvement, hasRetry: boolean, retrying: number | null, h: HtmlBuilder<Message>, queue?: QueueControls,
+  run: Improvement, modelNames: ReadonlyMap<string, string>, hasRetry: boolean, retrying: number | null,
+  h: HtmlBuilder<Message>, queue?: QueueControls,
 ) => {
   const status = run.control === "stop" ? "stopping" : run.control === "cancel" ? "cancelling"
     : run.status === "done" ? run.outcome ?? "interrupted" : run.status
   const movable = queue !== undefined && (queue.up !== undefined || queue.down !== undefined)
+  const model = run.model
+  const selection = model == null ? "Model and reasoning unavailable" : [
+    modelNames.get(modelKey(model.providerID, model.id)) ?? `${model.providerID}/${model.id}`,
+    model.variant === null ? "Default reasoning" : `${model.variant} reasoning`,
+  ].join(" · ")
   const control = (action: ImprovementAction, label: string, disabled = false) => h.button([
     h.Class("button button--compact"),
     h.Type("button"),
@@ -92,6 +98,7 @@ const runView = (
       h.summary([h.Class("improve-run__summary")], [
         h.span([h.Class("improve-run__prompt")], [run.prompt]),
         statusTag(labels[status], tones[status], h),
+        h.span([h.Class("improve-run__selection")], [selection]),
       ]),
       h.div([h.Class("improve-run__detail")], [
         h.p([h.Class("improve-run__meta")], [
@@ -134,6 +141,8 @@ export const improveView = ({ improve, settings }: Model, h: HtmlBuilder<Message
   const running = improve.requests.filter((run) => run.status === "running")
   const stopped = improve.requests.filter((run) => run.outcome === "stopped")
   const history = improve.requests.filter((run) => run.status === "done" && run.outcome !== "stopped")
+  const modelNames = new Map(settings.data?.catalog.models.map(({ id, providerID, providerName, name }) =>
+    [modelKey(providerID, id), `${providerName} · ${name}`] as const))
   const queueControls = { busy: improve.queueMutation, draggedId: improve.draggedId, dropTarget: improve.dropTarget }
   return h.main([h.Key("improve"), h.Class("app__page workspace improve")], [
     h.div([h.Class("workspace__heading")], [
@@ -177,13 +186,13 @@ export const improveView = ({ improve, settings }: Model, h: HtmlBuilder<Message
               improve.loaded ? "No active runs." : improve.loadFailed ? "Queue unavailable." : "Loading queue…",
             ])
             : h.div([], [
-              ...running.map((run) => runView(run, false, null, h, queueControls)),
-              ...queued.map((run, index) => runView(run, false, null, h, {
+              ...running.map((run) => runView(run, modelNames, false, null, h, queueControls)),
+              ...queued.map((run, index) => runView(run, modelNames, false, null, h, {
                 ...queueControls,
                 up: queued[index - 1]?.id,
                 down: queued[index + 1]?.id,
               })),
-              ...stopped.map((run) => runView(run, false, null, h, queueControls)),
+              ...stopped.map((run) => runView(run, modelNames, false, null, h, queueControls)),
             ]),
         ]),
         h.section([h.Class("panel"), h.AriaLabel("Improvement history")], [
@@ -194,7 +203,7 @@ export const improveView = ({ improve, settings }: Model, h: HtmlBuilder<Message
           history.length === 0
             ? h.p([h.Class("improve__empty"), h.Role("status")], [empty])
             : h.div([h.Class("improve__history")], history.map((run) =>
-              runView(run, retried.has(run.id), improve.retrying, h))),
+              runView(run, modelNames, retried.has(run.id), improve.retrying, h))),
         ]),
       ]),
     ]),
