@@ -82,13 +82,12 @@ export const improveActiveChat = (task: ImproveTask, requests: readonly Improvem
   return (latest?.chatId == null ? undefined : chats.get(latest.chatId)) ?? task.chats[0]
 }
 
-export const improveTaskStatus = (task: ImproveTask, runs: readonly Improvement[]): Task["status"] => {
+export const improveTaskStatus = (task: ImproveTask, runs: readonly Improvement[]): Exclude<Task["status"], "blocked"> => {
   if (task.complete) return "done"
   if (runs.some(({ status }) => status === "running" || status === "queued")) return "in_progress"
   const byChat = Map.groupBy(runs, ({ chatId }) => chatId)
   const latest = [...byChat.values()].map((entries) => entries[0])
   if (latest.some((run) => run?.detail === improvementPermissionDetail)) return "waiting_on_input"
-  if (latest.some((run) => run?.outcome === "failed")) return "blocked"
   return runs.length === 0 ? "todo" : "pending"
 }
 

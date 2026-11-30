@@ -1,6 +1,6 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import type { Improvement, ImprovementAction, ImproveTask, Task } from "../api"
+import type { Improvement, ImprovementAction, ImproveTask } from "../api"
 import { chatComposer, effectiveComposerModel, newConversationForm } from "./chat-composer"
 import { alternateChatDelivery, chatDeliveryLabels } from "./chat-preferences"
 import { queuedMessageList } from "./chat-queue-view"
@@ -15,9 +15,10 @@ import { statusTag, taskStatusTag } from "./status-tag"
 
 type Selected = NonNullable<Model["improve"]["selected"]>
 
-const sectionByStatus: Record<Task["status"], (typeof chatSections)[number]["id"]> = {
-  waiting_on_input: "waiting", in_progress: "active", todo: "paused", pending: "paused", blocked: "blocked", done: "complete",
-}
+const improveSections = chatSections.filter((section) => section.id !== "blocked")
+const sectionByStatus = {
+  waiting_on_input: "waiting", in_progress: "active", todo: "paused", pending: "paused", done: "complete",
+} satisfies Record<ReturnType<typeof improveTaskStatus>, (typeof improveSections)[number]["id"]>
 
 const chatName = (task: ImproveTask, chat: ImproveTask["chats"][number]) =>
   chat.title ?? (chat.id === task.id ? task.title : `Chat ${task.chats.indexOf(chat) + 1}`)
@@ -241,7 +242,7 @@ export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
     ])] : []),
     ...(!improve.loaded && !improve.loadFailed ? [h.p([h.Class("tasks__loading"), h.Role("status")], ["Loading improvements…"])] : []),
     ...(conversation === undefined && improve.queueError !== null ? [h.p([h.Class("workspace__error"), h.Role("alert")], [improve.queueError])] : []),
-    ...(improve.loaded ? chatSections.map(({ id, label }) => chatGroup(
+    ...(improve.loaded ? improveSections.map(({ id, label }) => chatGroup(
       `improve-${id}`, label, (sections.get(id) ?? []).map(({ task, status }) => {
         const runs = byTask.get(task.id) ?? []
         const latest = improveActiveChat(task, runs)
