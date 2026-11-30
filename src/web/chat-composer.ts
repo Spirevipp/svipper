@@ -7,10 +7,11 @@ import { Message } from "./model"
 import { searchSelect } from "./search-select"
 import { modelKey, modelSearchOptions, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
 
-type ComposerTarget = "new" | "chat" | "improve"
+type ComposerTarget = "new" | "chat" | "improve" | "improve-chat"
+const isImproveComposer = (target: ComposerTarget) => target === "improve" || target === "improve-chat"
 
 const scopedDefault = (settings: SettingsModel, target: ComposerTarget) =>
-  settings.data?.defaults[target === "improve" ? "improveModel" : "chatModel"] ?? null
+  settings.data?.defaults[isImproveComposer(target) ? "improveModel" : "chatModel"] ?? null
 
 export const effectiveComposerModel = (settings: SettingsModel, target: ComposerTarget, selection: OpenCodeModel | null) =>
   selection ?? scopedDefault(settings, target) ?? settings.data?.defaults.model ?? settings.data?.catalog.defaultModel ?? null
@@ -47,7 +48,7 @@ const composerPickers = (
 ): Html => {
   const fallback = modelEntry(settings, effectiveComposerModel(settings, target, null))
   const defaultLabel = scopedDefault(settings, target) !== null
-    ? target === "improve" ? "Improve default" : "Chat default"
+    ? isImproveComposer(target) ? "Improve default" : "Chat default"
     : settings.data?.defaults.model == null ? "OpenCode default" : "Settings default"
   const effective = effectiveComposerModel(settings, target, selection)
   const entry = modelEntry(settings, effective)
@@ -111,10 +112,13 @@ type Composer = {
   readonly beforeInput?: readonly Html[]
   readonly feedback?: readonly Html[]
   readonly delivery?: ChatPreferences
+  readonly onAlternateSubmit?: Message
 }
 
 export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html => {
   const { delivery } = composer
+  const alternateSubmit = delivery === undefined ? undefined
+    : composer.onAlternateSubmit ?? Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })
   const disabled = composer.busy || composer.submitDisabled === true || composer.settings.busy
     || composer.text.trim() === "" || composer.text.trim().length > ThreadTextLimit
     || !composerModelAvailable(composer.settings, composer.target, composer.selection)
@@ -126,21 +130,21 @@ export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html 
       h.Class("task-field__control task-field__control--multiline chat-composer__input"),
       h.AriaLabel(composer.label), h.Placeholder(composer.placeholder), h.Rows(composer.rows), h.Maxlength(ThreadTextLimit),
       h.Value(composer.text), h.Required(true), h.Disabled(composer.busy || composer.inputDisabled === true), h.OnInput(composer.onInput),
-      ...(delivery === undefined ? [] : [h.OnKeyDownPreventDefault((key, modifiers) => {
+      ...(delivery === undefined || alternateSubmit === undefined ? [] : [h.OnKeyDownPreventDefault((key, modifiers) => {
         if (disabled) return Option.none()
         const chord = shortcutFromKey(key, modifiers)
         if (sameChatShortcut(chord, delivery.shortcuts.default)) return Option.some(composer.onSubmit)
         return sameChatShortcut(chord, delivery.shortcuts.alternate)
-          ? Option.some(Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })) : Option.none()
+          ? Option.some(alternateSubmit) : Option.none()
       })]),
     ]),
     ...(composer.feedback ?? []),
     h.div([h.Class("chat-composer__actions")], [
       composerPickers(composer.target, composer.settings, composer.selection, composer.busy, h),
       h.div([h.Class("chat-composer__send")], [
-        ...(delivery === undefined ? [] : [h.button([
+        ...(delivery === undefined || alternateSubmit === undefined ? [] : [h.button([
           h.Class("button"), h.Type("button"), h.Disabled(disabled), h.Title(chatShortcutLabel(delivery.shortcuts.alternate)),
-          h.OnClick(Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })),
+          h.OnClick(alternateSubmit),
         ], [chatDeliveryLabels[alternateChatDelivery(delivery.delivery)]])]),
         h.button([
           h.Class("button button--primary"), h.Type("submit"), h.Disabled(disabled),

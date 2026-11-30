@@ -368,7 +368,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
       h.Class([
         "app",
         scheme === "light" ? "app--light" : "",
-        model.page === "graph" || model.page === "tasks" ? `app--${model.page}` : "",
+        model.page === "graph" || model.page === "tasks" || model.page === "improve" ? `app--${model.page}` : "",
         model.pageEntrance === "initial" ? "" : `app--from-${model.pageEntrance}`,
       ].filter(Boolean).join(" ")),
       h.DataAttribute("theme", model.theme.themes[scheme]),

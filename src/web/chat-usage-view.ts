@@ -8,13 +8,14 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 })
 
 export const chatUsageView = (
-  thread: NonNullable<Model["thread"]>, settings: Model["settings"], h: HtmlBuilder<Message>,
+  thread: Pick<NonNullable<Model["thread"]>, "chatId" | "usage" | "loadState" | "model">, settings: Model["settings"],
+  h: HtmlBuilder<Message>, target: "chat" | "improve-chat" = "chat",
 ): Html => {
   const { chatId, usage } = thread
   if (chatId === null || thread.loadState !== "ready") return null
 
   const stats = usage.data
-  const model = stats?.model ?? effectiveComposerModel(settings, "chat", thread.model)
+  const model = stats?.model ?? effectiveComposerModel(settings, target, thread.model)
   const catalogModel = settings.data?.catalog.models.find(({ id, providerID }) => id === model?.id && providerID === model.providerID)
   const limits = stats === null ? catalogModel?.contextLimits : stats.limits
   const window = limits?.contextWindow ?? null
@@ -33,7 +34,7 @@ export const chatUsageView = (
 
   return h.details([
     h.Key(`usage:${chatId}`), h.Class("thread__context thread-usage"), h.Open(usage.open),
-    h.OnToggle((open) => Message.ToggledChatUsage({ chatId, open })),
+    h.OnToggle((open) => target === "chat" ? Message.ToggledChatUsage({ chatId, open }) : Message.ToggledImproveUsage({ chatId, open })),
   ], [
     h.summary([h.Class("thread__context-toggle thread-usage__toggle")], [
       h.span([h.Title("Last measured input / model input limit")], [`Context ${current} / ${max}`]),
@@ -43,7 +44,8 @@ export const chatUsageView = (
       h.div([h.Class("thread-usage__header")], [
         ...(model === null ? [] : [h.span([h.Class("thread-usage__model")], [catalogModel?.name ?? model.id])]),
         h.button([
-          h.Class("button button--compact"), h.Type("button"), h.Disabled(usage.loading), h.OnClick(Message.RefreshChatUsage()),
+          h.Class("button button--compact"), h.Type("button"), h.Disabled(usage.loading),
+          h.OnClick(target === "chat" ? Message.RefreshChatUsage() : Message.RefreshImproveUsage()),
         ], [usage.loading ? "Refreshing…" : "Refresh usage"]),
       ]),
       ...(usage.failed ? [h.p([h.Class("thread-usage__hint"), h.Role("alert")], ["Could not refresh usage."])] : []),

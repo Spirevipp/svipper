@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ProviderTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
-  ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
+  ImproveInputAction, ImproveTask, ImproveTaskChange, ImproveWorkspace, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
 import { SettingsMessage, SettingsModel } from "./settings-model"
@@ -31,6 +31,7 @@ export type ThemePreferences = typeof ThemePreferences.Type
 export const Page = Schema.Literals(["new", "tasks", "graph", "improve", "settings"])
 export const SettingsSection = Schema.Literals(["all", "connections", "models", "execution", "keybinds", "appearance", "projects"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
+const UsageState = Schema.Struct({ open: Schema.Boolean, data: Schema.NullOr(ChatUsage), loading: Schema.Boolean, failed: Schema.Boolean })
 export const SetupStep = Schema.Literals(["connections", "models", "projects", "layout"])
 export const GraphChatOrigin = Schema.Struct({
   left: Schema.Number,
@@ -57,9 +58,7 @@ const ThreadState = Schema.Struct({
   taskId: TaskId,
   chatId: Schema.NullOr(TaskId),
   context: Schema.NullOr(ChatContext),
-  usage: Schema.Struct({
-    open: Schema.Boolean, data: Schema.NullOr(ChatUsage), loading: Schema.Boolean, failed: Schema.Boolean,
-  }),
+  usage: UsageState,
   listOpen: Schema.Boolean,
   entrance: Schema.Union([Schema.Literals(["slide", "none"]), GraphChatOrigin]),
   loadState: LoadState,
@@ -92,6 +91,15 @@ const ImproveModel = Schema.Struct({
   model: ChatModel,
   project: Schema.NullOr(ProjectTarget),
   requests: Schema.Array(Improvement),
+  tasks: Schema.Array(ImproveTask),
+  expanded: Schema.Array(TaskId),
+  selected: Schema.NullOr(Schema.Struct({
+    taskId: TaskId, chatId: TaskId, listOpen: Schema.Boolean, slide: Schema.Boolean, reply: Schema.String,
+    newChatId: Schema.NullOr(TaskId),
+    titleEditor: Schema.NullOr(Schema.Struct({ target: Schema.Literals(["task", "chat"]), text: Schema.String })),
+    usage: UsageState,
+  })),
+  usageVersion: Schema.Int,
   prompt: Schema.String,
   requestId: Schema.NullOr(TaskId),
   sending: Schema.Boolean,
@@ -182,7 +190,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-  ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
+  ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve", "improve-chat"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
   RefreshProviderUsage: {},
   ReceivedProviderUsage: { data: ProviderTokenUsage },
@@ -224,14 +232,36 @@ export const Message = defineMessageUnion({
   TrackedTabIndicator: {},
   MountedSearchSelect: {},
   MountedHoverDropdown: {},
+  ChangedImproveReply: { text: Schema.String },
+  OpenedImprove: { id: TaskId, chatId: Schema.optionalKey(TaskId) },
+  ClosedImprove: {},
+  ToggledImproveList: {},
+  ToggledImproveChats: { id: TaskId },
+  ClickedNewImproveChat: {},
+  ChangedImproveTask: { change: ImproveTaskChange },
+  AppliedImproveTaskChange: { workspace: ImproveWorkspace, chatId: Schema.optionalKey(TaskId), taskId: TaskId },
+  FailedImproveTaskChange: { error: Schema.String, newChatId: Schema.optionalKey(TaskId) },
+  OpenedImproveTitle: { target: Schema.Literals(["task", "chat"]), text: Schema.String },
+  ChangedImproveTitle: { text: Schema.String },
+  ClosedImproveTitle: {},
+  SubmittedImproveTitle: {},
+  SubmittedImproveReply: { delivery: ChatDelivery },
+  ChangedImproveInput: { id: Improvement.fields.id, action: ImproveInputAction },
+  AppliedImproveInput: { workspace: ImproveWorkspace, edit: Schema.optionalKey(Schema.Struct({ chatId: TaskId, text: Schema.String })) },
+  MovedImproveInput: { id: Improvement.fields.id, target: Improvement.fields.id },
+  DroppedImproveInput: { target: Improvement.fields.id },
+  ToggledImproveUsage: { chatId: TaskId, open: Schema.Boolean },
+  RefreshImproveUsage: {},
+  ReceivedImproveUsage: { chatId: TaskId, version: Schema.Int, data: Schema.NullOr(ChatUsage) },
+  FailedImproveUsage: { chatId: TaskId, version: Schema.Int },
   ChangedImprovePrompt: { prompt: Schema.String },
   RemovedImproveProject: {},
   StoredImproveModel: {},
   SubmittedImprove: {},
   RefreshImprove: {},
-  ReceivedImprovements: { requests: Schema.Array(Improvement), version: Schema.Int },
+  ReceivedImprovements: { workspace: ImproveWorkspace, version: Schema.Int },
   FailedToLoadImprovements: { version: Schema.Int },
-  QueuedImprovement: { request: Improvement },
+  QueuedImprovement: { request: Improvement, chatId: Schema.optionalKey(TaskId) },
   FailedToQueueImprovement: { requestId: Schema.NullOr(TaskId), error: Schema.String },
   ClickedRetryImprovement: { id: Improvement.fields.id },
   RetriedImprovement: { request: Improvement },

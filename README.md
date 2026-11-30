@@ -143,7 +143,9 @@ The web server processes messages in the background and saves replies in the cha
 
 ## Improve Svipper
 
-Open the **Improve** tab to queue a code change to Svipper itself. Improve requests have their own OpenCode sessions, separate from task chats. Describe what should change and how to verify it. Svipper generates a title while the request is queued and keeps the full prompt in the run details. **Default Improve model** in **Settings → Model defaults** inherits the overall default when unset. Improve remembers its last selected model and reasoning level in the browser. Select the default entry in the model picker to clear the override. Each queued request saves the model and reasoning level used when you submit it.
+Open the **Improve** tab to queue a code change to Svipper itself. Open an improvement to see its chat history and continue the conversation. Each chat keeps its own OpenCode session across restarts. **New chat** creates another session in the same improvement and gives it the original prompt and the latest saved result from earlier chats. Use **Mark complete** when the work is done.
+
+Svipper generates titles from the first prompt, and you can rename improvements and chats. **Default Improve model** in **Settings → Model defaults** inherits the overall default when unset. Improve remembers its last model and reasoning selection for new improvements in the browser. Each chat saves its own selection, and each queued message shows the selection captured when you sent it.
 
 The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. For a standalone worker, run `bun run improve:worker` with the same [state configuration](#local-state-and-configuration) as the server.
 
@@ -155,13 +157,13 @@ OpenCode uses one active account per provider. The provider card shows which met
 
 The built-in **OpenCode** card uses the models OpenCode makes available and also accepts an OpenCode Console API key for paid models. Turn off **Show models in selector** on any provider card to hide its models in the composers.
 
-In **Queue**, drag a queued request by its grip or use the up and down buttons. Svipper saves the order in SQLite. Improve requests share the BUILD queue with external workers and reordering preserves the positions of external runs.
+In **Improve queue**, drag a queued request by its grip or use the up and down buttons. In a chat, use **Queue** for the next turn or **Steer** to join that chat's running turn with the same model and reasoning level. Drag queued messages to reorder them, use **Edit** to return one to the composer, or delete it. Improve uses its own BUILD queue apart from Task chats. Reordering preserves external BUILD slots.
 
-Use **Stop** to pause a running request. **Start** puts it at the end of the queue and continues with the saved OpenCode session when its turn comes. **Cancel** removes a queued, running, or stopped request from the queue and records it in **Run history**. Both Stop and Cancel preserve edits already made in the working tree.
+Use **Stop** to pause a running message. **Resume** queues that message again and continues its saved session. **Cancel** removes a queued or stopped request from the queue and keeps its record in the chat. Stop and Cancel preserve edits already made in the working tree.
 
 The web server can restart while work continues. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
 
-Use **Retry** beside a failed run in **Run history** to queue the same prompt again. The original failure remains in the history. Each failed run can create one retry. If the retry also fails, use the button on that newer run.
+Use **Retry** beside a failed run in the chat to queue the same prompt again. The original failure stays in the conversation. Each failed run can create one retry.
 
 ## Task API
 

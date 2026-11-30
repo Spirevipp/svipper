@@ -216,7 +216,7 @@ export const ChangeChatQueue = Command.define("ChangeChatQueue", {
 export const FocusChatDraft = Command.define("FocusChatDraft", {
   messages: [Message.FocusedChatDraft],
   execute: Render.afterCommit.pipe(Effect.andThen(Effect.sync(() => {
-    document.querySelector<HTMLTextAreaElement>(".chat-composer--chat .chat-composer__input")?.focus()
+    document.querySelector<HTMLTextAreaElement>(":is(.chat-composer--chat, .chat-composer--improve-chat) .chat-composer__input")?.focus()
     return Message.FocusedChatDraft()
   }))),
 })

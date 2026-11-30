@@ -1,11 +1,10 @@
-import { Effect } from "effect"
-import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ChatMode, ThreadRelation, type Task, type TaskChat } from "../api"
 import { chatComposer, effectiveComposerModel } from "./chat-composer"
 import { chatDeliveryLabels } from "./chat-preferences"
 import { chatQueueView } from "./chat-queue-view"
+import { chatHistory, chatTabs } from "./chat-thread"
 import { chatUsageView } from "./chat-usage-view"
 import { Message, type Model } from "./model"
 import { canStartInProject, selectedThreadProject } from "./projects"
@@ -45,35 +44,6 @@ const executionControls = (
 
 export const chatLabel = (chat: TaskChat, index: number, task: Task) =>
   chat.title ?? (chat.id === task.id ? task.title : `Chat ${index + 1}`)
-
-const FollowNewMessages = Mount.define("FollowNewMessages", {
-  messages: [Message.FollowingNewMessages],
-  execute: ({ element }) => Effect.gen(function*() {
-    if (element instanceof HTMLElement && element.firstElementChild !== null) {
-      const content = element.firstElementChild
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const listeners = new AbortController()
-          // The reversed flex layout places the newest message at scrollTop 0.
-          let atBottom = element.scrollTop >= -1
-          element.addEventListener("scroll", () => { atBottom = element.scrollTop >= -1 }, {
-            passive: true, signal: listeners.signal,
-          })
-          const observer = new MutationObserver(() => {
-            if (atBottom) element.scrollTop = 0
-          })
-          observer.observe(content, { childList: true, subtree: true })
-          return { observer, listeners }
-        }),
-        ({ observer, listeners }) => Effect.sync(() => {
-          observer.disconnect()
-          listeners.abort()
-        }),
-      )
-    }
-    return Message.FollowingNewMessages()
-  }),
-})
 
 export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { text, source, saving, error } = model.newThread
@@ -253,36 +223,10 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ] : []),
       h.div([h.Class("thread__chat-controls")], [
-        h.button([
-          h.Class("button button--compact thread__new-chat"), h.Type("button"),
-          h.Disabled(busy || thread.loadState !== "ready"),
-          h.OnClick(Message.ClickedNewTaskChat()),
-        ], [thread.creatingChat ? "Opening…" : "New chat"]),
-        ...(chatOptions.length > 1 ? [h.div([h.Class("button button--compact thread__chat-menu")], [
-          h.span([h.Class("thread__chat-menu-fallback"), h.AriaHidden(true)], ["▾"]),
-          h.select([
-            h.Class("dropdown dropdown--icon thread__chat-menu-select"), h.AriaLabel("Task chats"),
-            h.Value(thread.chatId ?? ""), h.Disabled(busy),
-            h.OnChange((id) => Message.SelectedTaskChat({ id })),
-          ], [
-            h.button([h.Class("dropdown__icon-trigger"), h.Type("button")], [
-              h.span([h.Class("dropdown__chevron"), h.AriaHidden(true)], []),
-            ]),
-            ...chatOptions.map(([id, label]) => h.option([
-              h.Key(id), h.Value(id), h.Selected(id === thread.chatId),
-            ], [label])),
-          ]),
-        ])] : []),
-        h.div([
-          h.Class("thread__chat-strip"), h.Role("group"), h.AriaLabel("Chat titles"),
-        ], [
-          h.div([h.Class("thread__chat-titles")], chatOptions.map(([id, label]) => h.button([
-              h.Key(id), h.Class("button button--compact thread__chat-title"), h.Type("button"), h.Disabled(busy),
-              ...(id === thread.chatId ? [h.AriaCurrent("true")] : []),
-              h.OnClick(Message.SelectedTaskChat({ id })),
-            ], [label]),
-          )),
-        ]),
+        ...chatTabs({
+          id: thread.chatId, options: chatOptions, busy, canCreate: thread.loadState === "ready", creating: thread.creatingChat,
+          label: "Task chats", onCreate: Message.ClickedNewTaskChat(), onSelect: (id) => Message.SelectedTaskChat({ id }),
+        }, h),
         ...(thread.chatId === null ? [] : [titleButton("chat", chatLabels.get(thread.chatId) ?? "")]),
         ...(titleEditor === null ? [] : [
           h.form([h.Class("thread__title-editor"), h.OnSubmit(Message.SubmittedTitleChange({ regenerate: false }))], [
@@ -337,35 +281,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
     ]),
-    h.div([
-      h.Key(thread.chatId ?? "history"), h.Class("thread__history"),
-      h.Role("region"), h.AriaLabel("Messages"), h.Tabindex(0),
-      h.OnMount(FollowNewMessages()),
-    ], [
-      h.div([h.Class("thread__history-content")], [
-        ...(thread.loadState === "ready" && history.length > 0 ? [
-          h.ol([h.Class("thread__messages"), h.Role("list"), h.AriaLive("polite")],
-            history.map((message) => h.li([
-              h.Key(String(message.id)), h.Class(`thread__message thread__message--${message.role}`),
-            ], [
-              h.strong([h.Class("thread__sender")], [message.role === "user" ? "You" : "Agent"]),
-              h.p([h.Class("thread__text")], [message.text]),
-              ...(message.turnState === "running" || message.turnState === "interrupted"
-                ? [h.small([h.Class("thread__message-state")], [message.turnState === "running" ? "Running" : "Stopped"])] : []),
-            ]))),
-        ] : [
-          h.div([h.Class("thread__empty")], [
-            h.p([h.Role(thread.loadState === "failed" ? "alert" : "status")], [
-              thread.loadState === "loading" ? "Loading messages…"
-                : thread.loadState === "failed" ? "Could not load messages." : "No messages yet.",
-            ]),
-            ...(thread.loadState === "failed" ? [h.button([
-              h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetryTaskChat()),
-            ], ["Retry"])] : []),
-          ]),
-        ]),
-      ]),
-    ]),
+    chatHistory(thread.chatId, thread.loadState, history, Message.RetryTaskChat(), h),
     chatComposer({
       target: "chat", settings: model.settings, selection: thread.model, text: thread.reply, rows: 3, label: "Message",
       placeholder: status === "done" ? "Reopen this task to send a message."

@@ -1,222 +1,269 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import type { Improvement, ImprovementAction } from "../api"
-import { chatComposer } from "./chat-composer"
-import { queuedImprovements } from "./improve"
+import type { Improvement, ImprovementAction, ImproveTask, Task } from "../api"
+import { chatComposer, effectiveComposerModel } from "./chat-composer"
+import { alternateChatDelivery, chatDeliveryLabels } from "./chat-preferences"
+import { queuedMessageList } from "./chat-queue-view"
+import { chatHistory, chatTabs, type ChatHistoryMessage } from "./chat-thread"
+import { chatGroup, chatOverview, chatSections, chatSidebarRow, chatWorkspace } from "./chat-workspace"
+import { chatUsageView } from "./chat-usage-view"
+import { improveActiveChat, improveTaskStatus, queuedImprovements } from "./improve"
 import { Message, type Model } from "./model"
+import { providerUsageView } from "./provider-usage-view"
 import { modelKey } from "./settings-model"
-import { statusTag, type StatusTone } from "./status-tag"
+import { statusTag, taskStatusTag } from "./status-tag"
 
-const labels = {
-  queued: "Queued",
-  running: "Running",
-  succeeded: "Completed",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  skipped: "Skipped",
-  stopped: "Stopped",
-  cancelled: "Cancelled",
-  stopping: "Stopping…",
-  cancelling: "Cancelling…",
+type Selected = NonNullable<Model["improve"]["selected"]>
+
+const sectionByStatus: Record<Task["status"], (typeof chatSections)[number]["id"]> = {
+  waiting_on_input: "waiting", in_progress: "active", todo: "paused", pending: "paused", blocked: "blocked", done: "complete",
 }
 
-const tones = {
-  queued: "neutral",
-  running: "active",
-  succeeded: "complete",
-  failed: "blocked",
-  interrupted: "waiting",
-  skipped: "neutral",
-  stopped: "paused",
-  cancelled: "neutral",
-  stopping: "waiting",
-  cancelling: "waiting",
-} satisfies Record<keyof typeof labels, StatusTone>
+const chatName = (task: ImproveTask, chat: ImproveTask["chats"][number]) =>
+  chat.title ?? (chat.id === task.id ? task.title : `Chat ${task.chats.indexOf(chat) + 1}`)
 
-type QueueControls = {
-  readonly busy: boolean
-  readonly draggedId: number | null
-  readonly dropTarget: number | null
-  readonly up?: number | undefined
-  readonly down?: number | undefined
-}
-
-const runView = (
-  run: Improvement, modelNames: ReadonlyMap<string, string>, hasRetry: boolean, retrying: number | null,
-  h: HtmlBuilder<Message>, queue?: QueueControls,
-) => {
-  const status = run.control === "stop" ? "stopping" : run.control === "cancel" ? "cancelling"
-    : run.status === "done" ? run.outcome ?? "interrupted" : run.status
-  const movable = queue !== undefined && (queue.up !== undefined || queue.down !== undefined)
-  const model = run.model
-  const selection = model == null ? "Model and reasoning unavailable" : [
-    modelNames.get(modelKey(model.providerID, model.id)) ?? `${model.providerID}/${model.id}`,
-    model.variant === null ? "Default reasoning" : `${model.variant} reasoning`,
-  ].join(" · ")
-  const control = (action: ImprovementAction, label: string, disabled = false) => h.button([
-    h.Class("button button--compact"),
-    h.Type("button"),
-    h.AriaLabel(`${label} run #${run.id}`),
-    h.Disabled(disabled || queue?.busy === true),
+const control = (run: Improvement, action: ImprovementAction, label: string, busy: boolean, h: HtmlBuilder<Message>) =>
+  h.button([
+    h.Class("button button--compact"), h.Type("button"), h.Disabled(busy),
     h.OnClick(Message.ClickedImprovementControl({ id: run.id, action })),
   ], [label])
-  const move = (label: string, glyph: string, target: number | undefined) => h.button([
-    h.Class("button button--compact improve-run__move"),
-    h.Type("button"),
-    h.AriaLabel(`Move run #${run.id} ${label}`),
-    h.Title(`Move ${label}`),
-    h.Disabled(target === undefined || queue?.busy === true),
-    h.OnClick(Message.MovedImprovement({ id: run.id, target: target ?? run.id })),
-  ], [glyph])
-  return h.div([
-    h.Class([
-      "improve-run",
-      queue === undefined ? "" : "improve-run--active",
-      movable ? "improve-run--movable" : "",
-      queue?.draggedId === run.id ? "improve-run--dragging" : "",
-      queue?.dropTarget === run.id ? "improve-run--drop-target" : "",
-    ].filter(Boolean).join(" ")),
-    h.Key(run.requestId),
-    ...(movable ? [
-      h.AllowDrop(),
-      h.OnDragEnter(Message.EnteredImprovementDropTarget({ id: run.id })),
-      h.OnDragLeave(Message.LeftImprovementDropTarget({ id: run.id })),
-      h.OnDrop(Message.DroppedImprovement({ target: run.id })),
-    ] : []),
-  ], [
-    ...(movable ? [
-      h.div([
-        h.Class("improve-run__grip"),
-        h.AriaHidden(true),
-        h.Title("Drag to reorder"),
-        h.Draggable(!queue.busy),
-        h.OnDragStart(Message.DraggedImprovement({ id: run.id })),
-        h.OnDragEnd(Message.EndedImprovementDrag()),
-      ], ["⠿"]),
-    ] : []),
-    h.details([h.Class("improve-run__details")], [
-      h.summary([h.Class("improve-run__summary")], [
-        h.span([h.Class("improve-run__prompt")], [run.title ?? run.prompt]),
-        statusTag(run.preparing && status === "queued" ? "Preparing…" : labels[status], tones[status], h),
-        h.span([h.Class("improve-run__selection")], [selection]),
+
+const modelNames = (model: Model) => new Map(model.settings.data?.catalog.models.map(({ id, providerID, providerName, name }) =>
+  [modelKey(providerID, id), `${providerName} · ${name}`] as const))
+
+const runModel = (run: Improvement, models: ReturnType<typeof modelNames>) => {
+  if (run.model == null) return undefined
+  const { providerID, id, variant } = run.model
+  return [models.get(modelKey(providerID, id)) ?? `${providerID}/${id}`, variant ?? "Default reasoning"].join(" · ")
+}
+
+const runHistory = (runs: readonly Improvement[], task: ImproveTask, model: Model, h: HtmlBuilder<Message>): ChatHistoryMessage[] => {
+  const allRetried = new Set(model.improve.requests.map(({ retryOf }) => retryOf))
+  const names = modelNames(model)
+  const { improve } = model
+  return runs.filter(({ status, steeringOf }) => status !== "queued" || steeringOf != null).toReversed().flatMap((run): ChatHistoryMessage[] => {
+    const annotation = [runModel(run, names), run.control === "stop" ? "Stopping…" : run.control === "cancel" ? "Cancelling…"
+      : run.outcome === "stopped" ? "Stopped" : run.outcome === "cancelled" ? "Cancelled" : undefined].filter(Boolean).join(" · ")
+    const actions = run.outcome === "stopped" ? [
+      ...(task.complete ? [] : [control(run, "start", "Resume", improve.queueMutation, h)]),
+      control(run, "cancel", "Cancel", improve.queueMutation, h),
+    ] : []
+    return [
+      { id: `prompt-${run.id}`, role: "user", text: run.prompt,
+        ...(annotation === "" ? {} : { annotation }),
+        ...(run.control !== null ? {} : { turnState: run.status !== "done" ? "running" : run.outcome === "interrupted" ? "interrupted" : null }),
+        ...(actions.length === 0 ? {} : { actions }),
+      },
+      ...(run.detail === null ? [] : [{
+        id: `reply-${run.id}`, role: "assistant" as const, text: run.detail,
+        ...(run.outcome !== "failed" || task.complete || allRetried.has(run.id) ? {} : { actions: [h.button([
+          h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.retrying !== null || improve.queueMutation),
+          h.OnClick(Message.ClickedRetryImprovement({ id: run.id })),
+        ], [improve.retrying === run.id ? "Queuing…" : "Retry"])] }),
+      }]),
+    ]
+  })
+}
+
+const intake = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const { improve, settings } = model
+  return h.section([h.Key("new-improvement"), h.Class("panel tasks__group"), h.AriaLabel("New improvement")], [
+    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["New improvement"])]),
+    chatComposer({
+      target: "improve", settings, selection: improve.model, text: improve.prompt, rows: 4,
+      label: "What should change?", placeholder: "What should change?", busy: improve.sending,
+      onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
+      submitLabel: improve.sending ? "Queuing…" : "Queue improvement",
+      beforeInput: improve.project === null ? [] : [
+        h.div([h.Class("improve__project")], [
+          h.p([], [h.strong([], [`Project access · ${improve.project.name}`]), h.code([], [improve.project.directory])]),
+          h.button([
+            h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.sending), h.OnClick(Message.RemovedImproveProject()),
+          ], ["Remove project"]),
+        ]),
+      ],
+      feedback: improve.sendError === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [improve.sendError])],
+    }, h),
+  ])
+}
+
+const queue = (
+  rows: readonly Improvement[], tasksByChat: ReadonlyMap<string, ImproveTask>, model: Model, h: HtmlBuilder<Message>,
+): Html => {
+  if (rows.length === 0) return null
+  const { improve } = model
+  const names = modelNames(model)
+  return h.section([h.Key("improve-queue"), h.Class("panel tasks__group"), h.AriaLabelledBy("improve-queue-heading")], [
+    h.div([h.Class("panel__heading tasks__heading")], [h.h2([h.Id("improve-queue-heading"), h.Class("panel__title")], ["Improve queue"])]),
+    h.ul([h.Class("tasks__list"), h.Role("list")], rows.map((run, index) => {
+      const task = run.chatId == null ? undefined : tasksByChat.get(run.chatId)
+      const title = task?.title ?? run.title ?? run.prompt
+      const move = (label: string, glyph: string, target: number | undefined) => h.button([
+        h.Class("button button--compact"), h.Type("button"), h.AriaLabel(`Move ${title} ${label}`),
+        h.Disabled(target === undefined || improve.queueMutation), h.OnClick(Message.MovedImprovement({ id: run.id, target: target ?? run.id })),
+      ], [glyph])
+      return h.li([
+        h.Key(String(run.id)), h.Class(`tasks__task tasks__queue-row improve__queue-row${improve.dropTarget === run.id ? " improve__queue-row--target" : ""}`),
+        ...(rows.length < 2 ? [] : [
+          h.AllowDrop(), h.OnDragEnter(Message.EnteredImprovementDropTarget({ id: run.id })),
+          h.OnDragLeave(Message.LeftImprovementDropTarget({ id: run.id })), h.OnDrop(Message.DroppedImprovement({ target: run.id })),
+        ]),
+      ], [
+        ...(rows.length < 2 ? [] : [h.span([
+          h.Class("improve__queue-grip"), h.Draggable(!improve.queueMutation), h.AriaHidden(true),
+          h.OnDragStart(Message.DraggedImprovement({ id: run.id })), h.OnDragEnd(Message.EndedImprovementDrag()),
+        ], ["⠿"])]),
+        h.button([
+          h.Class("tasks__task-button"), h.Type("button"), h.Disabled(task === undefined),
+          h.OnClick(Message.OpenedImprove({ id: task?.id ?? "", ...(run.chatId == null ? {} : { chatId: run.chatId }) })),
+        ], [
+          h.span([h.Class("tasks__task-title"), h.Title(run.prompt)], [run.title ?? run.prompt]),
+          h.span([h.Class("tasks__queue-state")], [runModel(run, names) ?? "Queued"]),
+        ]),
+        ...(rows.length < 2 ? [] : [move("up", "↑", rows[index - 1]?.id), move("down", "↓", rows[index + 1]?.id)]),
+        control(run, "cancel", "Cancel", improve.queueMutation, h),
+      ])
+    })),
+  ])
+}
+
+const improvementThread = (
+  model: Model, task: ImproveTask, chat: ImproveTask["chats"][number], taskRuns: readonly Improvement[], selected: Selected, h: HtmlBuilder<Message>,
+): Html => {
+  const { improve, settings } = model
+  const runs = taskRuns.filter(({ chatId }) => chatId === chat.id)
+  const waiting = queuedImprovements(runs)
+  const names = modelNames(model)
+  const running = runs.find(({ status }) => status === "running")
+  const busy = improve.sending || improve.queueMutation
+  const status = improveTaskStatus(task, taskRuns)
+  const active = taskRuns.some(({ status }) => status !== "done")
+  const tabs = task.chats.map((entry) => [entry.id, chatName(task, entry)] as const)
+  const rename = (target: "task" | "chat", text: string) => h.button([
+    h.Type("button"), h.Class("button button--compact"), h.Disabled(busy), h.AriaExpanded(selected.titleEditor?.target === target),
+    h.OnClick(Message.OpenedImproveTitle({ target, text })),
+  ], [target === "task" ? "Rename improvement" : "Rename chat"])
+  return h.section([h.Key(task.id), h.Class("panel thread"), h.AriaLabelledBy("improve-thread-title")], [
+    h.header([h.Class("thread__header")], [
+      h.div([h.Class("thread__toolbar")], [
+        h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Improve navigation")], [
+          h.button([h.Type("button"), h.Class("button button--compact"), h.Disabled(busy), h.OnClick(Message.ClosedImprove())], ["Back"]),
+          h.button([
+            h.Type("button"), h.Class("button button--compact tasks__toggle-list"), h.AriaExpanded(selected.listOpen),
+            h.AriaControls("improve-list"), h.OnClick(Message.ToggledImproveList()),
+          ], ["Improve"]),
+        ]),
+        rename("task", task.title),
       ]),
-      h.div([h.Class("improve-run__detail")], [
-        h.p([h.Class("improve-run__meta")], [
-          `Run #${run.id} · ${new Date(run.queuedAt).toLocaleString()}`,
+      h.h1([h.Class("thread__title"), h.Id("improve-thread-title")], [task.title]),
+      ...(task.project === null ? [] : [h.p([h.Class("thread__project"), h.Title(task.project.directory)], [`Project · ${task.project.name}`])]),
+      h.div([h.Class("thread__toolbar")], [
+        taskStatusTag(status, h, true),
+        h.div([h.Class("thread__actions")], [
+          ...(running === undefined ? [] : [control(running, "stop", "Stop", busy || running.control !== null, h)]),
+          h.button([
+            h.Type("button"), h.Class("button button--compact"), h.Disabled(busy || !task.complete && active),
+            h.OnClick(Message.ChangedImproveTask({ change: { action: "complete", value: !task.complete } })),
+          ], [task.complete ? "Reopen" : "Mark complete"]),
         ]),
-        ...(run.retryOf === null ? [] : [
-          h.p([h.Class("improve-run__meta")], [`Retry of run #${run.retryOf}`]),
+      ]),
+      h.div([h.Class("thread__chat-controls")], [
+        ...chatTabs({
+          id: chat.id, options: tabs, busy, canCreate: !task.complete, creating: false, label: "Improve chats",
+          onCreate: Message.ClickedNewImproveChat(), onSelect: (chatId) => Message.OpenedImprove({ id: task.id, chatId }),
+        }, h),
+        rename("chat", chatName(task, chat)),
+        ...(selected.titleEditor === null ? [] : [
+          h.form([h.Class("thread__title-editor"), h.OnSubmit(Message.SubmittedImproveTitle())], [
+            h.input([
+              h.Class("task-field__control"), h.Type("text"), h.AriaLabel(selected.titleEditor.target === "task" ? "Improvement title" : "Chat title"),
+              h.Value(selected.titleEditor.text), h.Maxlength(160), h.Required(true), h.Disabled(busy),
+              h.OnInput((text) => Message.ChangedImproveTitle({ text })),
+            ]),
+            h.button([h.Type("submit"), h.Class("button button--compact"), h.Disabled(busy)], ["Save title"]),
+            h.button([h.Type("button"), h.Class("button button--compact"), h.OnClick(Message.ClosedImproveTitle()), h.Disabled(busy)], ["Cancel"]),
+          ]),
         ]),
-        ...(run.project == null ? [] : [
-          h.p([h.Class("improve-run__meta")], [`Project · ${run.project.name} · `, h.code([], [run.project.directory])]),
-        ]),
-        h.p([h.Class("improve-run__text")], [run.prompt]),
-        ...(run.detail === null ? [] : [h.p([h.Class("improve-run__result")], [run.detail])]),
-        ...(run.sessionId === null ? [] : [
-          h.p([h.Class("improve-run__meta")], ["OpenCode session ", h.code([], [run.sessionId])]),
-        ]),
+        ...(chat.context === null ? [] : [h.details([h.Key(chat.id), h.Class("thread__context")], [
+          h.summary([h.Class("thread__context-toggle")], ["Chat context"]),
+          h.div([h.Class("thread__context-scroll")], [h.dl([h.Class("thread__context-content")], [
+            h.dt([], ["Original improvement"]), h.dd([], [chat.context.description]),
+            ...chat.context.summaries.flatMap(({ chatId, summary }) => [
+              h.dt([h.Key(`${chatId}-title`)], [`${tabs.find(([id]) => id === chatId)?.[1] ?? "Earlier chat"} summary`]),
+              h.dd([h.Key(chatId)], [summary]),
+            ]),
+          ])]),
+        ])]),
       ]),
     ]),
-    ...(queue === undefined ? [] : [
-      h.div([h.Class("improve-run__controls")], [
-        ...(movable ? [move("up", "↑", queue.up), move("down", "↓", queue.down)] : []),
-        ...(run.status === "running" ? [control("stop", "Stop", run.control !== null)] : []),
-        ...(status === "stopped" ? [control("start", "Start")] : []),
-        control("cancel", "Cancel", run.control === "cancel"),
+    chatHistory(chat.id, "ready", runHistory(runs, task, model, h), Message.RefreshImprove(), h),
+    chatComposer({
+      target: "improve-chat", settings, selection: chat.model, text: selected.reply, rows: 3, label: "Message",
+      placeholder: task.complete ? "Reopen this improvement to send a message." : "Write a message…",
+      busy, inputDisabled: task.complete, submitDisabled: task.complete, delivery: model.chatPreferences,
+      submitLabel: improve.sending ? "Sending…" : chatDeliveryLabels[model.chatPreferences.delivery],
+      onInput: (text) => Message.ChangedImproveReply({ text }),
+      onSubmit: Message.SubmittedImproveReply({ delivery: model.chatPreferences.delivery }),
+      onAlternateSubmit: Message.SubmittedImproveReply({ delivery: alternateChatDelivery(model.chatPreferences.delivery) }),
+      beforeInput: queuedMessageList(waiting.map((run) => ({
+        id: run.id, text: run.prompt, delivery: run.delivery, locked: run.sessionId !== null, annotation: runModel(run, names),
+      })), {
+        disabled: busy, editDisabled: selected.reply.trim() !== "", dragged: improve.draggedId, target: improve.dropTarget,
+        onTarget: (id) => Message.EnteredImprovementDropTarget({ id }), onLeave: (id) => Message.LeftImprovementDropTarget({ id }),
+        onDrop: (target) => Message.DroppedImproveInput({ target }), onDrag: (id) => Message.DraggedImprovement({ id }),
+        onDragEnd: Message.EndedImprovementDrag(), onMove: (id, target) => Message.MovedImproveInput({ id, target }),
+        onChange: (id, action) => Message.ChangedImproveInput({ id, action }),
+        onCancel: (id) => Message.ClickedImprovementControl({ id, action: "cancel" }),
+      }, h),
+      feedback: [improve.sendError, improve.queueError, improve.retryError].flatMap((error) => error === null ? [] : [
+        h.p([h.Class("workspace__error"), h.Role("alert")], [error]),
       ]),
-    ]),
-    ...(status !== "failed" || hasRetry ? [] : [
-      h.button([
-        h.Class("button button--compact improve-run__retry"),
-        h.Type("button"),
-        h.AriaLabel(`Retry run #${run.id}`),
-        h.Disabled(retrying !== null),
-        h.OnClick(Message.ClickedRetryImprovement({ id: run.id })),
-      ], [retrying === run.id ? "Queuing…" : "Retry"]),
+    }, h),
+    h.div([h.Class("thread__usage-bar")], [
+      chatUsageView({ chatId: chat.id, model: chat.model, usage: selected.usage, loadState: "ready" }, settings, h, "improve-chat"),
+      providerUsageView(model, "chat", effectiveComposerModel(settings, "improve-chat", chat.model), h),
     ]),
   ])
 }
 
-export const improveView = ({ improve, settings }: Model, h: HtmlBuilder<Message>): Html => {
-  const empty = improve.loaded ? "No finished runs yet." : improve.loadFailed ? "History unavailable." : "Loading history…"
-  const retried = new Set(improve.requests.map((run) => run.retryOf))
-  const queued = queuedImprovements(improve.requests)
-  const running = improve.requests.filter((run) => run.status === "running")
-  const stopped = improve.requests.filter((run) => run.outcome === "stopped")
-  const history = improve.requests.filter((run) => run.status === "done" && run.outcome !== "stopped")
-  const modelNames = new Map(settings.data?.catalog.models.map(({ id, providerID, providerName, name }) =>
-    [modelKey(providerID, id), `${providerName} · ${name}`] as const))
-  const queueControls = { busy: improve.queueMutation, draggedId: improve.draggedId, dropTarget: improve.dropTarget }
-  return h.main([h.Key("improve"), h.Class("app__page workspace improve")], [
-    h.div([h.Class("workspace__heading")], [
-      h.div([], [
-        h.h1([h.Class("workspace__title")], ["Improve"]),
-        h.p([h.Class("workspace__description")], ["Send OpenCode work to update this checkout of the Svipper task graph app."]),
-      ]),
-    ]),
-    h.div([h.Class("improve__grid")], [
-      h.section([h.Class("panel"), h.AriaLabel("New improvement")], [
-        h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["New request"])]),
-        chatComposer({
-          target: "improve", settings, selection: improve.model, text: improve.prompt, rows: 7,
-          label: "What should change?", placeholder: "What should change?", busy: improve.sending,
-          onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
-          submitLabel: improve.sending ? "Queuing…" : "Queue request",
-          beforeInput: improve.project === null ? [] : [
-            h.div([h.Class("improve__project")], [
-              h.p([], [h.strong([], [`Project access · ${improve.project.name}`]), h.code([], [improve.project.directory])]),
-              h.button([
-                h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.sending), h.OnClick(Message.RemovedImproveProject()),
-              ], ["Remove project"]),
-            ]),
-          ],
-          feedback: improve.sendError === null ? [] : [
-            h.p([h.Class("improve__error"), h.Role("alert")], [improve.sendError]),
-          ],
-        }, h),
-      ]),
-      h.div([h.Class("improve__runs")], [
-        h.section([h.Class("panel"), h.AriaLabel("Improve queue")], [
-          h.div([h.Class("panel__heading")], [
-            h.h2([h.Class("panel__title")], ["Queue"]),
-            h.button([
-              h.Class("button button--compact"),
-              h.Type("button"),
-              h.Disabled(improve.loading || improve.sending || improve.queueMutation),
-              h.OnClick(Message.RefreshImprove()),
-            ], ["Refresh"]),
-          ]),
-          ...(improve.loadFailed ? [
-            h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], ["Could not refresh Improve runs."]),
-          ] : []),
-          ...(improve.queueError === null ? [] : [
-            h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], [improve.queueError]),
-          ]),
-          running.length + queued.length + stopped.length === 0
-            ? h.p([h.Class("improve__empty"), h.Role("status")], [
-              improve.loaded ? "No active runs." : improve.loadFailed ? "Queue unavailable." : "Loading queue…",
-            ])
-            : h.div([], [
-              ...running.map((run) => runView(run, modelNames, false, null, h, queueControls)),
-              ...queued.map((run, index) => runView(run, modelNames, false, null, h, {
-                ...queueControls,
-                up: queued[index - 1]?.id,
-                down: queued[index + 1]?.id,
-              })),
-              ...stopped.map((run) => runView(run, modelNames, false, null, h, queueControls)),
-            ]),
-        ]),
-        h.section([h.Class("panel"), h.AriaLabel("Improvement history")], [
-          h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Run history"])]),
-          ...(improve.retryError === null ? [] : [
-            h.p([h.Class("improve__error improve__error--history"), h.Role("alert")], [improve.retryError]),
-          ]),
-          history.length === 0
-            ? h.p([h.Class("improve__empty"), h.Role("status")], [empty])
-            : h.div([h.Class("improve__history")], history.map((run) =>
-              runView(run, modelNames, retried.has(run.id), improve.retrying, h))),
-        ]),
-      ]),
-    ]),
-  ])
+export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const { improve } = model
+  const tasksByChat = new Map(improve.tasks.flatMap((task) => task.chats.map(({ id }) => [id, task] as const)))
+  const byTask = Map.groupBy(improve.requests, ({ chatId }) => chatId == null ? undefined : tasksByChat.get(chatId)?.id)
+  const sections = Map.groupBy(improve.tasks.map((task) => ({
+    task, status: improveTaskStatus(task, byTask.get(task.id) ?? []),
+  })), ({ status }) => sectionByStatus[status])
+  const { selected } = improve
+  const task = improve.tasks.find(({ id }) => id === selected?.taskId)
+  const chat = task?.chats.find(({ id }) => id === selected?.chatId)
+  const conversation = selected !== null && task !== undefined && chat !== undefined
+    ? [improvementThread(model, task, chat, byTask.get(task.id) ?? [], selected, h)] : undefined
+  const groups = [
+    ...(conversation === undefined ? [intake(model, h), queue(queuedImprovements(improve.requests), tasksByChat, model, h)] : []),
+    ...(improve.loadFailed ? [h.div([h.Class("workspace__error tasks__load-error")], [
+      h.span([h.Role("alert")], ["Could not load improvements."]),
+      h.button([h.Type("button"), h.Class("button button--compact"), h.OnClick(Message.RefreshImprove())], ["Retry"]),
+    ])] : []),
+    ...(!improve.loaded && !improve.loadFailed ? [h.p([h.Class("tasks__loading"), h.Role("status")], ["Loading improvements…"])] : []),
+    ...(conversation === undefined && improve.queueError !== null ? [h.p([h.Class("workspace__error"), h.Role("alert")], [improve.queueError])] : []),
+    ...(improve.loaded ? chatSections.map(({ id, label }) => chatGroup(
+      `improve-${id}`, label, (sections.get(id) ?? []).map(({ task, status }) => {
+        const runs = byTask.get(task.id) ?? []
+        const latest = improveActiveChat(task, runs)
+        const open = (chatId?: string) => Message.OpenedImprove(chatId === undefined ? { id: task.id } : { id: task.id, chatId })
+        if (conversation !== undefined) return chatSidebarRow(task.id, task.title, selected?.taskId === task.id, open(), h)
+        const queued = status === "in_progress" && !runs.some(({ status }) => status === "running")
+        return chatOverview({
+          id: task.id, title: task.title, activeLabel: latest === undefined ? "—" : chatName(task, latest),
+          chats: task.chats.map((entry) => ({ id: entry.id, label: chatName(task, entry), onOpen: open(entry.id) })),
+          expanded: improve.expanded.includes(task.id), status: queued ? statusTag("Queued", "neutral", h) : taskStatusTag(status, h),
+          onOpen: open(latest?.id), onToggle: Message.ToggledImproveChats({ id: task.id }),
+        }, h)
+      }), "improvement", h,
+    )) : []),
+  ]
+  return chatWorkspace({
+    id: "improve", title: "Improve", listLabel: "Improvement list", groups, onToggleList: Message.ToggledImproveList(),
+    ...(conversation === undefined ? {} : { conversation, listOpen: selected?.listOpen ?? false, slide: selected?.slide ?? false }),
+  }, h)
 }
