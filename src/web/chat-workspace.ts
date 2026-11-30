@@ -15,6 +15,9 @@ type Workspace = {
   readonly title: string
   readonly listLabel: string
   readonly groups: readonly Html[]
+  readonly query: string
+  readonly searchLabel: string
+  readonly onSearch: (query: string) => Message
   readonly conversation?: readonly Html[]
   readonly listOpen?: boolean
   readonly slide?: boolean
@@ -31,13 +34,16 @@ export const chatWorkspace = (workspace: Workspace, h: HtmlBuilder<Message>): Ht
     h.AriaLabel(workspace.title),
   ], [
     h.section([h.Class("tasks__sidebar"), h.Id(`${workspace.id}-list`), h.AriaLabel(workspace.listLabel)], [
-      ...(open ? [h.div([h.Class("tasks__sidebar-heading")], [
-        h.h2([h.Class("panel__title")], [workspace.title]),
-        h.button([
+      h.div([h.Class("tasks__sidebar-controls")], [
+        h.input([
+          h.Class("task-field__control tasks__search"), h.Type("search"), h.AriaLabel(workspace.searchLabel),
+          h.Placeholder(workspace.searchLabel), h.Value(workspace.query), h.OnInput(workspace.onSearch),
+        ]),
+        ...(open ? [h.button([
           h.Class("button button--compact tasks__close-list"), h.Type("button"), h.AriaLabel(`Close ${workspace.listLabel.toLowerCase()}`),
           h.OnClick(workspace.onToggleList, { focusSelector: ".tasks__toggle-list" }),
-        ], ["×"]),
-      ])] : []),
+        ], ["×"])] : []),
+      ]),
       h.div([h.Key("chat-groups"), h.Class("tasks__groups"), h.Tabindex(0)], [
         h.div([h.Class("tasks__groups-content")], workspace.groups),
       ]),
@@ -64,7 +70,8 @@ type ChatOverview = {
   readonly id: string
   readonly title: string
   readonly activeLabel: string
-  readonly chats: readonly { readonly id: string; readonly label: string; readonly onOpen: Message }[]
+  readonly chats: readonly { readonly id: string; readonly label: string; readonly active: boolean; readonly onOpen: Message }[]
+  readonly active: boolean
   readonly expanded: boolean
   readonly status: Html
   readonly onToggle: Message
@@ -81,7 +88,8 @@ export const chatOverview = (row: ChatOverview, h: HtmlBuilder<Message>): Html =
         ...(row.expanded ? [h.AriaControls(subChatsId)] : []), h.OnClick(row.onToggle),
       ], [h.span([h.Class("tasks__expander-icon"), h.AriaHidden(true)], ["›"])]),
       h.button([
-        h.Class("tasks__task-button tasks__task-button--overview"), h.Type("button"), h.Title(row.title), h.OnClick(row.onOpen),
+        h.Class("tasks__task-button tasks__task-button--overview"), h.Type("button"), h.Title(row.title),
+        ...(row.active ? [h.AriaCurrent("true")] : []), h.OnClick(row.onOpen),
       ], [
         h.span([h.Class("tasks__task-title")], [row.title]),
         h.span([h.Class("tasks__last-chat"), h.Title(row.activeLabel)], [row.activeLabel]),
@@ -90,19 +98,19 @@ export const chatOverview = (row: ChatOverview, h: HtmlBuilder<Message>): Html =
     ]),
     ...(row.expanded ? [h.ul([h.Id(subChatsId), h.Class("tasks__sub-chats"), h.Role("list"), h.AriaLabel(`Chats for ${row.title}`)],
       row.chats.map((chat) => h.li([h.Key(chat.id)], [
-        h.button([h.Class("tasks__task-button tasks__task-button--sub-chat"), h.Type("button"), h.OnClick(chat.onOpen)], [chat.label]),
+        h.button([
+          h.Class("tasks__task-button tasks__task-button--sub-chat"), h.Type("button"), h.Title(chat.label),
+          ...(chat.active ? [h.AriaCurrent("true")] : []), h.OnClick(chat.onOpen),
+        ], [h.span([h.Class("tasks__task-title")], [chat.label])]),
       ])),
     )] : []),
   ])
 }
 
-export const chatSidebarRow = (id: string, title: string, active: boolean, open: Message, h: HtmlBuilder<Message>) =>
-  h.li([h.Key(id), h.Class("tasks__task")], [
-    h.button([
-      h.Class("tasks__task-button"), h.Type("button"), h.Title(title),
-      ...(active ? [h.AriaCurrent("true")] : []), h.OnClick(open),
-    ], [
-      h.span([h.Class("tasks__task-title")], [title]),
-      h.span([h.Class("tasks__task-arrow"), h.AriaHidden(true)], ["›"]),
-    ]),
-  ])
+export const chatListFilter = (query: string) => {
+  const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean)
+  return (fields: readonly string[]) => {
+    const text = fields.join(" ").toLowerCase()
+    return terms.every((term) => text.includes(term))
+  }
+}

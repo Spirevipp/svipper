@@ -1,10 +1,10 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task, TaskChatActivity } from "../api"
-import { chatGroup, chatOverview, chatSections, chatSidebarRow, chatWorkspace } from "./chat-workspace"
+import { chatGroup, chatListFilter, chatOverview, chatSections, chatWorkspace } from "./chat-workspace"
 import { graphChatExpansion } from "./graph-chat-transition"
 import { Message, type Model } from "./model"
-import { taskStatusTag } from "./status-tag"
+import { taskStatusLabel, taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { chatLabel, chatModeLabels, threadView } from "./thread-view"
 
@@ -18,30 +18,39 @@ const sectionByStatus = {
 } satisfies Record<Task["status"], (typeof chatSections)[number]["id"]>
 
 const taskOverview = (
-  task: Task, status: Task["status"], chats: readonly TaskChatActivity[], expanded: boolean, h: HtmlBuilder<Message>,
+  task: Task, status: Task["status"], chats: readonly TaskChatActivity[], expanded: boolean, active: boolean,
+  selectedChatId: string | null, h: HtmlBuilder<Message>,
 ) => {
   const lastActive = chats.reduce((active, chat, index) =>
     active < 0 || chat.lastActivityAt >= chats[active]!.lastActivityAt ? index : active, -1)
   const activeChat = chats[lastActive]
   const activeLabel = activeChat === undefined ? "—" : chatLabel(activeChat, lastActive, task)
   return chatOverview({
-    id: task.id, title: task.title, activeLabel, expanded, status: taskStatusTag(status, h),
+    id: task.id, title: task.title, activeLabel, expanded, active, status: taskStatusTag(status, h),
     onToggle: Message.ToggledTaskChats({ id: task.id }),
-    onOpen: Message.SelectedTask(activeChat === undefined ? { id: task.id } : { id: task.id, chatId: activeChat.id }),
+    onOpen: Message.SelectedTask(active || activeChat === undefined ? { id: task.id } : { id: task.id, chatId: activeChat.id }),
     chats: chats.map((chat, index) => ({
-      id: chat.id, label: chatLabel(chat, index, task), onOpen: Message.SelectedTask({ id: task.id, chatId: chat.id }),
+      id: chat.id, label: chatLabel(chat, index, task), active: active && chat.id === selectedChatId,
+      onOpen: Message.SelectedTask({ id: task.id, chatId: chat.id }),
     })),
   }, h)
 }
 
 export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Message>): Html => {
   const byId = new Map(model.tasks.map((task) => [task.id, task]))
-  const tasksBySection = Map.groupBy(model.tasks.map((task) => ({
-    task, status: taskStatus(task, unmetPrerequisites(task, byId).length > 0),
-  })), ({ status }) => sectionByStatus[status])
+  const { query } = model.taskList
+  const filtering = query.trim() !== ""
+  const matches = chatListFilter(query)
+  const chatsByTask = Map.groupBy(model.taskList.activity, ({ taskId }) => taskId)
+  const tasksBySection = Map.groupBy(model.tasks.flatMap((task) => {
+    const status = taskStatus(task, unmetPrerequisites(task, byId).length > 0)
+    const section = chatSections.find(({ id }) => id === sectionByStatus[status])
+    const chats = chatsByTask.get(task.id) ?? []
+    return !filtering || matches([task.title, task.description, taskStatusLabel(status), section?.label ?? "", ...task.tags,
+      ...chats.map((chat, index) => chatLabel(chat, index, task))]) ? [{ task, status }] : []
+  }), ({ status }) => sectionByStatus[status])
   const showSections = model.loadState === "ready" || model.tasks.length > 0
   const { thread } = model
-  const chatsByTask = Map.groupBy(model.taskList.activity, ({ taskId }) => taskId)
   const queuedChats = model.taskList.activity.filter(({ running, queuedInputs, taskId }) =>
     byId.has(taskId) && (running || (queuedInputs ?? 0) > 0)).sort((a, b) =>
     Number(b.running ?? false) - Number(a.running ?? false) || (a.queuePosition ?? 0) - (b.queuePosition ?? 0))
@@ -96,15 +105,18 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
         ])
       })),
     ])]),
-    ...(showSections ? chatSections.map(({ id, label }) => chatGroup(
-      `tasks-${id}`, label, (tasksBySection.get(id) ?? []).map(({ task, status }) =>
-        thread === null ? taskOverview(task, status, chatsByTask.get(task.id) ?? [], expandedTasks.has(task.id), h)
-          : chatSidebarRow(task.id, task.title, task.id === thread.taskId, Message.SelectedTask({ id: task.id }), h),
-      ), "task", h,
+    ...(showSections && filtering && tasksBySection.size === 0 ? [
+      h.p([h.Key("task-search-empty"), h.Class("tasks__loading"), h.Role("status")], ["No matching tasks."]),
+    ] : []),
+    ...(showSections ? chatSections.filter(({ id }) => !filtering || tasksBySection.has(id)).map(({ id, label }) => chatGroup(
+      `tasks-${id}`, label, (tasksBySection.get(id) ?? []).map(({ task, status }) => taskOverview(
+        task, status, chatsByTask.get(task.id) ?? [], expandedTasks.has(task.id), task.id === thread?.taskId, thread?.chatId ?? null, h,
+      )), "task", h,
     )) : []),
   ]
   return chatWorkspace({
     id: "tasks", title: "Tasks", listLabel: "Task list", groups, onToggleList: Message.ToggledTaskList(),
+    query, searchLabel: "Search tasks", onSearch: (query) => Message.ChangedTaskSearch({ query }),
     ...(thread === null ? {} : {
       listOpen: thread.listOpen, slide: thread.entrance === "slide", expanding: origin !== null, withDetails: editor !== null,
       conversation: [

@@ -5,13 +5,13 @@ import { chatComposer, effectiveComposerModel, newConversationForm } from "./cha
 import { alternateChatDelivery, chatDeliveryLabels } from "./chat-preferences"
 import { queuedMessageList } from "./chat-queue-view"
 import { chatHistory, chatTabs, type ChatHistoryMessage } from "./chat-thread"
-import { chatGroup, chatOverview, chatSections, chatSidebarRow, chatWorkspace } from "./chat-workspace"
+import { chatGroup, chatListFilter, chatOverview, chatSections, chatWorkspace } from "./chat-workspace"
 import { chatUsageView } from "./chat-usage-view"
 import { improveActiveChat, improveTaskStatus, queuedImprovements } from "./improve"
 import { Message, type Model } from "./model"
 import { providerUsageView } from "./provider-usage-view"
 import { modelKey } from "./settings-model"
-import { statusTag, taskStatusTag } from "./status-tag"
+import { statusTag, taskStatusLabel, taskStatusTag } from "./status-tag"
 
 type Selected = NonNullable<Model["improve"]["selected"]>
 
@@ -226,9 +226,17 @@ export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { improve } = model
   const tasksByChat = new Map(improve.tasks.flatMap((task) => task.chats.map(({ id }) => [id, task] as const)))
   const byTask = Map.groupBy(improve.requests, ({ chatId }) => chatId == null ? undefined : tasksByChat.get(chatId)?.id)
-  const sections = Map.groupBy(improve.tasks.map((task) => ({
-    task, status: improveTaskStatus(task, byTask.get(task.id) ?? []),
-  })), ({ status }) => sectionByStatus[status])
+  const { query } = improve
+  const filtering = query.trim() !== ""
+  const matches = chatListFilter(query)
+  const sections = Map.groupBy(improve.tasks.flatMap((task) => {
+    const runs = byTask.get(task.id) ?? []
+    const status = improveTaskStatus(task, runs)
+    const queued = status === "in_progress" && !runs.some(({ status }) => status === "running")
+    const section = improveSections.find(({ id }) => id === sectionByStatus[status])
+    return !filtering || matches([task.title, task.description, queued ? "Queued" : taskStatusLabel(status),
+      section?.label ?? "", ...task.chats.map((chat) => chatName(task, chat))]) ? [{ task, status, queued }] : []
+  }), ({ status }) => sectionByStatus[status])
   const { selected } = improve
   const task = improve.tasks.find(({ id }) => id === selected?.taskId)
   const chat = task?.chats.find(({ id }) => id === selected?.chatId)
@@ -242,24 +250,29 @@ export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
     ])] : []),
     ...(!improve.loaded && !improve.loadFailed ? [h.p([h.Class("tasks__loading"), h.Role("status")], ["Loading improvements…"])] : []),
     ...(conversation === undefined && improve.queueError !== null ? [h.p([h.Class("workspace__error"), h.Role("alert")], [improve.queueError])] : []),
-    ...(improve.loaded ? improveSections.map(({ id, label }) => chatGroup(
-      `improve-${id}`, label, (sections.get(id) ?? []).map(({ task, status }) => {
+    ...(improve.loaded && filtering && sections.size === 0 ? [
+      h.p([h.Key("improve-search-empty"), h.Class("tasks__loading"), h.Role("status")], ["No matching improvements."]),
+    ] : []),
+    ...(improve.loaded ? improveSections.filter(({ id }) => !filtering || sections.has(id)).map(({ id, label }) => chatGroup(
+      `improve-${id}`, label, (sections.get(id) ?? []).map(({ task, status, queued }) => {
         const runs = byTask.get(task.id) ?? []
         const latest = improveActiveChat(task, runs)
         const open = (chatId?: string) => Message.OpenedImprove(chatId === undefined ? { id: task.id } : { id: task.id, chatId })
-        if (conversation !== undefined) return chatSidebarRow(task.id, task.title, selected?.taskId === task.id, open(), h)
-        const queued = status === "in_progress" && !runs.some(({ status }) => status === "running")
+        const active = selected?.taskId === task.id
         return chatOverview({
-          id: task.id, title: task.title, activeLabel: latest === undefined ? "—" : chatName(task, latest),
-          chats: task.chats.map((entry) => ({ id: entry.id, label: chatName(task, entry), onOpen: open(entry.id) })),
+          id: task.id, title: task.title, activeLabel: latest === undefined ? "—" : chatName(task, latest), active,
+          chats: task.chats.map((entry) => ({
+            id: entry.id, label: chatName(task, entry), active: active && selected.chatId === entry.id, onOpen: open(entry.id),
+          })),
           expanded: improve.expanded.includes(task.id), status: queued ? statusTag("Queued", "neutral", h) : taskStatusTag(status, h),
-          onOpen: open(latest?.id), onToggle: Message.ToggledImproveChats({ id: task.id }),
+          onOpen: open(active ? selected.chatId : latest?.id), onToggle: Message.ToggledImproveChats({ id: task.id }),
         }, h)
       }), "improvement", h,
     )) : []),
   ]
   return chatWorkspace({
     id: "improve", title: "Improve", listLabel: "Improvement list", groups, onToggleList: Message.ToggledImproveList(),
+    query, searchLabel: "Search improvements", onSearch: (query) => Message.ChangedImproveSearch({ query }),
     ...(conversation === undefined ? {} : { conversation, listOpen: selected?.listOpen ?? false, slide: selected?.slide ?? false }),
   }, h)
 }

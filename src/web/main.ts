@@ -182,7 +182,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
   const model: Model = {
     theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     navigation: { path: location.path, position: location.position ?? 0, pending: null, error: null },
-    taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
+    taskList: { query: "", activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
     dirty: false, taskAction: "idle", error: null,
@@ -199,7 +199,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
       model: improveModel,
       project: null,
       requests: [], prompt: "", requestId: null, sending: false, loading: false, loadVersion: 0,
-      tasks: [], selected: null, expanded: [], usageVersion: 0,
+      query: "", tasks: [], selected: null, expanded: [], usageVersion: 0,
       loaded: false, loadFailed: false, sendError: null, retrying: null, retryError: null,
       queueMutation: false, queueError: null, draggedId: null, dropTarget: null,
     },
@@ -875,6 +875,7 @@ const updateModel = (model: Model, message: Message) =>
         ...model.improve, selected: { ...selected, listOpen: !selected.listOpen, slide: false },
       } } }
     },
+    ChangedImproveSearch: ({ query }) => ({ model: { ...model, improve: { ...model.improve, query } } }),
     ToggledImproveChats: ({ id }) => ({
       model: { ...model, improve: { ...model.improve, expanded: model.improve.expanded.includes(id)
         ? model.improve.expanded.filter((taskId) => taskId !== id) : [...model.improve.expanded, id] } },
@@ -1118,6 +1119,7 @@ const updateModel = (model: Model, message: Message) =>
         ? { model, commands: [MeasureGraphChatOrigin({ id })] }
         : openThread(model, id, { chatId })
     },
+    ChangedTaskSearch: ({ query }) => ({ model: { ...model, taskList: { ...model.taskList, query } } }),
     ToggledTaskChats: ({ id }) => {
       const { taskList } = model
       const expandedTaskIds = taskList.expandedTaskIds.includes(id)

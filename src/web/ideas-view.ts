@@ -299,7 +299,7 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
     h.Class("task-field__control ideas__search"), h.Type("search"), h.AriaLabel("Search Ideas"),
     h.Placeholder("Search Ideas"), h.Value(ideas.query), h.OnInput((query) => Message.ChangedIdeaSearch({ query })),
   ])
-  return h.main([h.Key("ideas"), h.Class(`app__page workspace ideas${kanban ? " ideas--kanban" : ""}`), h.AriaLabel("Ideas")], [
+  return h.main([h.Key("ideas"), h.Class(`app__page workspace ideas${kanban ? " ideas--kanban" : split ? " ideas--split" : ""}`), h.AriaLabel("Ideas")], [
     h.div([h.Class("ideas__toolbar")], [
       h.h1([h.Class("workspace__title")], ["Ideas"]),
       ...(hasDetail ? ideas.editor !== null ? [] : [h.button([
@@ -338,8 +338,10 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
           kanban ? h.div([h.Key("kanban"), h.Class("ideas__kanban")], [search, kanbanBoard(h, ideas, shown)])
             : h.section([h.Key("list"), h.Class("panel ideas__list"), h.AriaLabel("Ideas list")], [
               search,
-              ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.selected, ideas.editor !== null),
-              ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.selected, ideas.editor !== null),
+              h.div([h.Class("ideas__list-scrollport"), h.Tabindex(0)], [
+                ideaGroup(h, "Open", shown.filter(({ status }) => !isClosedIdea(status)), ideas.selected, ideas.editor !== null),
+                ideaGroup(h, "Closed", shown.filter(({ status }) => isClosedIdea(status)), ideas.selected, ideas.editor !== null),
+              ]),
             ]),
           ...(!hasDetail && preview !== undefined && ideas.preview !== null ? [ideaPreview(h, preview, ideas.preview.pinned)] : []),
         ]),

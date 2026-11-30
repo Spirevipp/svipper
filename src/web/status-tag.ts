@@ -17,6 +17,8 @@ const taskStatuses = {
   done: { label: "Complete", tone: "complete" },
 } satisfies Record<Task["status"], { label: string; tone: StatusTone }>
 
+export const taskStatusLabel = (status: Task["status"]) => taskStatuses[status].label
+
 export const taskStatusTag = (status: Task["status"], h: HtmlBuilder<Message>, live = false) => {
   const { label, tone } = taskStatuses[status]
   return statusTag(label, tone, h, live)

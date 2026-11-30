@@ -121,6 +121,7 @@ const NewThreadState = Schema.Struct({
 })
 
 const ImproveModel = Schema.Struct({
+  query: Schema.String,
   model: ChatModel,
   project: Schema.NullOr(ProjectTarget),
   requests: Schema.Array(Improvement),
@@ -203,6 +204,7 @@ export const Model = Schema.Struct({
   }),
   tasks: Schema.Array(Task),
   taskList: Schema.Struct({
+    query: Schema.String,
     activity: Schema.Array(TaskChatActivity),
     expandedTaskIds: Schema.Array(TaskId),
     loadState: LoadState,
@@ -307,6 +309,7 @@ export const Message = defineMessageUnion({
   OpenedImprove: { id: TaskId, chatId: Schema.optionalKey(TaskId) },
   ClosedImprove: {},
   ToggledImproveList: {},
+  ChangedImproveSearch: { query: Schema.String },
   ToggledImproveChats: { id: TaskId },
   ClickedNewImproveChat: {},
   ChangedImproveTask: { change: ImproveTaskChange },
@@ -358,6 +361,7 @@ export const Message = defineMessageUnion({
   ClickedGraphTask: { id: TaskId },
   DismissedGraphTaskPreview: { id: TaskId },
   SelectedTask: { id: TaskId, chatId: Schema.optionalKey(TaskId) },
+  ChangedTaskSearch: { query: Schema.String },
   ToggledTaskChats: { id: TaskId },
   FollowingNewMessages: {},
   RetriedChatActivity: {},
