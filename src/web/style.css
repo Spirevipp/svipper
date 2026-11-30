@@ -1,22 +1,43 @@
 .page {
   font-family: system-ui, sans-serif;
   font-synthesis: none;
+  color-scheme: dark;
+  --control-hover: #777fa9;
+  --surface: #212335;
+  --scrollbar-thumb: color-mix(in srgb, var(--control-hover) 78%, var(--surface));
   background: #15161e;
+}
+
+.page:has(.app--light) {
+  color-scheme: light;
+  --control-hover: #747a9e;
+  --surface: #fafaff;
 }
 
 .page__body { margin: 0; }
 
+::-webkit-scrollbar { width: 0.55rem; height: 0.55rem; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  background: var(--scrollbar-thumb) padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--control-hover); }
+::-webkit-scrollbar-button { display: none; }
+@supports not selector(::-webkit-scrollbar) {
+  .page { scrollbar-color: var(--scrollbar-thumb) transparent; }
+  :where(.page, .page *) { scrollbar-width: thin; }
+}
+
 .app {
-  color-scheme: dark;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text: #e0e5ff;
   --background: #15161e;
   --muted: #a9b1d6;
   --line: #333652;
   --control-border: #414868;
-  --control-hover: #777fa9;
   --dropdown-shadow: rgb(0 0 0 / 36%);
-  --surface: #212335;
   --inset: #1a1b26;
   --hover: #2b2e46;
   --tab-press-tint: white 20%;
@@ -43,15 +64,12 @@
 }
 
 .app--light {
-  color-scheme: light;
   --text: #303247;
   --background: #eff1f5;
   --muted: #5c5f77;
   --line: #d5d8e5;
   --control-border: #bbbed1;
-  --control-hover: #747a9e;
   --dropdown-shadow: rgb(45 51 76 / 20%);
-  --surface: #fafaff;
   --inset: #e8ebf4;
   --hover: #ebeafb;
   --tab-press-tint: black 10%;
@@ -830,6 +848,7 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
+.thread__chat-strip::-webkit-scrollbar { display: none; }
 .thread__chat-titles { display: flex; gap: 0.25rem; width: max-content; min-width: 100%; }
 .thread__chat-title, .thread__new-chat { flex: none; white-space: nowrap; }
 .thread__chat-title { border-color: transparent; background: transparent; color: var(--muted); }
@@ -890,20 +909,6 @@
   background: var(--inset);
 }
 .thread__history:focus-visible { outline-offset: -3px; }
-.thread__history::-webkit-scrollbar { width: 0.65rem; }
-.thread__history::-webkit-scrollbar-track {
-  border-inline-start: 1px solid var(--line);
-  background: var(--surface);
-}
-.thread__history::-webkit-scrollbar-thumb {
-  border: 2px solid var(--surface);
-  border-radius: 1rem;
-  background: var(--control-border);
-}
-.thread__history::-webkit-scrollbar-thumb:hover { background: var(--control-hover); }
-@supports not selector(::-webkit-scrollbar) {
-  .thread__history { scrollbar-width: thin; scrollbar-color: var(--control-border) var(--surface); }
-}
 .thread__history-content { display: flex; flex: none; flex-direction: column; min-height: 100%; }
 .thread__history-content > .thread__empty { margin-block-start: auto; }
 .thread__messages {
@@ -998,8 +1003,6 @@
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--control-border) var(--inset);
 }
 .connections__empty { margin: 0; padding: 1rem 0.5rem; color: var(--muted); font-size: 0.875rem; }
 .connections__cards {
@@ -1224,9 +1227,6 @@
 .dropdown:enabled { cursor: pointer; }
 .dropdown:enabled:hover { border-color: var(--control-hover); }
 .dropdown__icon-trigger { display: none; }
-.dropdown, .search-select {
-  --dropdown-scroll-thumb: color-mix(in srgb, var(--control-hover) 78%, var(--surface));
-}
 
 .search-select { min-width: 0; max-width: 100%; }
 .search-select__trigger {
@@ -1291,18 +1291,6 @@
   padding: 0;
   list-style: none;
 }
-.search-select__list::-webkit-scrollbar { width: 0.55rem; }
-.search-select__list::-webkit-scrollbar-track { background: transparent; }
-.search-select__list::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 1rem;
-  background: var(--dropdown-scroll-thumb) padding-box;
-}
-.search-select__list::-webkit-scrollbar-thumb:hover { background-color: var(--control-hover); }
-.search-select__list::-webkit-scrollbar-button { display: none; }
-@supports not selector(::-webkit-scrollbar) {
-  .search-select__list { scrollbar-width: thin; scrollbar-color: var(--dropdown-scroll-thumb) transparent; }
-}
 .search-select__option {
   display: flex;
   justify-content: space-between;
@@ -1360,7 +1348,7 @@
     font-weight: 500;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: var(--dropdown-scroll-thumb) transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
     opacity: 0;
     translate: 0 -0.25rem;
     pointer-events: none;
