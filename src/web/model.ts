@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ApiTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   OpenCodeGoUsage, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
@@ -131,6 +131,9 @@ export const Model = Schema.Struct({
     connection: Schema.NullOr(Schema.String), data: Schema.NullOr(OpenCodeGoUsage), version: Schema.Int,
     loading: Schema.Boolean, failed: Schema.Boolean,
   }),
+  apiUsage: Schema.Struct({
+    data: Schema.NullOr(ApiTokenUsage), loading: Schema.Boolean, failed: Schema.Boolean,
+  }),
   chatPreferences: ChatPreferences,
   editingChatShortcut: Schema.NullOr(ChatShortcutRole),
   chatShortcutError: Schema.NullOr(Schema.String),
@@ -188,6 +191,9 @@ export const Message = defineMessageUnion({
   RefreshGoUsage: {},
   ReceivedGoUsage: { version: Schema.Int, data: Schema.NullOr(OpenCodeGoUsage) },
   FailedGoUsage: { version: Schema.Int },
+  RefreshApiUsage: {},
+  ReceivedApiUsage: { data: ApiTokenUsage },
+  FailedApiUsage: {},
   SelectedSettingsSection: { section: SettingsSection },
   RevealedSettingsSection: {},
   SelectedDefaultChatDelivery: { delivery: ChatDelivery },

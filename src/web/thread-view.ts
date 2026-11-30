@@ -12,7 +12,7 @@ import { canStartInProject, selectedThreadProject } from "./projects"
 import { searchSelect } from "./search-select"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { subscriptionUsageView } from "./subscription-usage-view"
+import { providerUsageView } from "./subscription-usage-view"
 import { toggleSwitch } from "./toggle-switch"
 
 const relationLabels = {
@@ -385,7 +385,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
     }, h),
     ...(thread.loadState !== "ready" ? [] : [h.div([h.Class("thread__usage-bar")], [
       chatUsageView(thread, model.settings, h),
-      subscriptionUsageView(model, "chat", effectiveComposerModel(model.settings, "chat", thread.model), h),
+      providerUsageView(model, "chat", effectiveComposerModel(model.settings, "chat", thread.model), h),
     ])]),
   ])
 }

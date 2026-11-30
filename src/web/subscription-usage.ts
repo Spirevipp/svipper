@@ -23,10 +23,22 @@ export const FetchGoUsage = Command.define("FetchGoUsage", {
   ),
 })
 
+export const FetchApiUsage = Command.define("FetchApiUsage", {
+  messages: [Message.ReceivedApiUsage, Message.FailedApiUsage],
+  execute: BrowserApi.use((client) => client.chatUsage.apiTokens()).pipe(
+    Effect.timeout("8 seconds"), Effect.map((data) => Message.ReceivedApiUsage({ data })),
+    Effect.catch(() => Effect.succeed(Message.FailedApiUsage())),
+  ),
+})
+
 export const subscriptionUsageSubscriptions = Subscription.make<Model, Message>()((entry) => ({
   goUsage: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ goUsage }) => ({ active: goUsage.connection !== null }),
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("5 minutes").pipe(Stream.drop(1), Stream.map(Message.RefreshGoUsage)) : Stream.empty,
+  }),
+  apiUsage: entry({}, {
+    modelToDependencies: () => ({}),
+    dependenciesToStream: () => Stream.tick("30 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshApiUsage)),
   }),
 }))

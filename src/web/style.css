@@ -1396,6 +1396,12 @@
 .usage-tracker__window { display: grid; gap: 0.2rem; }
 .usage-tracker__window-line { display: flex; justify-content: space-between; gap: 0.5rem; }
 .usage-tracker__meter { width: 100%; height: 0.45rem; accent-color: var(--selection); }
+.usage-tracker__totals { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.65rem; margin: 0; }
+.usage-tracker__totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.usage-tracker__models { display: grid; gap: 0.25rem; margin: 0; padding: 0.4rem 0 0; list-style: none; border-top: 1px solid var(--line); }
+.usage-tracker__models li { overflow-wrap: anywhere; }
+.usage-tracker__token-count { flex: none; font-variant-numeric: tabular-nums; }
+.usage-tracker__refresh { align-self: flex-start; }
 @media (pointer: coarse) {
   .hover-dropdown__disclosure { width: 2rem; }
 }

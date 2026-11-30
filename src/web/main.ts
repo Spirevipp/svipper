@@ -19,7 +19,7 @@ import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selec
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
-import { FetchGoUsage, goConnectionKey } from "./subscription-usage"
+import { FetchApiUsage, FetchGoUsage, goConnectionKey } from "./subscription-usage"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
 import { ChangeChatQueue, ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchChatUsage, FetchTaskChat, FocusChatDraft, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
@@ -177,6 +177,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     settings: initialSettings,
     settingsSection: "all",
     goUsage: { connection: null, data: null, version: 0, loading: false, failed: false },
+    apiUsage: { data: null, loading: true, failed: false },
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
     execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
     projects: { data: null, loading: false, saving: false, error: null, name: "", path: "", preferred: preferredProject },
@@ -194,7 +195,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
   const improve = refreshImprovements(activity.model)
   return {
     model: improve.model,
-    commands: [FetchTasks({ background: false }), ...settings.commands, ...activity.commands, ...(improve.commands ?? [])],
+    commands: [FetchTasks({ background: false }), FetchApiUsage(), ...settings.commands, ...activity.commands, ...(improve.commands ?? [])],
   }
 }
 
@@ -262,6 +263,11 @@ const refreshGoUsage = (model: Model) => {
     model: { ...model, goUsage: { ...goUsage, version, loading: true, failed: false } },
     commands: [FetchGoUsage({ version })],
   }
+}
+
+const refreshApiUsage = (model: Model) => model.apiUsage.loading ? { model, commands: [] } : {
+  model: { ...model, apiUsage: { ...model.apiUsage, loading: true, failed: false } },
+  commands: [FetchApiUsage()],
 }
 
 const changeChatQueue = (model: Model, change: ChatQueueChange) => {
@@ -430,6 +436,9 @@ export const update = (model: Model, message: Message) =>
       : { model: { ...model, goUsage: { ...model.goUsage, data, loading: false, failed: false } } },
     FailedGoUsage: ({ version }) => version !== model.goUsage.version ? { model }
       : { model: { ...model, goUsage: { ...model.goUsage, loading: false, failed: true } } },
+    RefreshApiUsage: () => refreshApiUsage(model),
+    ReceivedApiUsage: ({ data }) => ({ model: { ...model, apiUsage: { data, loading: false, failed: false } } }),
+    FailedApiUsage: () => ({ model: { ...model, apiUsage: { ...model.apiUsage, loading: false, failed: true } } }),
     SelectedSettingsSection: ({ section }) => section === model.settingsSection ? { model } : {
       model: { ...model, settingsSection: section, editingChatShortcut: null, chatShortcutError: null },
       commands: [RevealSettingsSection()],
@@ -979,12 +988,15 @@ export const update = (model: Model, message: Message) =>
       const finished = (thread.turnState === "running" || thread.turnState === "queued")
         && conversation.turnState !== "running" && conversation.turnState !== "queued"
       const usage = !background || finished ? refreshChatUsage(next, finished) : { model: next, commands: [] }
-      const commands = [...usage.commands, ...(background ? [] : [RevealTaskChat()])]
+      const providerUsage = finished ? refreshApiUsage(usage.model) : { model: usage.model, commands: [] }
+      const commands = [
+        ...usage.commands, ...providerUsage.commands, ...(background ? [] : [RevealTaskChat()]),
+      ]
       if (conversation.turnState === "model_unavailable" && thread.turnState !== "model_unavailable") {
-        const refreshed = refreshModelCatalog(usage.model)
+        const refreshed = refreshModelCatalog(providerUsage.model)
         return { ...refreshed, commands: [...(refreshed.commands ?? []), ...commands] }
       }
-      return { model: usage.model, commands }
+      return { model: providerUsage.model, commands }
     },
     RevealedTaskChat: () => ({ model }),
     FailedToLoadTaskChat: ({ version, background }) => model.thread === null || version !== model.threadVersion

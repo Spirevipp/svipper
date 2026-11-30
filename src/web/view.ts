@@ -10,7 +10,7 @@ import { hoverDropdown } from "./hover-dropdown"
 import { Message, Page, type Draft, type Model } from "./model"
 import { searchSelect } from "./search-select"
 import { settingsView } from "./settings-view"
-import { subscriptionUsageView } from "./subscription-usage-view"
+import { providerUsageView } from "./subscription-usage-view"
 import { TrackTabIndicator } from "./tab-indicator"
 import { priorityLabels, taskStatus } from "./task-status"
 import { tasksView } from "./tasks-view"
@@ -377,7 +377,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         h.div([h.Class("app__header-inner")], [
           h.div([h.Class("app__identity")], [
             h.span([h.Class("app__brand")], ["Svipper"]),
-            subscriptionUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h),
+            providerUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h),
           ]),
           h.div([h.Class("app__header-controls")], [
             h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.map((page) =>
