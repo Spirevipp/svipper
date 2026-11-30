@@ -3,12 +3,13 @@ import { defineMessageUnion } from "foldkit/message"
 
 import {
   ChatGptAuthorization, ChatGptStatus, CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
-  openAiProviderId, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, OpenCodeSettings,
+  openAiProviderId, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, OpenCodeSettings, PipelineJob, PipelineModels,
 } from "../api"
 
 export const SettingsModel = Schema.Struct({
   data: Schema.NullOr(OpenCodeSettings),
   draft: OpenCodeDefaults,
+  pipelineDraft: PipelineModels,
   connectionFilters: Schema.Struct({ added: Schema.String, available: Schema.String }),
   expandedConnection: Schema.NullOr(Schema.String),
   confirmingConnectionRemoval: Schema.NullOr(OpenCodeRemovalTarget),
@@ -28,7 +29,7 @@ export const SettingsModel = Schema.Struct({
 export type SettingsModel = typeof SettingsModel.Type
 
 export const initialSettings: SettingsModel = {
-  data: null, draft: { model: null }, busy: false, polling: false,
+  data: null, draft: { model: null }, pipelineDraft: [], busy: false, polling: false,
   connectionFilters: { added: "", available: "" }, expandedConnection: null, confirmingConnectionRemoval: null,
   connectionErrors: {}, connectionPickerOpen: false, credentialImport: null,
   authorization: null, notice: null, error: null,
@@ -41,6 +42,9 @@ export const SettingsMessage = defineMessageUnion({
   SelectedVariant: { variant: Schema.String },
   Saved: { defaults: OpenCodeDefaults },
   SubmitDefaults: {},
+  ChangedPipelineSelection: { job: PipelineJob, field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
+  SubmitPipelineModels: {},
+  SavedPipelineModels: { models: PipelineModels },
   MountedConnections: {},
   OpenedConnectionPicker: {},
   ClosedConnectionPicker: {},
@@ -98,3 +102,14 @@ export const sameDefaults = (left: OpenCodeDefaults, right: OpenCodeDefaults) =>
   left.model?.providerID === right.model?.providerID
   && left.model?.id === right.model?.id
   && left.model?.variant === right.model?.variant
+
+export const pipelineSelection = (model: SettingsModel, job: PipelineJob) =>
+  (model.pipelineDraft.find((entry) => entry.job === job) ?? model.data?.pipelineModels.find((entry) => entry.job === job))?.model ?? null
+
+export const canSavePipelineModels = (model: SettingsModel) => {
+  if (model.busy || model.data === null || model.pipelineDraft.length === 0) return false
+  const models = selectableModels(model)
+  return model.pipelineDraft.every(({ model: selection }) => selection === null ||
+    models.some(({ id, providerID, variants }) => id === selection.id && providerID === selection.providerID &&
+      (selection.variant === null || variants.includes(selection.variant))))
+}

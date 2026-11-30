@@ -237,6 +237,13 @@ export type CredentialImportResult = typeof CredentialImportResult.Type
 export const OpenCodeDefaults = Schema.Struct({ model: Schema.NullOr(OpenCodeModel) })
 export type OpenCodeDefaults = typeof OpenCodeDefaults.Type
 
+export const PipelineJob = Schema.Literals(["new_task", "task_title", "chat_title", "improve_title", "task_summary"])
+export type PipelineJob = typeof PipelineJob.Type
+export const PipelineModels = Schema.Array(Schema.Struct({ job: PipelineJob, model: ChatModel })).check(
+  Schema.makeFilter((entries) => new Set(entries.map(({ job }) => job)).size === entries.length || "Use one model selection per job"),
+)
+export type PipelineModels = typeof PipelineModels.Type
+
 export const ChatGptAuthorization = Schema.Struct({
   id: OpenCodeId,
   url: Schema.String,
@@ -276,6 +283,7 @@ export type OpenCodeCatalog = typeof OpenCodeCatalog.Type
 
 export const OpenCodeSettings = Schema.Struct({
   defaults: OpenCodeDefaults,
+  pipelineModels: PipelineModels,
   catalog: OpenCodeCatalog,
   addedProviders: Schema.Array(OpenCodeId),
   disabledProviders: Schema.Array(OpenCodeId),
@@ -439,6 +447,12 @@ export const Api = HttpApi.make("Svipper").add(
       headers: SettingsIntent,
       payload: OpenCodeDefaults,
       success: OpenCodeDefaults,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.put("savePipelineModels", "/api/settings/pipeline-models", {
+      headers: SettingsIntent,
+      payload: PipelineModels,
+      success: PipelineModels,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
     }),
     HttpApiEndpoint.post("connectKey", "/api/settings/key", {

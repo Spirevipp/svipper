@@ -5,12 +5,13 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import type { PipelineModels } from "./api"
 import { databaseLayer } from "./db"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { hasOpenCodeModel } from "./opencode-host"
 import { OpenCodeDefaultsStore } from "./services"
 
-test("Improve model and reasoning defaults survive reopening SQLite and can be reset", async () => {
+test("model defaults and independent pipeline selections survive reopening SQLite and can be reset", async () => {
   const folder = await mkdtemp(join(tmpdir(), "svipper-settings-test-"))
   try {
     const filename = join(folder, "settings.sqlite")
@@ -20,8 +21,20 @@ test("Improve model and reasoning defaults survive reopening SQLite and can be r
       Effect.provide(BunServices.layer),
     ))
     const defaults = { model: { providerID: "provider", id: "coder", variant: "high" } }
+    const pipeline = [
+      { job: "chat_title", model: { providerID: "fast", id: "shared-id", variant: "low" } },
+      { job: "task_summary", model: { providerID: "other", id: "shared-id", variant: "high" } },
+    ] as const satisfies PipelineModels
     expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual({ model: null })
+    expect(await run(OpenCodeDefaultsStore.use((store) => store.pipelineModels))).toEqual([])
     await run(OpenCodeDefaultsStore.use((store) => store.write(defaults)))
+    await run(OpenCodeDefaultsStore.use((store) => store.writePipelineModels(pipeline)))
+    expect(await run(OpenCodeDefaultsStore.use((store) => store.pipelineModels))).toEqual(pipeline)
+    const updatedSummary = { job: "task_summary", model: { providerID: "other", id: "shared-id", variant: null } } as const
+    await run(OpenCodeDefaultsStore.use((store) => store.writePipelineModels([updatedSummary])))
+    expect(await run(OpenCodeDefaultsStore.use((store) => store.pipelineModels))).toEqual([pipeline[0], updatedSummary])
+    await run(OpenCodeDefaultsStore.use((store) => store.writePipelineModels([{ job: "chat_title", model: null }])))
+    expect(await run(OpenCodeDefaultsStore.use((store) => store.pipelineModels))).toEqual([updatedSummary])
     expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual(defaults)
     await run(OpenCodeDefaultsStore.use((store) => store.write({ model: null })))
     expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual({ model: null })

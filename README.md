@@ -59,11 +59,13 @@ Report completion when the agent has stopped. Completion can be retried for the 
 
 Start a task and its first chat in **New**, or use **New chat** inside a task to start a separate conversation. The composer starts with the values from **Settings → Model defaults**. Each chat saves its own model and reasoning level. Changes apply to the next turn in the same session. The model picker shows enabled providers, and reasoning levels appear when the model offers them.
 
-Before a new task or chat starts, Svipper prepares its metadata with the Settings model default. New tasks get a title and a short description saved for the Graph preview. A chat within a task gets a focused title from its first message. Use **Rename task** or **Rename chat** to set a title or request **Regenerate title**. If the model can't generate a title, Svipper can start with a title derived from the prompt. Failed regeneration preserves the existing title.
+Before a new task or chat starts, Svipper prepares its metadata. New tasks get a title and a short description saved for the Graph preview. A chat within a task gets a focused title from its first message. Use **Rename task** or **Rename chat** to set a title or request **Regenerate title**. If the model can't generate a title, Svipper can start with a title derived from the prompt. Failed regeneration preserves the existing title.
 
 The first message opens the OpenCode session with the task description and the prior chat summaries captured when the chat was created. For chats without a saved summary, Svipper includes an excerpt from the latest agent reply. A follow-up also gets the saved summary of its source task, refreshed when there is newer history. Marking a task complete saves an updated summary. A source task can see its completed children's handoffs and receives them as context on its next turn.
 
 Svipper saves pending metadata work in SQLite so it can resume after a restart. Metadata generation uses text-only OpenCode calls and version-controlled templates under `prompts/metadata/` and `prompts/fragments/`.
+
+Under **Settings → Pipeline models**, choose a product-wide model and supported reasoning level for each automatic job, including Improve titles and task handoffs. Each job can use a different enabled provider. **Use Settings default** inherits the model and reasoning from **Model defaults**. Svipper reads the selection when the job runs. If a saved model becomes unavailable, the job uses its usual metadata fallback. The work session uses the model chosen in its composer.
 
 The web server processes messages in the background and saves replies in the chat. OpenCode stores its session history in `.data/opencode.sqlite`, and Svipper links each chat to that session in `.data/svipper.sqlite`. A queued message can run after a restart. If a running turn was interrupted, send a message to continue the same session.
 

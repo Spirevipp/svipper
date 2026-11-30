@@ -124,6 +124,7 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
     const defaults = yield* OpenCodeDefaultsStore
     const providers = yield* ProviderSettingsStore
     const settings = yield* OpenCodeSettingsService
+    const validate = yield* validateSelectedModel
     const handleSettings = <A, E>(operation: Effect.Effect<A, E>) => requireLocalRequest.pipe(
       Effect.andThen(operation.pipe(
         Effect.timeout("8 seconds"),
@@ -142,10 +143,16 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
     return handlers
       .handle("read", () => readOnly(Effect.all({
         defaults: defaults.read, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
+        pipelineModels: defaults.pipelineModels,
       })))
       .handle("save", ({ payload }) => handleSettings(settings.validate(payload).pipe(
         Effect.andThen(defaults.write(payload)),
       )))
+      .handle("savePipelineModels", ({ payload }) => handleSettings(
+        Effect.forEach(payload, ({ model }) => validate(model), { discard: true, concurrency: "unbounded" }).pipe(
+          Effect.andThen(defaults.writePipelineModels(payload)),
+        ),
+      ))
       .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
       .handle("addProvider", ({ params }) => handleSettings(settings.checkProvider(params.id).pipe(Effect.andThen(providers.add(params.id)))))
       .handle("setProviderVisibility", ({ params, payload }) => handleSettings(providers.setEnabled(params.id, payload.enabled)))

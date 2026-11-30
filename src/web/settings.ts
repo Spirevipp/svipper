@@ -1,10 +1,13 @@
 import { Effect, Schema, Stream } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 
-import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, openAiProviderId } from "../api"
+import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, openAiProviderId, PipelineModels } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
-import { connectionTargetId, modelKey, providerModelsVisible, sameDefaults, sameImportSelection, sameRemoval, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
+import {
+  canSavePipelineModels, connectionTargetId, modelKey, pipelineSelection, providerModelsVisible, sameDefaults, sameImportSelection, sameRemoval,
+  selectableModels, SettingsMessage, type SettingsModel,
+} from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 const intent = { "x-svipper-intent": "settings" } as const
@@ -34,6 +37,18 @@ const SaveDefaults = Command.define("SaveOpenCodeDefaults", {
   }).pipe(Effect.catch((error) => error instanceof InvalidOpenCodeSelection
     ? Effect.succeed(failed("That model or reasoning level is no longer available. Refresh the catalog."))
     : Effect.fail(error))), "Could not save the default model."),
+})
+
+const SavePipelineModels = Command.define("SavePipelineModels", {
+  args: { changes: PipelineModels },
+  messages: [Message.SettingsEvent],
+  execute: ({ changes }) => request(Effect.gen(function*() {
+    const client = yield* BrowserApi
+    const models = yield* client.settings.savePipelineModels({ payload: changes, headers: intent })
+    return emit(SettingsMessage.SavedPipelineModels({ models }))
+  }).pipe(Effect.catchTag("InvalidOpenCodeSelection", () =>
+    Effect.succeed(failed("A pipeline model or reasoning level is unavailable. Refresh and choose an enabled model.")),
+  )), "Could not save pipeline models. Try again."),
 })
 
 export const ConnectKey = Command.define("ConnectOpenCodeKey", {
@@ -190,6 +205,35 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
       model: {
         ...model, data: model.data === null ? null : { ...model.data, defaults },
         draft: defaults, busy: false, notice: "Defaults saved.", error: null,
+      },
+    }),
+    ChangedPipelineSelection: ({ job, field, value }) => {
+      if (model.busy || model.data === null) return { model }
+      const models = selectableModels(model)
+      const current = pipelineSelection(model, job)
+      let selection
+      if (field === "reasoning") {
+        if (current === null || (value !== "" && !models.some(({ id, providerID, variants }) =>
+          id === current.id && providerID === current.providerID && variants.includes(value)))) return { model }
+        selection = { ...current, variant: value || null }
+      } else {
+        const entry = models.find(({ id, providerID }) => modelKey(providerID, id) === value)
+        if (value !== "" && entry === undefined) return { model }
+        selection = entry === undefined ? null : { id: entry.id, providerID: entry.providerID, variant: null }
+      }
+      const saved = model.data.pipelineModels.find((entry) => entry.job === job)?.model ?? null
+      const pipelineDraft = model.pipelineDraft.filter((entry) => entry.job !== job)
+      if (!sameDefaults({ model: selection }, { model: saved })) pipelineDraft.push({ job, model: selection })
+      return { model: { ...model, pipelineDraft, notice: null, error: null } }
+    },
+    SubmitPipelineModels: () => canSavePipelineModels(model) ? {
+      model: { ...model, busy: true, notice: null, error: null },
+      commands: [SavePipelineModels({ changes: model.pipelineDraft })],
+    } : { model },
+    SavedPipelineModels: ({ models }) => ({
+      model: {
+        ...model, data: model.data === null ? null : { ...model.data, pipelineModels: models },
+        pipelineDraft: [], busy: false, notice: "Pipeline models saved.", error: null,
       },
     }),
     MountedConnections: () => ({ model }),

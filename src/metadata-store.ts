@@ -3,8 +3,8 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Clock, Effect } from "effect"
 
-import type { TaskHandoff } from "./api"
-import { improvements, metadataJobs, taskChats, tasks, threadMessages, type MetadataKind } from "./schema"
+import type { PipelineJob, TaskHandoff } from "./api"
+import { improvements, metadataJobs, taskChats, tasks, threadMessages } from "./schema"
 
 type Reader = Pick<EffectSQLiteBunDatabase, "select">
 type Job = typeof metadataJobs.$inferSelect
@@ -80,7 +80,7 @@ export const claimMetadata = (db: EffectSQLiteBunDatabase, scope: "tasks" | "imp
 }))
 
 export type MetadataInput = {
-  readonly kind: MetadataKind
+  readonly kind: PipelineJob
   readonly data: object
   readonly fallbackText?: string
   readonly throughMessageId?: number

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatTurnState, type ChatContext, type OpenCodeModel, type SavedTaskSummary } from "./api"
+import { ChatTurnState, PipelineJob, type ChatContext, type OpenCodeModel, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -102,13 +102,10 @@ export const improvements = sqliteTable("improvements", {
   check("improvements_valid_control", sql`${improvement.control} in ('stop', 'cancel')`),
 ])
 
-export const metadataKinds = ["new_task", "task_title", "chat_title", "improve_title", "task_summary"] as const
-export type MetadataKind = (typeof metadataKinds)[number]
-
 export const metadataJobs = sqliteTable("metadata_jobs", {
   id: integer().primaryKey({ autoIncrement: true }),
   key: text().notNull().unique(),
-  kind: text({ enum: metadataKinds }).notNull(),
+  kind: text({ enum: PipelineJob.literals }).notNull(),
   taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
   chatId: text("chat_id").references(() => taskChats.id, { onDelete: "cascade" }),
   improvementId: integer("improvement_id").references(() => improvements.id, { onDelete: "cascade" }),
@@ -130,6 +127,13 @@ export const opencodeSettings = sqliteTable("opencode_settings", {
 }, (settings) => [
   check("opencode_settings_singleton", sql`${settings.singleton} = 1`),
 ])
+
+export const pipelineModels = sqliteTable("pipeline_models", {
+  job: text({ enum: PipelineJob.literals }).primaryKey(),
+  providerID: text("provider_id").notNull(),
+  modelID: text("model_id").notNull(),
+  variant: text(),
+})
 
 export const opencodeAddedProviders = sqliteTable("opencode_added_providers", {
   id: text().primaryKey(),

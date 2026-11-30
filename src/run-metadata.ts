@@ -37,7 +37,8 @@ const generate = (root: string, { kind, data }: MetadataInput) => Effect.gen(fun
   const host = yield* OpenCodeHost
   const client = yield* host.open(root)
   yield* client.ready
-  const model = (yield* defaults.read).model ?? (yield* client.defaultModel)
+  const selection = (yield* defaults.pipelineModels).find(({ job }) => job === kind)?.model
+  const model = selection ?? (yield* defaults.read).model ?? (yield* client.defaultModel)
   if (model === null || (yield* providers.disabled).includes(model.providerID)
     || !hasOpenCodeModel(yield* client.models, model)) {
     return yield* new OpenCodeError({ cause: "No enabled metadata model is available" })
