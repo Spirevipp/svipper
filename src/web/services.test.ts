@@ -44,6 +44,21 @@ test("queue commands use an injected HTTP client and random source", async () =>
   assert.deepEqual(message, { _tag: "QueuedImprovement", request: queued })
 })
 
+test("an Improve reply failure identifies its chat separately from a new improvement", async () => {
+  const requestId = "00000000-0000-4000-8000-000000000000"
+  const chatId = "68998f74-88c2-4cb9-b8ee-5babc92d642c"
+  const api = apiLayer(() => new Response(null, { status: 503 }))
+  const random = Layer.succeed(SecureRandom.SecureRandom, SecureRandom.make((size) => new Uint8Array(size)))
+  for (const target of [{}, { chatId }] as const) {
+    const command = QueueImprovement({ prompt: "Try this change", requestId, model: null, ...target })
+    const message = await Effect.runPromise(command.effect.pipe(Effect.provide([api, random])))
+    assert.deepEqual(message, {
+      _tag: "FailedToQueueImprovement", requestId, ...target,
+      error: "Could not confirm submission. You can retry with the same prompt.",
+    })
+  }
+})
+
 test("saving an API key uses the injected input without a document", async () => {
   const key = "test-key"
   const api = apiLayer((request, url) => {

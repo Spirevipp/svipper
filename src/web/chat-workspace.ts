@@ -15,6 +15,7 @@ type Workspace = {
   readonly title: string
   readonly listLabel: string
   readonly groups: readonly Html[]
+  readonly intake?: Html
   readonly query: string
   readonly searchLabel: string
   readonly onSearch: (query: string) => Message
@@ -34,6 +35,7 @@ export const chatWorkspace = (workspace: Workspace, h: HtmlBuilder<Message>): Ht
     h.AriaLabel(workspace.title),
   ], [
     h.section([h.Class("tasks__sidebar"), h.Id(`${workspace.id}-list`), h.AriaLabel(workspace.listLabel)], [
+      ...(workspace.intake === undefined ? [] : [h.div([h.Key("intake"), h.Class("tasks__sidebar-intake")], [workspace.intake])]),
       h.div([h.Class("tasks__sidebar-controls")], [
         h.input([
           h.Class("task-field__control tasks__search"), h.Type("search"), h.AriaLabel(workspace.searchLabel),

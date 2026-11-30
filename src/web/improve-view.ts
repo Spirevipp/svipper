@@ -70,7 +70,7 @@ const intake = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { improve, settings } = model
   return newConversationForm({
     target: "improve", title: "New improvement", settings, selection: improve.model, text: improve.prompt,
-    busy: improve.sending, error: improve.sendError, submitLabel: "Queue improvement",
+    busy: improve.sending, submitDisabled: improve.queueMutation, error: improve.sendError, submitLabel: "Queue improvement",
     onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
     beforeInput: improve.project === null ? [] : [
       h.div([h.Class("improve__project")], [
@@ -211,7 +211,7 @@ const improvementThread = (
         onChange: (id, action) => Message.ChangedImproveInput({ id, action }),
         onCancel: (id) => Message.ClickedImprovementControl({ id, action: "cancel" }),
       }, h),
-      feedback: [improve.sendError, improve.queueError, improve.retryError].flatMap((error) => error === null ? [] : [
+      feedback: [selected.sendError, improve.queueError, improve.retryError].flatMap((error) => error === null ? [] : [
         h.p([h.Class("workspace__error"), h.Role("alert")], [error]),
       ]),
     }, h),
@@ -243,7 +243,7 @@ export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const conversation = selected !== null && task !== undefined && chat !== undefined
     ? [improvementThread(model, task, chat, byTask.get(task.id) ?? [], selected, h)] : undefined
   const groups = [
-    ...(conversation === undefined ? [intake(model, h), queue(queuedImprovements(improve.requests), tasksByChat, model, h)] : []),
+    ...(conversation === undefined ? [queue(queuedImprovements(improve.requests), tasksByChat, model, h)] : []),
     ...(improve.loadFailed ? [h.div([h.Class("workspace__error tasks__load-error")], [
       h.span([h.Role("alert")], ["Could not load improvements."]),
       h.button([h.Type("button"), h.Class("button button--compact"), h.OnClick(Message.RefreshImprove())], ["Retry"]),
@@ -271,7 +271,7 @@ export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
     )) : []),
   ]
   return chatWorkspace({
-    id: "improve", title: "Improve", listLabel: "Improvement list", groups, onToggleList: Message.ToggledImproveList(),
+    id: "improve", title: "Improve", listLabel: "Improvement list", groups, intake: intake(model, h), onToggleList: Message.ToggledImproveList(),
     query, searchLabel: "Search improvements", onSearch: (query) => Message.ChangedImproveSearch({ query }),
     ...(conversation === undefined ? {} : { conversation, listOpen: selected?.listOpen ?? false, slide: selected?.slide ?? false }),
   }, h)

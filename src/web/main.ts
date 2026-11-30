@@ -470,9 +470,9 @@ const openImprovement = (model: Model, taskId: string, chatId?: string) => {
     ...improve, selected: { ...improve.selected, listOpen: false },
   } }, commands: [] }
   return refreshImproveUsage({ ...model, improve: {
-    ...improve, requestId: null, sendError: null,
+    ...improve,
     selected: { taskId, chatId: chat.id, listOpen: false, slide: improve.selected === null, reply: "",
-      newChatId: null, titleEditor: null, usage: emptyImproveUsage },
+      requestId: null, sendError: null, newChatId: null, titleEditor: null, usage: emptyImproveUsage },
   } })
 }
 
@@ -480,7 +480,9 @@ const changeImproveTask = (model: Model, change: ImproveTaskChange) => {
   const { selected, queueMutation, sending } = model.improve
   if (selected === null || queueMutation || sending) return { model }
   const next = beginQueueChange(model)
-  return { model: change.action === "model" ? { ...next, improve: { ...next.improve, requestId: null } } : next,
+  return { model: change.action === "model" ? {
+    ...next, improve: { ...next.improve, selected: { ...selected, requestId: null, sendError: null } },
+  } : next,
     commands: [ChangeImproveTask({ taskId: selected.taskId, change })] }
 }
 
@@ -867,7 +869,7 @@ const updateModel = (model: Model, message: Message) =>
     OpenedImprove: ({ id, chatId }) => model.improve.sending || model.improve.queueMutation
       ? { model } : openImprovement(model, id, chatId),
     ClosedImprove: () => model.improve.sending || model.improve.queueMutation ? { model } : {
-      model: { ...model, improve: { ...model.improve, selected: null, requestId: null, sendError: null } },
+      model: { ...model, improve: { ...model.improve, selected: null } },
     },
     ToggledImproveList: () => {
       const { selected } = model.improve
@@ -883,7 +885,7 @@ const updateModel = (model: Model, message: Message) =>
     ChangedImproveReply: ({ text }) => {
       const { selected } = model.improve
       return selected === null || model.improve.sending ? { model } : { model: { ...model, improve: {
-        ...model.improve, requestId: null, sendError: null, selected: { ...selected, reply: text },
+        ...model.improve, selected: { ...selected, reply: text, requestId: null, sendError: null },
       } } }
     },
     ClickedNewImproveChat: () => {
@@ -928,14 +930,14 @@ const updateModel = (model: Model, message: Message) =>
     },
     SubmittedImproveReply: ({ delivery }) => {
       const { improve, settings } = model
-      const { selected, sending, queueMutation, requestId } = improve
+      const { selected, sending, queueMutation } = improve
       const task = improve.tasks.find(({ id }) => id === selected?.taskId)
       const chat = task?.chats.find(({ id }) => id === selected?.chatId)
       if (selected === null || task === undefined || chat === undefined || task.complete || sending || queueMutation || settings.busy
         || !canSubmitText(selected.reply) || !composerModelAvailable(settings, "improve-chat", chat.model)) return { model }
       return {
-        model: { ...model, improve: { ...improve, sending: true, sendError: null } },
-        commands: [QueueImprovement({ prompt: selected.reply, requestId, chatId: chat.id, delivery,
+        model: { ...model, improve: { ...improve, sending: true, selected: { ...selected, sendError: null } } },
+        commands: [QueueImprovement({ prompt: selected.reply, requestId: selected.requestId, chatId: chat.id, delivery,
           model: effectiveComposerModel(settings, "improve-chat", chat.model) })],
       }
     },
@@ -949,8 +951,7 @@ const updateModel = (model: Model, message: Message) =>
       const { selected } = model.improve
       const edited = edit !== undefined && selected?.chatId === edit.chatId
       return { model: { ...model, improve: { ...model.improve, ...workspace, queueMutation: false,
-        requestId: edit === undefined ? model.improve.requestId : null,
-        selected: edited ? { ...selected, reply: edit.text } : selected,
+        selected: edited ? { ...selected, reply: edit.text, requestId: null, sendError: null } : selected,
       } }, ...(edited && model.page === "improve" ? { commands: [FocusChatDraft()] } : {}) }
     },
     ToggledImproveUsage: ({ chatId, open }) => {
@@ -973,8 +974,9 @@ const updateModel = (model: Model, message: Message) =>
       }
     },
     SubmittedImprove: () => {
-      const { prompt, project, requestId, sending } = model.improve
-      if (sending || model.settings.busy || !canSubmitText(prompt) || !composerModelAvailable(model.settings, "improve", model.improve.model)) return { model }
+      const { prompt, project, requestId, sending, queueMutation } = model.improve
+      if (sending || queueMutation || model.settings.busy || !canSubmitText(prompt)
+        || !composerModelAvailable(model.settings, "improve", model.improve.model)) return { model }
       return {
         model: { ...model, improve: { ...model.improve, sending: true, sendError: null } },
         commands: [QueueImprovement({
@@ -1003,12 +1005,11 @@ const updateModel = (model: Model, message: Message) =>
       const next: Model = { ...model, improve: {
         ...improve,
         requests: [request, ...model.improve.requests.filter((previous) => previous.id !== request.id)],
-        ...(chatId === undefined ? { prompt: "", project: null } : {}),
-        selected: improve.selected?.chatId === chatId && improve.selected !== null ? { ...improve.selected, reply: "" } : improve.selected,
-        requestId: null,
+        ...(chatId === undefined ? { prompt: "", project: null, requestId: null, sendError: null } : {}),
+        selected: improve.selected !== null && improve.selected.chatId === chatId
+          ? { ...improve.selected, reply: "", requestId: null, sendError: null } : improve.selected,
         sending: false, loading: false, loadVersion: improve.loadVersion + 1,
         loaded: true,
-        sendError: null,
       } }
       if (chatId === undefined && request.chatId != null) {
         const task = { id: request.chatId, title: request.title ?? request.prompt.slice(0, 160), description: request.prompt,
@@ -1023,9 +1024,15 @@ const updateModel = (model: Model, message: Message) =>
       }
       return refreshImprovements(next)
     },
-    FailedToQueueImprovement: ({ requestId, error }) => ({
-      model: { ...model, improve: { ...model.improve, sending: false, requestId, sendError: error } },
-    }),
+    FailedToQueueImprovement: ({ requestId, error, chatId }) => {
+      const { improve } = model
+      const { selected } = improve
+      return { model: { ...model, improve: {
+        ...improve, sending: false,
+        ...(chatId === undefined ? { requestId, sendError: error } : {}),
+        selected: selected !== null && selected.chatId === chatId ? { ...selected, requestId, sendError: error } : selected,
+      } } }
+    },
     ClickedRetryImprovement: ({ id }) => model.improve.retrying !== null ? { model } : {
       model: { ...model, improve: { ...model.improve, retrying: id, retryError: null } },
       commands: [RetryImprovement({ id })],

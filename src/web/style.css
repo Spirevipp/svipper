@@ -665,6 +665,7 @@
   max-width: var(--workspace-sidebar-width);
   transform: translateX(0);
 }
+.tasks__sidebar-intake { flex: none; max-block-size: 65%; margin-block-end: 0.7rem; overflow: auto; }
 .tasks__sidebar-controls { display: flex; flex: none; gap: 0.5rem; padding-block-end: 0.7rem; }
 .tasks__search { flex: 1; min-width: 0; }
 .tasks__groups {
@@ -749,6 +750,8 @@
 }
 
 @container (max-width: 31rem) {
+  .tasks__sidebar-intake .new-conversation > .chat-composer { gap: 0.5rem; padding: 0.65rem; }
+  .tasks__sidebar-intake .chat-composer__input { height: 5rem; min-height: 4rem; }
   .tasks__task-button--overview { grid-template-columns: minmax(0, 1fr) auto; }
   .tasks__last-chat, .tasks__queue-state { display: none; }
 }

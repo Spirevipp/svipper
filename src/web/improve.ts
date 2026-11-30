@@ -43,7 +43,7 @@ export const QueueImprovement = Command.define("QueueImprovement", {
     }).pipe(
       Effect.timeout("10 seconds"),
       Effect.catch((error) => Effect.succeed(Message.FailedToQueueImprovement({
-        requestId: id,
+        requestId: id, ...(chatId === undefined ? {} : { chatId }),
         error: error instanceof ImprovementAlreadySubmitted
           ? "This request ID was already used with a different prompt or model. Edit the request and try again."
           : error instanceof InvalidOpenCodeSelection ? "That model or reasoning level is unavailable. Choose another model or level."

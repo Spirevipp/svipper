@@ -130,6 +130,7 @@ const ImproveModel = Schema.Struct({
   selected: Schema.NullOr(Schema.Struct({
     taskId: TaskId, chatId: TaskId, listOpen: Schema.Boolean, slide: Schema.Boolean, reply: Schema.String,
     newChatId: Schema.NullOr(TaskId),
+    requestId: Schema.NullOr(TaskId), sendError: Schema.NullOr(Schema.String),
     titleEditor: Schema.NullOr(Schema.Struct({ target: Schema.Literals(["task", "chat"]), text: Schema.String })),
     usage: UsageState,
   })),
@@ -336,7 +337,7 @@ export const Message = defineMessageUnion({
   ReceivedImprovements: { workspace: ImproveWorkspace, version: Schema.Int },
   FailedToLoadImprovements: { version: Schema.Int },
   QueuedImprovement: { request: Improvement, chatId: Schema.optionalKey(TaskId) },
-  FailedToQueueImprovement: { requestId: Schema.NullOr(TaskId), error: Schema.String },
+  FailedToQueueImprovement: { requestId: Schema.NullOr(TaskId), error: Schema.String, chatId: Schema.optionalKey(TaskId) },
   ClickedRetryImprovement: { id: Improvement.fields.id },
   RetriedImprovement: { request: Improvement },
   FailedToRetryImprovement: { error: Schema.String },
