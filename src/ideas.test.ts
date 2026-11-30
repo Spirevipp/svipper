@@ -124,3 +124,23 @@ test("different instances cannot overwrite the same Idea revision", () => fixtur
   expect(results.find((result) => result.status === "rejected")?.reason).toBeInstanceOf(IdeaError)
   expect((await files.scan(root)).ideas).toEqual(saved.map((result) => result.value))
 }))
+
+test("configured folders isolate numbered files and report their real file references", () => fixture(async (root, index) => {
+  const files = ideaFiles(index)
+  const project = join(root, "project")
+  const nested = join(project, "docs", "proposals")
+  const outside = join(root, "local-ideas")
+  await mkdir(project)
+
+  const original = await files.change(project, proposal)
+  const custom = await files.change(project, { ...proposal, title: "Nested board" }, nested)
+  const external = await files.change(project, { ...proposal, title: "External board" }, outside)
+
+  expect(custom.file).toBe(join("docs", "proposals", "0001.md"))
+  expect(external.file).toBe(join(outside, "0001.md"))
+  expect(await readFile(join(project, custom.file), "utf8")).toContain("Nested board")
+  expect(await readFile(external.file, "utf8")).toContain("External board")
+  expect((await files.scan(project, nested)).ideas).toEqual([custom])
+  expect((await files.scan(project, outside)).ideas).toEqual([external])
+  expect((await files.scan(project)).ideas).toEqual([original])
+}))

@@ -24,6 +24,7 @@ export class Projects extends Context.Service<Projects, {
   readonly read: Effect.Effect<ProjectSettings, ProjectError>
   readonly save: (edit: ProjectEdit) => Effect.Effect<ProjectSettings, ProjectError>
   readonly resolve: ResolveProject
+  readonly resolveIdeas: (name?: string) => Effect.Effect<{ project: ProjectTarget; ideasDirectory: string }, ProjectError>
 }>()("svipper/Projects") {}
 
 export const projectsLayer = (sourceDir: string) => Layer.effect(Projects, Effect.gen(function*() {
@@ -33,7 +34,7 @@ export const projectsLayer = (sourceDir: string) => Layer.effect(Projects, Effec
   const lock = yield* Semaphore.make(1)
   const config = readInstanceConfig(sourceDir).pipe(
     Effect.provide(context),
-    Effect.mapError(() => new ProjectError({ message: "Could not read the Svipper config files or SVIPPER_PROJECTS." })),
+    Effect.mapError(() => new ProjectError({ message: "Could not read the Svipper config files or environment settings." })),
   )
   const projectEntries = (instance: Effect.Success<typeof config>) => {
     const entries = new Map<string, Pick<ProjectFolder, "path" | "source">>()
@@ -54,25 +55,42 @@ export const projectsLayer = (sourceDir: string) => Layer.effect(Projects, Effec
   }).pipe(Effect.provide(context))
   const read = config.pipe(Effect.flatMap(settings))
 
+  const resolveProject = (instance: Effect.Success<typeof config>, name: string | undefined, selectionMessage: string) => Effect.gen(function*() {
+    const projects = projectEntries(instance)
+    const implicitSource = name === undefined && projects.size === 0
+    const selected = name ?? (projects.size === 1 ? projects.keys().next().value : undefined)
+    if (!implicitSource && selected === undefined) {
+      return yield* new ProjectError({ message: selectionMessage })
+    }
+    const entry = selected === undefined ? undefined : projects.get(selected)
+    if (!implicitSource && entry === undefined) {
+      return yield* new ProjectError({ message: "The selected project is no longer configured." })
+    }
+    const directory = yield* projectDirectory(entry === undefined ? sourceDir : path.resolve(instance.configDir, entry.path))
+    const label = selected ?? "Svipper"
+    if (directory === null) return yield* new ProjectError({ message: `The project folder for “${label}” is unavailable.` })
+    return { name: label, directory }
+  }).pipe(Effect.provide(context))
+
   return Projects.of({
     read,
-    resolve: (name) => Effect.gen(function*() {
+    resolve: (name) => config.pipe(Effect.flatMap((instance) => resolveProject(instance, name, "Choose the project folder for this task."))),
+    resolveIdeas: (name) => Effect.gen(function*() {
       const instance = yield* config
-      const projects = projectEntries(instance)
-      const implicitSource = name === undefined && projects.size === 0
-      const selected = name ?? (projects.size === 1 ? projects.keys().next().value : undefined)
-      if (!implicitSource && selected === undefined) {
-        return yield* new ProjectError({ message: "Choose the project folder for this task." })
+      const project = yield* resolveProject(instance, name, "Choose the project folder for Ideas.")
+      const ideasDirectory = path.resolve(project.directory, instance.ideasDir)
+      const relative = path.relative(project.directory, ideasDirectory)
+      if ((path.isAbsolute(instance.ideasDir) || relative === ".." || relative.startsWith(`..${path.sep}`))
+          && projectEntries(instance).size > 1) {
+        const { projects } = yield* settings(instance)
+        const duplicate = projects.find(({ directory }) =>
+          directory !== project.directory && path.resolve(directory, instance.ideasDir) === ideasDirectory)
+        if (duplicate !== undefined) {
+          return yield* new ProjectError({ message: `“${project.name}” and “${duplicate.name}” resolve to the same Ideas folder. Set ideasDir or SVIPPER_IDEAS_DIR to a path inside each project.` })
+        }
       }
-      const entry = selected === undefined ? undefined : projects.get(selected)
-      if (!implicitSource && entry === undefined) {
-        return yield* new ProjectError({ message: "The selected project is no longer configured." })
-      }
-      const directory = yield* projectDirectory(entry === undefined ? sourceDir : path.resolve(instance.configDir, entry.path))
-      const label = selected ?? "Svipper"
-      if (directory === null) return yield* new ProjectError({ message: `The project folder for “${label}” is unavailable.` })
-      return { name: label, directory }
-    }).pipe(Effect.provide(context)),
+      return { project, ideasDirectory }
+    }),
     save: ({ name, path: folder }) => lock.withPermit(Effect.gen(function*() {
       const instance = yield* config
       if (Object.hasOwn(instance.environmentProjects, name)) {

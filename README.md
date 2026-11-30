@@ -79,7 +79,9 @@ On first run, or from **Settings → Start setup**, connect an OpenCode provider
 
 ### Ideas
 
-Use **Ideas** to track proposals, assign work, and record outcomes for a project. The board uses the same project folders as **New**. When no project is configured, Svipper uses its source folder. Each board consists of Markdown files in that project's `ideas/` directory. Commit those files with the project to share them with others.
+Use **Ideas** to track proposals, assign work, and record outcomes for a project. The board uses the same project folders as **New**. When no project is configured, Svipper uses its source folder. By default, each board consists of Markdown files in that project's `ideas/` directory. Commit those files with the project to share them with others.
+
+Set `"ideasDir": "docs/ideas"` in `svipper.json` to use another folder. The same key in `svipper-override.json` takes precedence, and `SVIPPER_IDEAS_DIR` overrides both. Relative paths start at each project's root. An absolute path is useful for a single-project instance. Distinct projects need distinct Ideas directories. To keep using the same board after changing its location, move its Markdown files to the new folder. Refresh Ideas after changing a config file. Restart Svipper to apply an environment change.
 
 Svipper creates numbered files such as `ideas/0042.md`. Each has YAML front matter containing a title, status, creator, UTC creation and update timestamps, optional assignee, and references. The rest of the file is the Markdown description. For example:
 
@@ -99,7 +101,7 @@ Record a checkpoint before each batch so an interrupted import can resume.
 
 Open status values are `proposed` and `in_progress`. Closing uses `implemented`, `rejected`, or `superseded`, adds `closedAt` and `closedBy`, and can include an `outcome` note. When editing files by hand, preserve closed files and update `updatedAt` on open edits. Keep Ideas in the folder after closing so their numbers and references stay valid. To change a closed Idea, use **Create revision** to start a new proposal with a `revises` reference. The board shows backlinks automatically. **Refresh** picks up changes from an editor or Git.
 
-Each project allocates the next number from its own files. Two branches can allocate the same number. Before merging, renumber one of the new files and update incoming references to it. A separate checkout gives a test instance its own board when it points to that checkout. The local `ideas-index.sqlite` file is a rebuildable cache under Svipper's state directory. If an interrupted save leaves `ideas/.svipper-write-lock` behind, remove that directory after stopping instances using that project.
+Each project allocates the next number from its own files. Two branches can allocate the same number. Before merging, renumber one of the new files and update incoming references to it. A separate checkout gives a test instance its own board when it points to that checkout. The local `ideas-index.sqlite` file is a rebuildable cache under Svipper's state directory. If an interrupted save leaves `.svipper-write-lock` in the Ideas folder, remove that directory after stopping instances using that project.
 
 **Ideas** remembers whether you use **List** or **Kanban** in this browser. Create an Idea in either view. In Kanban, drag cards within a column to reorder them, or move an open Idea to another status column. Dropping into a closed column opens the close form for confirmation. With a card focused, Alt/Option and the Up or Down arrow reorders it within the column. Card order is local to the browser and project. Status changes are saved to the project files.
 

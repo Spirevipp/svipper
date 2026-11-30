@@ -1,5 +1,7 @@
 import { Schema } from "effect"
 
+export const defaultIdeasDir = "ideas"
+
 export const IdeaId = Schema.Int.check(Schema.isGreaterThan(0))
 export const IdeaOpenStatus = Schema.Literals(["proposed", "in_progress"])
 export const IdeaClosedStatus = Schema.Literals(["implemented", "rejected", "superseded"])

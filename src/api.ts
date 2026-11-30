@@ -28,7 +28,7 @@ export type ProjectEdit = typeof ProjectEdit.Type
 export class ProjectError extends Schema.TaggedError<ProjectError>()("ProjectError", { message: Schema.String }, { httpApiStatus: 422 }) {}
 
 export const IdeasBoard = Schema.Struct({
-  project: ProjectTarget, ideas: Schema.Array(Idea), issues: Schema.Array(IdeaIssue),
+  project: ProjectTarget, ideasDirectory: ProjectPath, ideas: Schema.Array(Idea), issues: Schema.Array(IdeaIssue),
 })
 export type IdeasBoard = typeof IdeasBoard.Type
 
@@ -475,7 +475,7 @@ export const Api = HttpApi.make("Svipper").add(
     HttpApiEndpoint.post("change", "/api/ideas", {
       query: { projectName: Schema.optionalKey(ProjectName) },
       headers: { "x-svipper-intent": Schema.Literal("ideas") },
-      payload: Schema.Struct({ directory: ProjectPath, change: IdeaChange }),
+      payload: Schema.Struct({ directory: ProjectPath, ideasDirectory: ProjectPath, change: IdeaChange }),
       success: Idea, error: [...SettingsErrors, ProjectError, IdeaError],
     }),
   ),

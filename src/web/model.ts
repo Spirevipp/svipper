@@ -84,7 +84,7 @@ export type IdeaAttachment = typeof IdeaAttachment.Type
 
 export const IdeaEditor = Schema.Struct({
   action: Schema.Literals(["create", "edit", "close"]),
-  original: Schema.NullOr(Idea),
+  original: Schema.NullOr(Idea), ideasDirectory: ProjectTarget.fields.directory,
   title: Schema.String, description: Schema.String, assignee: Schema.String, related: Schema.String,
   person: Schema.String, outcome: Schema.String, openStatus: IdeaOpenStatus, closedStatus: IdeaClosedStatus,
 })

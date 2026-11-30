@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto"
 import { constants, type BigIntStats } from "node:fs"
 import { link, lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, join, relative, sep } from "node:path"
 import { Schema } from "effect"
 
-import { IdeaDescriptionLimit, IdeaError, IdeaMetadata, ideaNumber, isClosedIdea, type Idea, type IdeaChange, type IdeaIssue } from "./ideas-contract"
+import { IdeaDescriptionLimit, IdeaError, IdeaMetadata, defaultIdeasDir, ideaNumber, isClosedIdea, type Idea, type IdeaChange, type IdeaIssue } from "./ideas-contract"
 import { renderIdeaMarkdown } from "./idea-markdown"
 import { ideasIndex, type CacheEntry, type IndexedIdea } from "./ideas-index"
 
 const fileSizeLimit = 120_000
 const decodeMetadata = Schema.decodeUnknownSync(IdeaMetadata)
-const boardPath = "ideas"
 const lockName = ".svipper-write-lock"
 const numberedFile = /^(\d+)(?:[-_][^/]+)?\.md$/iu
 
@@ -22,7 +21,7 @@ const directoryExists = async (directory: string) => {
     return null
   })
   if (info === null) return false
-  if (!info.isDirectory()) throw new IdeaError({ message: "ideas/ must be a directory in the project folder." })
+  if (!info.isDirectory()) throw new IdeaError({ message: "Choose a regular directory for the Ideas folder." })
   return true
 }
 
@@ -94,16 +93,23 @@ const readIdea = async (id: number, file: string, entry: string, initial: BigInt
   }
 }
 
+const ideaFilePath = (projectDirectory: string, directory: string, name: string) => {
+  const file = join(directory, name)
+  const reference = relative(projectDirectory, file)
+  return reference.startsWith(`..${sep}`) ? file : reference
+}
+
 type Scan = { maxId: number; ideas: readonly Idea[]; issues: readonly IdeaIssue[] }
 
 export const ideaFiles = (cacheFile: string) => {
   const index = ideasIndex(cacheFile)
 
-  const scan = async (projectDirectory: string): Promise<Scan> => {
-    const directory = join(projectDirectory, boardPath)
+  const scan = async (projectDirectory: string, directory = join(projectDirectory, defaultIdeasDir)): Promise<Scan> => {
+    const indexKey = directory === join(projectDirectory, defaultIdeasDir) ? projectDirectory : JSON.stringify([projectDirectory, directory])
+    const fileReference = (name: string) => ideaFilePath(projectDirectory, directory, name)
     const files = await directoryExists(directory) ? await readdir(directory) : []
     let cached: readonly CacheEntry[] = []
-    try { cached = index.load(projectDirectory) } catch { /* The files are sufficient to rebuild the board. */ }
+    try { cached = index.load(indexKey) } catch { /* The files are sufficient to rebuild the board. */ }
     const old = new Map(cached.map((entry) => [entry.file, entry]))
     const changed: CacheEntry[] = []
     const grouped = new Map<number, string[]>()
@@ -115,7 +121,7 @@ export const ideaFiles = (cacheFile: string) => {
       const match = numberedFile.exec(name)
       if (match === null) continue
       const id = Number(match[1])
-      const file = `${boardPath}/${name}`
+      const file = fileReference(name)
       if (!Number.isSafeInteger(id) || id < 1) {
         issues.push({ file, message: "Expected a positive, safely representable Idea number." })
         continue
@@ -128,11 +134,11 @@ export const ideaFiles = (cacheFile: string) => {
 
     for (const [id, names] of grouped) {
       if (names.length > 1) {
-        issues.push({ file: names.map((name) => `${boardPath}/${name}`).join(", "), message: `Multiple files use Idea #${ideaNumber(id)}.` })
+        issues.push({ file: names.map(fileReference).join(", "), message: `Multiple files use Idea #${ideaNumber(id)}.` })
         continue
       }
       const name = names[0]!
-      const file = `${boardPath}/${name}`
+      const file = fileReference(name)
       const entry = join(directory, name)
       const stat = await lstat(entry, { bigint: true })
       const fingerprint = fileFingerprint(stat)
@@ -145,16 +151,15 @@ export const ideaFiles = (cacheFile: string) => {
     }
 
     if (changed.length > 0 || old.size > 0) {
-      try { index.save(projectDirectory, changed, [...old.keys()]) } catch { /* Try rebuilding the index on the next refresh. */ }
+      try { index.save(indexKey, changed, [...old.keys()]) } catch { /* Try rebuilding the index on the next refresh. */ }
     }
     return { maxId, ideas: ideas.sort((a, b) => b.id - a.id), issues }
   }
 
-  const change = async (projectDirectory: string, request: IdeaChange) => {
-    const directory = join(projectDirectory, boardPath)
+  const change = async (projectDirectory: string, request: IdeaChange, directory = join(projectDirectory, defaultIdeasDir)) => {
     if (!(await directoryExists(directory))) {
       if (request.action !== "create") throw new IdeaError({ message: "This Idea file is no longer available." })
-      await mkdir(directory).catch((error: unknown) => { if (!isFsError(error, "EEXIST")) throw error })
+      await mkdir(directory, { recursive: true })
       await directoryExists(directory)
     }
     const lock = join(directory, lockName)
@@ -163,7 +168,7 @@ export const ideaFiles = (cacheFile: string) => {
       throw new IdeaError({ message: "Another Ideas write is in progress. Try saving again." })
     })
     try {
-      const { ideas, maxId } = await scan(projectDirectory)
+      const { ideas, maxId } = await scan(projectDirectory, directory)
       const time = new Date().toISOString()
       let id: number
       let file: string
@@ -173,7 +178,7 @@ export const ideaFiles = (cacheFile: string) => {
       if (request.action === "create") {
         id = maxId + 1
         if (!Number.isSafeInteger(id)) throw new IdeaError({ message: "The project has exhausted its Idea numbers." })
-        file = `${boardPath}/${ideaNumber(id)}.md`
+        file = ideaFilePath(projectDirectory, directory, `${ideaNumber(id)}.md`)
         if (request.revises !== null && !ideas.some((idea) => idea.id === request.revises && isClosedIdea(idea.status))) {
           throw new IdeaError({ message: "A revision must refer to an existing closed Idea." })
         }
@@ -202,7 +207,7 @@ export const ideaFiles = (cacheFile: string) => {
       metadata = { ...metadata, related: [...new Set(metadata.related)] }
       const source = serializeIdea(metadata, description)
       const idea = ideaRecord(id, file, metadata, description, source)
-      const target = join(projectDirectory, file)
+      const target = join(directory, basename(file))
       const draft = join(lock, "draft")
       await writeFile(draft, source)
       if (request.action === "create") {

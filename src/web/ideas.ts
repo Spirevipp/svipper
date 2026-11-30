@@ -25,12 +25,12 @@ const FetchIdeas = Command.define("FetchIdeas", {
 })
 
 const SaveIdea = Command.define("SaveIdea", {
-  args: { ...versionedProject, directory: ProjectPath, change: IdeaChange },
+  args: { ...versionedProject, directory: ProjectPath, ideasDirectory: ProjectPath, change: IdeaChange },
   messages: [Message.SavedIdea, Message.FailedIdeas],
-  execute: ({ name, version, directory, change }) => Effect.gen(function*() {
+  execute: ({ name, version, directory, ideasDirectory, change }) => Effect.gen(function*() {
     const client = yield* BrowserApi
     const idea = yield* client.ideas.change({
-      query: projectQuery(name), payload: { directory, change }, headers: { "x-svipper-intent": "ideas" },
+      query: projectQuery(name), payload: { directory, ideasDirectory, change }, headers: { "x-svipper-intent": "ideas" },
     })
     return Message.SavedIdea({ idea, version })
   }).pipe(Effect.catch((error) => Effect.succeed(Message.FailedIdeas({
@@ -88,7 +88,7 @@ export const startIdeaEditor = (model: Model, action: IdeaEditor["action"], idea
   if (model.ideas.data === null || model.ideas.editor !== null || model.ideas.saving || model.ideas.loading) return { model }
   if (action !== "create" && (idea === undefined || isClosedIdea(idea.status))) return { model }
   const editor: IdeaEditor = {
-    action, original: idea ?? null, title: idea?.title ?? "", description: idea?.description ?? "",
+    action, original: idea ?? null, ideasDirectory: model.ideas.data.ideasDirectory, title: idea?.title ?? "", description: idea?.description ?? "",
     assignee: action === "create" ? "" : idea?.assignee ?? "",
     related: idea?.related.map((id) => `#${ideaNumber(id)}`).join(", ") ?? "", outcome: "",
     person: "",
@@ -117,9 +117,14 @@ export const ideaChange = (editor: IdeaEditor): IdeaChange | string => {
   return Schema.is(IdeaChange)(change) ? change : "Enter who proposed the Idea."
 }
 
+export const ideasFolderChanged = "The Ideas folder changed. Copy any draft text you want to keep, then start a new draft."
+
 export const submitIdea = (model: Model) => {
   const { ideas } = model
   if (ideas.loading || ideas.saving || ideas.editor === null || ideas.data === null) return { model }
+  if (ideas.editor.ideasDirectory !== ideas.data.ideasDirectory) {
+    return { model: { ...model, ideas: { ...ideas, error: ideasFolderChanged } } }
+  }
   const change = ideaChange(ideas.editor)
   if (typeof change === "string") return { model: { ...model, ideas: { ...ideas, error: change } } }
   return saveIdeaChange(model, change, ideas.placement)
@@ -131,7 +136,7 @@ const saveIdeaChange = (model: Model, change: IdeaChange, placement: IdeaDropTar
   const version = ideas.version + 1
   return {
     model: { ...model, ideas: { ...ideas, saving: true, version, placement, error: null } },
-    commands: [SaveIdea({ name: ideas.projectName, directory: ideas.data.project.directory, version, change })],
+    commands: [SaveIdea({ name: ideas.projectName, directory: ideas.data.project.directory, ideasDirectory: ideas.data.ideasDirectory, version, change })],
   }
 }
 
@@ -207,7 +212,7 @@ export const applySavedIdea = (model: Model, idea: Idea, version: number) => {
 export const ideaPrompt = (thread: Model["newThread"]) => {
   const { text, idea } = thread
   if (idea === null) return text
-  const heading = `Idea #${ideaNumber(idea.id)}: ${idea.title}\nProject file: ${idea.file}`
+  const heading = `Idea #${ideaNumber(idea.id)}: ${idea.title}\nIdea file: ${idea.file}`
   const context = idea.description === "" ? heading : `${heading}\n\n${idea.description}`
   return text.trim() === "" ? context : `${context}\n\nAdditional instructions:\n${text.trim()}`
 }

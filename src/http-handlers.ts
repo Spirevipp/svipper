@@ -257,14 +257,15 @@ export const ideaHandlers = (stateDir: string) =>
     const files = ideaFiles(join(stateDir, "ideas-index.sqlite"))
     return handlers
       .handle("list", ({ query }) => requireLocalRequest.pipe(Effect.andThen(Effect.gen(function*() {
-        const project = yield* projects.resolve(query.projectName)
-        const { ideas, issues } = yield* ideaOperation(() => files.scan(project.directory))
-        return { project, ideas, issues }
+        const { project, ideasDirectory } = yield* projects.resolveIdeas(query.projectName)
+        const { ideas, issues } = yield* ideaOperation(() => files.scan(project.directory, ideasDirectory))
+        return { project, ideasDirectory, ideas, issues }
       }))))
       .handle("change", ({ query, payload }) => requireLocalRequest.pipe(Effect.andThen(Effect.gen(function*() {
-        const project = yield* projects.resolve(query.projectName)
+        const { project, ideasDirectory } = yield* projects.resolveIdeas(query.projectName)
         if (project.directory !== payload.directory) return yield* new ProjectError({ message: "The project folder changed. Refresh the Ideas board." })
-        return yield* ideaOperation(() => files.change(project.directory, payload.change))
+        if (ideasDirectory !== payload.ideasDirectory) return yield* new ProjectError({ message: "The Ideas folder changed. Refresh the board before making changes." })
+        return yield* ideaOperation(() => files.change(project.directory, payload.change, ideasDirectory))
       }))))
   }))
 

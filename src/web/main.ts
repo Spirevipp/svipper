@@ -17,7 +17,7 @@ import {
   QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
 import {
-  applySavedIdea, canDragIdeas, clearIdeaDrag, currentIdea, dropIdea, ideaPrompt, initialIdeas, loadIdeas, readIdeasPreferences,
+  applySavedIdea, canDragIdeas, clearIdeaDrag, currentIdea, dropIdea, ideaPrompt, ideasFolderChanged, initialIdeas, loadIdeas, readIdeasPreferences,
   sameIdeaTarget, selectIdeasView, startIdeaEditor, submitIdea,
 } from "./ideas"
 import { Draft, IdeasPreferences, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
@@ -557,8 +557,11 @@ export const update = (model: Model, message: Message) =>
       || !model.projects.data?.projects.some((project) => project.name === name) ? { model } : loadIdeas(model, name),
     ReceivedIdeas: ({ data, version }) => {
       if (version !== model.ideas.version) return { model }
-      const selected = data.ideas.some(({ id }) => id === model.ideas.selected) ? model.ideas.selected : null
-      return { model: { ...model, ideas: { ...model.ideas, data, selected, loading: false, error: null } } }
+      const { ideas } = model
+      const sameFolder = ideas.data?.ideasDirectory === data.ideasDirectory
+      const selected = sameFolder && data.ideas.some(({ id }) => id === ideas.selected) ? ideas.selected : null
+      const error = ideas.editor !== null && ideas.editor.ideasDirectory !== data.ideasDirectory ? ideasFolderChanged : null
+      return { model: { ...model, ideas: { ...ideas, data, selected, loading: false, error } } }
     },
     FailedIdeas: ({ error, version }) => version !== model.ideas.version ? { model } : ({
       model: { ...model, ideas: { ...model.ideas, loading: false, saving: false, placement: model.ideas.editor === null ? null : model.ideas.placement, error } },
