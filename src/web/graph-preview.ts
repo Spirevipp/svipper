@@ -161,7 +161,7 @@ export const graphTaskPreview = (
       h.button([
         h.Class("button button--primary button--compact graph-preview__open"), h.Type("button"),
         h.OnClick(Message.SelectedTask({ id: task.id })),
-      ], ["Open chat"]),
+      ], ["Open task"]),
     ]),
   ])
 }

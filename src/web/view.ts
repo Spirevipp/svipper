@@ -1,7 +1,6 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority } from "../api"
-import { chatsView } from "./chats-view"
 import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
@@ -11,6 +10,7 @@ import { Message, Page, type Draft, type Model } from "./model"
 import { settingsView } from "./settings-view"
 import { TrackTabIndicator } from "./tab-indicator"
 import { priorityLabels, taskStatus } from "./task-status"
+import { tasksView } from "./tasks-view"
 import { newThreadView } from "./thread-view"
 
 const graphToolbar = (
@@ -299,13 +299,13 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-const pages = { new: "New", chats: "Chats", graph: "Graph", improve: "Improve", settings: "Settings" } as const
+const pages = { new: "New", tasks: "Tasks", graph: "Graph", improve: "Improve", settings: "Settings" } as const
 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
     case "graph": return taskGraphView(model, h)
     case "new": return newThreadView(model, h)
-    case "chats": return chatsView(model, model.draft === null ? null : taskEditor(model, model.draft, h), h)
+    case "tasks": return tasksView(model, model.draft === null ? null : taskEditor(model, model.draft, h), h)
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model.settings, h)
   }
@@ -339,7 +339,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
     h.Class([
       "app",
       model.theme === "light" ? "app--light" : "",
-      model.page === "graph" || model.page === "chats" ? `app--${model.page}` : "",
+      model.page === "graph" || model.page === "tasks" ? `app--${model.page}` : "",
       model.pageEntrance === "initial" ? "" : `app--from-${model.pageEntrance}`,
     ].filter(Boolean).join(" ")),
   ], [

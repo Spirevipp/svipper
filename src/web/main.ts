@@ -127,7 +127,7 @@ const RemoveTask = Command.define("RemoveTask", {
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, improveModel }) => ({
   model: {
     theme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
-    chatList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
+    taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
     dirty: false, taskAction: "idle", error: null,
@@ -194,7 +194,7 @@ const openThread = (
   const settings = refreshSettings(model.settings)
   return {
     model: {
-      ...navigateToPage(model, "chats"), draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
+      ...navigateToPage(model, "tasks"), draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
       settings: settings.model,
       graphPreviewTaskId: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
@@ -208,9 +208,9 @@ const openThread = (
 }
 
 const refreshChatActivity = (model: Model) => {
-  const version = model.chatList.version + 1
+  const version = model.taskList.version + 1
   return {
-    model: { ...model, chatList: { ...model.chatList, version, loadState: "loading" as const } },
+    model: { ...model, taskList: { ...model.taskList, version, loadState: "loading" as const } },
     commands: [FetchChatActivity({ version })],
   }
 }
@@ -307,7 +307,7 @@ export const update = (model: Model, message: Message) =>
         improve: { ...model.improve, draggedId: null, dropTarget: null },
       }
       if (page === "settings" || page === "new") return refreshModelCatalog(next)
-      if (page === "chats") return refreshChatActivity(next)
+      if (page === "tasks") return refreshChatActivity(next)
       if (page !== "improve") return { model: next }
       const queue = refreshImprovements(next)
       const catalog = refreshModelCatalog(queue.model)
@@ -440,19 +440,19 @@ export const update = (model: Model, message: Message) =>
         : openThread(model, id, { chatId })
     },
     ToggledTaskChats: ({ id }) => {
-      const { chatList } = model
-      const expandedTaskIds = chatList.expandedTaskIds.includes(id)
-        ? chatList.expandedTaskIds.filter((taskId) => taskId !== id)
-        : [...chatList.expandedTaskIds, id]
-      return { model: { ...model, chatList: { ...chatList, expandedTaskIds } } }
+      const { taskList } = model
+      const expandedTaskIds = taskList.expandedTaskIds.includes(id)
+        ? taskList.expandedTaskIds.filter((taskId) => taskId !== id)
+        : [...taskList.expandedTaskIds, id]
+      return { model: { ...model, taskList: { ...taskList, expandedTaskIds } } }
     },
     FollowingNewMessages: () => ({ model }),
-    RetriedChatActivity: () => model.chatList.loadState === "loading" ? { model } : refreshChatActivity(model),
-    ReceivedChatActivity: ({ activity, version }) => version !== model.chatList.version ? { model } : ({
-      model: { ...model, chatList: { ...model.chatList, activity, loadState: "ready" } },
+    RetriedChatActivity: () => model.taskList.loadState === "loading" ? { model } : refreshChatActivity(model),
+    ReceivedChatActivity: ({ activity, version }) => version !== model.taskList.version ? { model } : ({
+      model: { ...model, taskList: { ...model.taskList, activity, loadState: "ready" } },
     }),
-    FailedToLoadChatActivity: ({ version }) => version !== model.chatList.version ? { model } : ({
-      model: { ...model, chatList: { ...model.chatList, loadState: "failed" } },
+    FailedToLoadChatActivity: ({ version }) => version !== model.taskList.version ? { model } : ({
+      model: { ...model, taskList: { ...model.taskList, loadState: "failed" } },
     }),
     MeasuredGraphChatOrigin: ({ id, origin }) =>
       model.page === "graph" && model.graphPreviewTaskId === id && !model.graphTransition.active
@@ -464,13 +464,13 @@ export const update = (model: Model, message: Message) =>
         ? { model }
         : { model: { ...model, thread: { ...thread, entrance: "none" } } }
     },
-    ToggledChatList: () => model.thread === null ? { model } : {
+    ToggledTaskList: () => model.thread === null ? { model } : {
       model: { ...model, thread: { ...model.thread, listOpen: !model.thread.listOpen } },
     },
     ClosedThread: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread === null) return { model }
-      return refreshChatActivity({ ...navigateToPage(model, "chats"), thread: null, draft: null, error: null })
+      return refreshChatActivity({ ...navigateToPage(model, "tasks"), thread: null, draft: null, error: null })
     },
     ViewedThreadGraph: () => {
       if (!canLeaveTask(model)) return unsavedTask(model)
@@ -572,7 +572,7 @@ export const update = (model: Model, message: Message) =>
     },
     PollTaskChat: () => {
       const { thread } = model
-      if (model.page !== "chats" || thread?.loadState !== "ready" || thread.polling || hasActiveTaskAction(model)) return { model }
+      if (model.page !== "tasks" || thread?.loadState !== "ready" || thread.polling || hasActiveTaskAction(model)) return { model }
       return {
         model: { ...model, thread: { ...thread, polling: true } },
         commands: [FetchTaskChat({ taskId: thread.taskId, chatId: thread.chatId, version: model.threadVersion, background: true })],

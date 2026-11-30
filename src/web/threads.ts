@@ -149,7 +149,7 @@ export const SendThreadReply = Command.define("SendThreadReply", {
 export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => ({
   chatPoll: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread }) => ({
-      active: page === "chats" && thread?.loadState === "ready" && (thread.turnState === "queued" || thread.turnState === "running"),
+      active: page === "tasks" && thread?.loadState === "ready" && (thread.turnState === "queued" || thread.turnState === "running"),
     }),
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("1 second").pipe(Stream.drop(1), Stream.map(Message.PollTaskChat))

@@ -91,16 +91,16 @@ const relatedTasks = (label: string, tasks: readonly Task[], h: HtmlBuilder<Mess
 export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h: HtmlBuilder<Message>): Html => {
   const task = model.tasks.find(({ id }) => id === thread.taskId)
   const busy = model.taskAction !== "idle" || thread.sending || thread.creatingChat || thread.savingModel
-  const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Chat navigation")], [
+  const navigation = h.nav([h.Class("thread__actions thread__actions--navigation"), h.AriaLabel("Task navigation")], [
     h.button([
       h.Class("button button--compact"), h.Type("button"),
       h.Disabled(busy), h.OnClick(Message.ClosedThread()),
     ], ["Back"]),
     h.button([
-      h.Class("button button--compact chats__toggle-list"), h.Type("button"),
-      h.AriaExpanded(thread.listOpen), h.AriaControls("chats-list"),
-      h.OnClick(Message.ToggledChatList()),
-    ], ["Chats"]),
+      h.Class("button button--compact tasks__toggle-list"), h.Type("button"),
+      h.AriaExpanded(thread.listOpen), h.AriaControls("tasks-list"),
+      h.OnClick(Message.ToggledTaskList()),
+    ], ["Tasks"]),
     h.button([
       h.Class("button button--compact"), h.Type("button"),
       h.Disabled(busy || task === undefined), h.OnClick(Message.ViewedThreadGraph()),

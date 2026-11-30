@@ -20,7 +20,7 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type
 
 export const Theme = Schema.Literals(["dark", "light"])
-export const Page = Schema.Literals(["new", "chats", "graph", "improve", "settings"])
+export const Page = Schema.Literals(["new", "tasks", "graph", "improve", "settings"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 export const GraphChatOrigin = Schema.Struct({
   left: Schema.Number,
@@ -97,7 +97,7 @@ export const Model = Schema.Struct({
   improve: ImproveModel,
   settings: SettingsModel,
   tasks: Schema.Array(Task),
-  chatList: Schema.Struct({
+  taskList: Schema.Struct({
     activity: Schema.Array(TaskChatActivity),
     expandedTaskIds: Schema.Array(TaskId),
     loadState: LoadState,
@@ -159,7 +159,7 @@ export const Message = defineMessageUnion({
   FailedToLoadChatActivity: { version: Schema.Int },
   MeasuredGraphChatOrigin: { id: TaskId, origin: Schema.NullOr(GraphChatOrigin) },
   FinishedGraphChatEntrance: { version: Schema.Int },
-  ToggledChatList: {},
+  ToggledTaskList: {},
   ClosedThread: {},
   ViewedThreadGraph: {},
   ClickedThreadDetails: { id: TaskId },
