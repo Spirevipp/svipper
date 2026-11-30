@@ -5,45 +5,50 @@ import { Message } from "./model"
 import { searchSelect } from "./search-select"
 import { modelKey, modelSearchOptions, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
 
-export const effectiveComposerModel = (settings: SettingsModel, selection: OpenCodeModel | null) =>
-  selection ?? settings.data?.defaults.model ?? settings.data?.catalog.defaultModel ?? null
+type ComposerTarget = "new" | "chat" | "improve"
+
+const chatDefault = (settings: SettingsModel, target: ComposerTarget) =>
+  target === "improve" ? null : settings.data?.defaults.chatModel ?? null
+
+export const effectiveComposerModel = (settings: SettingsModel, target: ComposerTarget, selection: OpenCodeModel | null) =>
+  selection ?? chatDefault(settings, target) ?? settings.data?.defaults.model ?? settings.data?.catalog.defaultModel ?? null
 
 const modelEntry = (settings: SettingsModel, selection: OpenCodeModel | null) => selection === null
   ? undefined
   : selectableModels(settings).find(({ id, providerID }) => id === selection.id && providerID === selection.providerID)
 
-export const composerModelAvailable = (settings: SettingsModel, selection: OpenCodeModel | null) => {
-  const effective = effectiveComposerModel(settings, selection)
+export const composerModelAvailable = (settings: SettingsModel, target: ComposerTarget, selection: OpenCodeModel | null) => {
+  const effective = effectiveComposerModel(settings, target, selection)
   const entry = modelEntry(settings, effective)
   return effective !== null && entry !== undefined && (effective.variant === null || entry.variants.includes(effective.variant))
 }
 
 export const changeComposerModel = (
-  settings: SettingsModel, selection: OpenCodeModel | null, field: "model" | "reasoning", value: string,
+  settings: SettingsModel, target: ComposerTarget, selection: OpenCodeModel | null, field: "model" | "reasoning", value: string,
 ): OpenCodeModel | null | undefined => {
-  const effective = effectiveComposerModel(settings, selection)
+  const effective = effectiveComposerModel(settings, target, selection)
   if (field === "reasoning") {
     const entry = modelEntry(settings, effective)
     return effective !== null && entry !== undefined && (value === "" || entry.variants.includes(value))
       ? { ...effective, variant: value || null } : undefined
   }
-  if (value === "") return composerModelAvailable(settings, null) ? null : undefined
+  if (value === "") return composerModelAvailable(settings, target, null) ? null : undefined
   const entry = selectableModels(settings).find(({ id, providerID }) => modelKey(providerID, id) === value)
   if (entry === undefined) return undefined
-  const preferred = [effective?.variant, settings.data?.defaults.model?.variant]
+  const preferred = [effective?.variant, effectiveComposerModel(settings, target, null)?.variant]
   const variant = preferred.find((level) => level != null && entry.variants.includes(level)) ?? null
   return { id: entry.id, providerID: entry.providerID, variant }
 }
 
-type ComposerTarget = "new" | "chat" | "improve"
-
 const composerPickers = (
   target: ComposerTarget, settings: SettingsModel, selection: OpenCodeModel | null, disabled: boolean, h: HtmlBuilder<Message>,
 ): Html => {
-  const fallback = modelEntry(settings, effectiveComposerModel(settings, null))
-  const effective = effectiveComposerModel(settings, selection)
+  const fallback = modelEntry(settings, effectiveComposerModel(settings, target, null))
+  const defaultLabel = chatDefault(settings, target) !== null ? "Chat default"
+    : settings.data?.defaults.model == null ? "OpenCode default" : "Settings default"
+  const effective = effectiveComposerModel(settings, target, selection)
   const entry = modelEntry(settings, effective)
-  const selectedKey = !composerModelAvailable(settings, selection) ? "unavailable"
+  const selectedKey = !composerModelAvailable(settings, target, selection) ? "unavailable"
     : selection === null ? "" : modelKey(selection.providerID, selection.id)
   const models = selectableModels(settings)
   const state = settings.data === null && settings.busy ? "Loading models…"
@@ -59,8 +64,8 @@ const composerPickers = (
         onChange: change("model"),
         options: [
           ...(selectedKey === "unavailable" ? [{ value: "unavailable", label: state, disabled: true }] : []),
-          ...(fallback !== undefined && composerModelAvailable(settings, null) ? [{
-            value: "", label: `${settings.data?.defaults.model == null ? "OpenCode" : "Settings"} default · ${fallback.name}`,
+          ...(fallback !== undefined && composerModelAvailable(settings, target, null) ? [{
+            value: "", label: `${defaultLabel} · ${fallback.name}`,
           }] : []),
           ...modelSearchOptions(models),
         ],
@@ -119,7 +124,7 @@ export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html 
     h.button([
       h.Class("button button--primary"), h.Type("submit"),
       h.Disabled(composer.busy || composer.submitDisabled === true || composer.settings.busy
-        || composer.text.trim() === "" || !composerModelAvailable(composer.settings, composer.selection)),
+        || composer.text.trim() === "" || !composerModelAvailable(composer.settings, composer.target, composer.selection)),
     ], [composer.submitLabel]),
   ]),
 ])

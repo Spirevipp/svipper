@@ -1,12 +1,12 @@
 import { Effect, Schema, Stream } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 
-import { CredentialImportSelection, InvalidOpenCodeSelection, OpenCodeAccountSelection, OpenCodeDefaults, OpenCodeRemovalTarget, openAiProviderId, PipelineModels } from "../api"
+import { CredentialImportSelection, OpenCodeAccountSelection, ModelSettingsPatch, OpenCodeRemovalTarget, openAiProviderId } from "../api"
 import { Message, type Model } from "./model"
 import { ApiKeyInput, BrowserApi } from "./services"
 import {
-  canSavePipelineModels, connectionTargetId, modelKey, pipelineSelection, providerModelsVisible, sameDefaults, sameImportSelection, sameRemoval,
-  selectableModels, SettingsMessage, type SettingsModel,
+  canSaveModelSettings, changeSettingModel, connectionTargetId, defaultSelection, pipelineSelection, sameModel, sameImportSelection, sameRemoval,
+  SettingsMessage, type SettingsModel,
 } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
@@ -27,28 +27,16 @@ const ReadSettings = Command.define("ReadOpenCodeSettings", {
   }), "Could not load OpenCode settings. Use Refresh to try again."),
 })
 
-const SaveDefaults = Command.define("SaveOpenCodeDefaults", {
-  args: { defaults: OpenCodeDefaults },
+const SaveModelSettings = Command.define("SaveModelSettings", {
+  args: ModelSettingsPatch.fields,
   messages: [Message.SettingsEvent],
-  execute: ({ defaults }) => request(Effect.gen(function*() {
+  execute: (payload) => request(Effect.gen(function*() {
     const client = yield* BrowserApi
-    const saved = yield* client.settings.save({ payload: defaults, headers: intent })
-    return emit(SettingsMessage.Saved({ defaults: saved }))
-  }).pipe(Effect.catch((error) => error instanceof InvalidOpenCodeSelection
-    ? Effect.succeed(failed("That model or reasoning level is no longer available. Refresh the catalog."))
-    : Effect.fail(error))), "Could not save the default model."),
-})
-
-const SavePipelineModels = Command.define("SavePipelineModels", {
-  args: { changes: PipelineModels },
-  messages: [Message.SettingsEvent],
-  execute: ({ changes }) => request(Effect.gen(function*() {
-    const client = yield* BrowserApi
-    const models = yield* client.settings.savePipelineModels({ payload: changes, headers: intent })
-    return emit(SettingsMessage.SavedPipelineModels({ models }))
+    const settings = yield* client.settings.saveModelSettings({ payload, headers: intent })
+    return emit(SettingsMessage.SavedModelSettings({ settings }))
   }).pipe(Effect.catchTag("InvalidOpenCodeSelection", () =>
-    Effect.succeed(failed("A pipeline model or reasoning level is unavailable. Refresh and choose an enabled model.")),
-  )), "Could not save pipeline models. Try again."),
+    Effect.succeed(failed("A model or reasoning level is unavailable. Refresh and choose an enabled model.")),
+  )), "Could not save model settings. Try again."),
 })
 
 export const ConnectKey = Command.define("ConnectOpenCodeKey", {
@@ -182,58 +170,37 @@ export const updateSettings = (model: SettingsModel, event: SettingsMessage) =>
       model: {
         ...model,
         data,
-        draft: model.data === null || sameDefaults(model.draft, model.data.defaults) ? data.defaults : model.draft,
         authorization: data.catalog.authorization,
         busy: false,
         error: null,
       },
     }),
-    SelectedModel: ({ key }) => {
-      const selected = selectableModels(model).find((entry) => modelKey(entry.providerID, entry.id) === key)
-      if (key !== "" && selected === undefined) return { model }
-      const draft = { model: selected ? { providerID: selected.providerID, id: selected.id, variant: null } : null }
+    ChangedDefaultSelection: ({ scope, field, value }) => {
+      if (model.busy || model.data === null) return { model }
+      const selection = changeSettingModel(model, defaultSelection(model, scope), field, value)
+      if (selection === undefined) return { model }
+      const draft = { ...model.draft }
+      if (sameModel(selection, model.data.defaults[scope] ?? null)) delete draft[scope]
+      else draft[scope] = selection
       return { model: { ...model, draft, notice: null, error: null } }
     },
-    SelectedVariant: ({ variant }) => model.draft.model === null ? { model } : {
-      model: { ...model, draft: { model: { ...model.draft.model, variant: variant || null } }, notice: null, error: null },
-    },
-    SubmitDefaults: () => model.busy || model.data === null || sameDefaults(model.draft, model.data.defaults)
-      || model.draft.model !== null && !providerModelsVisible(model, model.draft.model.providerID)
-      ? { model }
-      : { model: { ...model, busy: true, error: null }, commands: [SaveDefaults({ defaults: model.draft })] },
-    Saved: ({ defaults }) => ({
-      model: {
-        ...model, data: model.data === null ? null : { ...model.data, defaults },
-        draft: defaults, busy: false, notice: "Defaults saved.", error: null,
-      },
-    }),
     ChangedPipelineSelection: ({ job, field, value }) => {
       if (model.busy || model.data === null) return { model }
-      const models = selectableModels(model)
-      const current = pipelineSelection(model, job)
-      let selection
-      if (field === "reasoning") {
-        if (current === null || (value !== "" && !models.some(({ id, providerID, variants }) =>
-          id === current.id && providerID === current.providerID && variants.includes(value)))) return { model }
-        selection = { ...current, variant: value || null }
-      } else {
-        const entry = models.find(({ id, providerID }) => modelKey(providerID, id) === value)
-        if (value !== "" && entry === undefined) return { model }
-        selection = entry === undefined ? null : { id: entry.id, providerID: entry.providerID, variant: null }
-      }
+      const selection = changeSettingModel(model, pipelineSelection(model, job), field, value)
+      if (selection === undefined) return { model }
       const saved = model.data.pipelineModels.find((entry) => entry.job === job)?.model ?? null
       const pipelineDraft = model.pipelineDraft.filter((entry) => entry.job !== job)
-      if (!sameDefaults({ model: selection }, { model: saved })) pipelineDraft.push({ job, model: selection })
+      if (!sameModel(selection, saved)) pipelineDraft.push({ job, model: selection })
       return { model: { ...model, pipelineDraft, notice: null, error: null } }
     },
-    SubmitPipelineModels: () => canSavePipelineModels(model) ? {
+    SubmitModelSettings: () => canSaveModelSettings(model) ? {
       model: { ...model, busy: true, notice: null, error: null },
-      commands: [SavePipelineModels({ changes: model.pipelineDraft })],
+      commands: [SaveModelSettings({ defaults: model.draft, pipelineModels: model.pipelineDraft })],
     } : { model },
-    SavedPipelineModels: ({ models }) => ({
+    SavedModelSettings: ({ settings }) => ({
       model: {
-        ...model, data: model.data === null ? null : { ...model.data, pipelineModels: models },
-        pipelineDraft: [], busy: false, notice: "Pipeline models saved.", error: null,
+        ...model, data: model.data === null ? null : { ...model.data, ...settings },
+        draft: {}, pipelineDraft: [], busy: false, notice: "Model settings saved.", error: null,
       },
     }),
     MountedConnections: () => ({ model }),

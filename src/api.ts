@@ -76,6 +76,7 @@ export const OpenCodeModel = Schema.Struct({
 })
 export type OpenCodeModel = typeof OpenCodeModel.Type
 export const ChatModel = Schema.NullOr(OpenCodeModel)
+export type ChatModel = typeof ChatModel.Type
 
 export const ThreadRelation = Schema.Literals(["follow_up", "prerequisite", "dependent"])
 export const ThreadTextLimit = 12_000
@@ -251,8 +252,19 @@ export type CredentialImportPreview = typeof CredentialImportPreview.Type
 export const CredentialImportResult = Schema.Struct({ imported: Schema.Int, skipped: Schema.Int, failed: Schema.Int })
 export type CredentialImportResult = typeof CredentialImportResult.Type
 
-export const OpenCodeDefaults = Schema.Struct({ model: Schema.NullOr(OpenCodeModel) })
+export const ScopedModelDefault = Schema.Literals(["chatModel", "pipelineModel"])
+export const ModelDefaultScope = Schema.Literals(["model", ...ScopedModelDefault.literals])
+export const OpenCodeDefaults = Schema.Struct({
+  model: ChatModel,
+  chatModel: Schema.optionalKey(ChatModel),
+  pipelineModel: Schema.optionalKey(ChatModel),
+})
 export type OpenCodeDefaults = typeof OpenCodeDefaults.Type
+export const ModelDefaultsPatch = Schema.Struct({
+  ...OpenCodeDefaults.fields,
+  model: Schema.optionalKey(ChatModel),
+})
+export type ModelDefaultsPatch = typeof ModelDefaultsPatch.Type
 
 export const PipelineJob = Schema.Literals(["new_task", "task_title", "chat_title", "improve_title", "task_summary"])
 export type PipelineJob = typeof PipelineJob.Type
@@ -260,6 +272,10 @@ export const PipelineModels = Schema.Array(Schema.Struct({ job: PipelineJob, mod
   Schema.makeFilter((entries) => new Set(entries.map(({ job }) => job)).size === entries.length || "Use one model selection per job"),
 )
 export type PipelineModels = typeof PipelineModels.Type
+export const ModelSettings = Schema.Struct({ defaults: OpenCodeDefaults, pipelineModels: PipelineModels })
+export type ModelSettings = typeof ModelSettings.Type
+export const ModelSettingsPatch = Schema.Struct({ defaults: ModelDefaultsPatch, pipelineModels: PipelineModels })
+export type ModelSettingsPatch = typeof ModelSettingsPatch.Type
 
 export const ChatGptAuthorization = Schema.Struct({
   id: OpenCodeId,
@@ -299,8 +315,7 @@ export const OpenCodeCatalog = Schema.Struct({
 export type OpenCodeCatalog = typeof OpenCodeCatalog.Type
 
 export const OpenCodeSettings = Schema.Struct({
-  defaults: OpenCodeDefaults,
-  pipelineModels: PipelineModels,
+  ...ModelSettings.fields,
   catalog: OpenCodeCatalog,
   addedProviders: Schema.Array(OpenCodeId),
   disabledProviders: Schema.Array(OpenCodeId),
@@ -476,6 +491,12 @@ export const Api = HttpApi.make("Svipper").add(
       headers: SettingsIntent,
       payload: PipelineModels,
       success: PipelineModels,
+      error: [...SettingsErrors, InvalidOpenCodeSelection],
+    }),
+    HttpApiEndpoint.put("saveModelSettings", "/api/settings/models", {
+      headers: SettingsIntent,
+      payload: ModelSettingsPatch,
+      success: ModelSettings,
       error: [...SettingsErrors, InvalidOpenCodeSelection],
     }),
     HttpApiEndpoint.post("connectKey", "/api/settings/key", {

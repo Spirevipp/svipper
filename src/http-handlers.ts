@@ -145,10 +145,11 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
 
     return handlers
       .handle("read", () => readOnly(Effect.all({
-        defaults: defaults.read, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
-        pipelineModels: defaults.pipelineModels,
-      })))
-      .handle("save", ({ payload }) => handleSettings(settings.validate(payload).pipe(
+        models: defaults.modelSettings, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
+      }).pipe(Effect.map(({ models, ...rest }) => ({ ...models, ...rest })))))
+      .handle("save", ({ payload }) => handleSettings(Effect.forEach(
+        [payload.model, payload.chatModel, payload.pipelineModel], validate, { discard: true, concurrency: "unbounded" },
+      ).pipe(
         Effect.andThen(defaults.write(payload)),
       )))
       .handle("savePipelineModels", ({ payload }) => handleSettings(
@@ -156,6 +157,10 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
           Effect.andThen(defaults.writePipelineModels(payload)),
         ),
       ))
+      .handle("saveModelSettings", ({ payload }) => handleSettings(Effect.forEach(
+        [...Object.values(payload.defaults), ...payload.pipelineModels.map(({ model }) => model)],
+        validate, { discard: true, concurrency: "unbounded" },
+      ).pipe(Effect.andThen(defaults.writeModelSettings(payload)))))
       .handle("connectKey", ({ payload }) => handleSettings(settings.connectKey(payload.integrationID, payload.key)))
       .handle("addProvider", ({ params }) => handleSettings(settings.checkProvider(params.id).pipe(Effect.andThen(providers.add(params.id)))))
       .handle("setProviderVisibility", ({ params, payload }) => handleSettings(providers.setEnabled(params.id, payload.enabled)))

@@ -91,7 +91,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
     )
     const first = await Effect.runPromise(Effect.gen(function*() {
       const tasks = yield* TaskStore
-      yield* OpenCodeDefaultsStore.use((defaults) => defaults.write({ model }))
+      yield* OpenCodeDefaultsStore.use((defaults) => defaults.write({ model: alternate, chatModel: model }))
       const task = yield* tasks.create({
         title: "Build a calendar", description: "Keep keyboard navigation accessible.", status: "todo",
         priority: "normal", tags: [], prerequisiteIds: [],
@@ -331,11 +331,13 @@ test("metadata prepares new requests, preserves manual titles, and carries task 
     const generated: string[] = []
     const titleModel = { providerID: "title-provider", id: "metadata", variant: "low" }
     const summaryModel = { providerID: "summary-provider", id: "metadata", variant: "medium" }
+    const pipelineModel = { providerID: "pipeline-provider", id: "metadata", variant: null }
     const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
       models: Effect.succeed([
         { ...model, name: "Default model", enabled: true, variants: ["high"] },
         { ...titleModel, name: "Title model", enabled: true, variants: ["low"] },
         { ...summaryModel, name: "Summary model", enabled: true, variants: ["medium"] },
+        { ...pipelineModel, name: "Pipeline model", enabled: true, variants: [] },
       ]),
       generateText: (prompt, selection) => Effect.gen(function*() {
         if (prompt.includes("Write a preview description")) {
@@ -349,7 +351,7 @@ test("metadata prepares new requests, preserves manual titles, and carries task 
           return '{"title":"Check delimiter handling","description":"Verify escaping in CSV fields."}'
         }
         if (prompt.includes("Write a task title that describes the overall goal")) {
-          assert.deepEqual(selection, model)
+          assert.deepEqual(selection, pipelineModel)
           return '{"title":"CSV export"}'
         }
         if (prompt.includes("Write a compact handoff")) {
@@ -359,18 +361,18 @@ test("metadata prepares new requests, preserves manual titles, and carries task 
           generated.push(text)
           return JSON.stringify({ summary: text })
         }
-        assert.deepEqual(selection, model)
+        assert.deepEqual(selection, pipelineModel)
         return "An invalid response"
       }),
     })) })
     const process = processNextMetadata(taskRoot, "tasks").pipe(Effect.provide(host))
     const tasks = yield* TaskStore
     const turns = yield* ChatTurnStore
-    yield* OpenCodeDefaultsStore.use((defaults) => defaults.write({ model }))
     yield* OpenCodeDefaultsStore.use((defaults) => defaults.writePipelineModels([
       { job: "new_task", model: titleModel }, { job: "task_summary", model: summaryModel },
     ]))
     const alternate = { providerID: "different", id: "work-model", variant: null }
+    yield* OpenCodeDefaultsStore.use((defaults) => defaults.write({ model, chatModel: alternate, pipelineModel }))
     const parent = (yield* tasks.createThread({
       requestId: crypto.randomUUID(), text: "Build export with safe defaults", source: null, model: alternate,
     })).task
@@ -403,6 +405,7 @@ test("metadata prepares new requests, preserves manual titles, and carries task 
     yield* process
     const childTurn = yield* turns.claim
     assert.ok(childTurn)
+    assert.deepEqual(childTurn.model, alternate)
     assert.equal(childTurn.context.sourceTask?.summary?.text, "Planner reports the delimiter policy is settled.")
     yield* turns.finish(childTurn, { state: "answered", text: "Verified quoting in the parser." })
 

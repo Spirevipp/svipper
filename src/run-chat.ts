@@ -50,7 +50,8 @@ const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
     }
     const client = yield* host.open(directory)
     yield* client.ready
-    const model = turn.model ?? (yield* defaults.read).model ?? (yield* client.defaultModel)
+    const saved = turn.model === null ? yield* defaults.read : undefined
+    const model = turn.model ?? saved?.chatModel ?? saved?.model ?? (yield* client.defaultModel)
     if (model === null || (yield* providers.disabled).includes(model.providerID)
       || !hasOpenCodeModel(yield* client.models, model)) return modelUnavailable
     // Reuse the same ID if the SDK created it just before a crash while binding the chat.

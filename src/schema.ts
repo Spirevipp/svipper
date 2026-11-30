@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatTurnState, PipelineJob, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
+import { ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -132,6 +132,13 @@ export const opencodeSettings = sqliteTable("opencode_settings", {
 
 export const pipelineModels = sqliteTable("pipeline_models", {
   job: text({ enum: PipelineJob.literals }).primaryKey(),
+  providerID: text("provider_id").notNull(),
+  modelID: text("model_id").notNull(),
+  variant: text(),
+})
+
+export const scopedModelDefaults = sqliteTable("scoped_model_defaults", {
+  scope: text({ enum: ScopedModelDefault.literals }).primaryKey().notNull(),
   providerID: text("provider_id").notNull(),
   modelID: text("model_id").notNull(),
   variant: text(),

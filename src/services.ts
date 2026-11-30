@@ -7,7 +7,7 @@ import type {
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
   ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
-  PipelineModels, ProjectError, TaskConflict, TaskConversation, TaskInput,
+  ModelSettings, ModelSettingsPatch, PipelineModels, ProjectError, TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput, TitleChange,
 } from "./api"
 import type { ResolveProject } from "./projects"
@@ -76,6 +76,8 @@ export class OpenCodeDefaultsStore extends Context.Service<OpenCodeDefaultsStore
   readonly write: (defaults: OpenCodeDefaults) => Effect.Effect<OpenCodeDefaults, StorageError>
   readonly pipelineModels: Effect.Effect<PipelineModels, StorageError>
   readonly writePipelineModels: (changes: PipelineModels) => Effect.Effect<PipelineModels, StorageError>
+  readonly modelSettings: Effect.Effect<ModelSettings, StorageError>
+  readonly writeModelSettings: (changes: ModelSettingsPatch) => Effect.Effect<ModelSettings, StorageError>
 }>()("svipper/OpenCodeDefaultsStore") {}
 
 export class ProviderSettingsStore extends Context.Service<ProviderSettingsStore, {

@@ -88,6 +88,9 @@ const insertInitialChat = (db: Pick<EffectSQLiteBunDatabase, "insert">, task: Ta
     model,
   })
 
+const initialChatModel = (db: TaskReader) =>
+  readOpenCodeDefaults(db).pipe(Effect.map((defaults) => defaults.chatModel ?? defaults.model))
+
 const requireChat = Effect.fn("requireChat")(function*(db: TaskReader, taskId: string, chatId: string) {
   const chat = yield* db.select({ context: taskChats.context, model: taskChats.model }).from(taskChats)
     .where(and(eq(taskChats.taskId, taskId), eq(taskChats.id, chatId))).get()
@@ -148,7 +151,7 @@ const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: stri
     yield* tx.insert(taskChats).values({
       id: requestId, taskId: id, createdAt: Math.max(now, (previous.at(-1)?.createdAt ?? 0) + 1),
       context: { description: task.description || task.previewDescription || "", summaries },
-      model: (yield* readOpenCodeDefaults(tx)).model,
+      model: yield* initialChatModel(tx),
     })
     return yield* readTaskConversation(tx, id, requestId)
   }))
@@ -179,7 +182,7 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProj
     id, title: temporaryTitle(input.text, 80), sourceTaskId: sourceTask?.id ?? null, project, createdAt: now, updatedAt: now,
   }).returning().get()
   if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
-  yield* insertInitialChat(tx, task, input.model === undefined ? (yield* readOpenCodeDefaults(tx)).model : input.model)
+  yield* insertInitialChat(tx, task, input.model === undefined ? yield* initialChatModel(tx) : input.model)
   yield* insertMessage(tx, id, input, now)
   if (sourceTask !== null) {
     const latest = yield* latestTaskMessage(tx, sourceTask.id)

@@ -15,7 +15,7 @@ import {
 import { Draft, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
 import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
-import { initialSettings, sameDefaults } from "./settings-model"
+import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
@@ -320,14 +320,14 @@ export const update = (model: Model, message: Message) =>
     ChangedComposerSelection: ({ target, field, value }) => {
       if (model.settings.busy) return { model }
       if (target === "new") {
-        const selection = changeComposerModel(model.settings, model.newThread.model, field, value)
+        const selection = changeComposerModel(model.settings, "new", model.newThread.model, field, value)
         return model.newThread.saving || selection === undefined ? { model } : {
           model: { ...model, newThread: { ...model.newThread, model: selection, requestId: null, error: null } },
         }
       }
       if (target === "improve") {
-        const selection = changeComposerModel(model.settings, model.improve.model, field, value)
-        if (model.improve.sending || selection === undefined || sameDefaults({ model: selection }, { model: model.improve.model })) return { model }
+        const selection = changeComposerModel(model.settings, "improve", model.improve.model, field, value)
+        if (model.improve.sending || selection === undefined || sameModel(selection, model.improve.model)) return { model }
         return {
           model: { ...model, improve: { ...model.improve, model: selection, requestId: null, sendError: null } },
           commands: [StoreImproveModel({ model: selection })],
@@ -335,8 +335,8 @@ export const update = (model: Model, message: Message) =>
       }
       const { thread } = model
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || hasActiveTaskAction(model)) return { model }
-      const selection = changeComposerModel(model.settings, thread.model, field, value)
-      if (selection === undefined || sameDefaults({ model: selection }, { model: thread.model })) return { model }
+      const selection = changeComposerModel(model.settings, "chat", thread.model, field, value)
+      if (selection === undefined || sameModel(selection, thread.model)) return { model }
       return {
         model: { ...model, thread: { ...thread, savingModel: true, error: null } },
         commands: [SetTaskChatModel({ taskId: thread.taskId, chatId: thread.chatId, model: selection, version: model.threadVersion })],
@@ -409,7 +409,7 @@ export const update = (model: Model, message: Message) =>
       const prompt = integrationPrompt(model)
       const project = selectedSetupProject(model)
       if (prompt === null || project === undefined || !canSubmitText(prompt)) return { model }
-      const selection = composerModelAvailable(model.settings, model.improve.model) ? model.improve.model : null
+      const selection = composerModelAvailable(model.settings, "improve", model.improve.model) ? model.improve.model : null
       const next = refreshImprovements({
         ...navigateToPage(model, "improve"), setup: { ...model.setup, step: null, dismissed: true },
         improve: { ...model.improve, prompt, project: { name: project.name, directory: project.directory }, model: selection, requestId: null, sendError: null },
@@ -446,11 +446,11 @@ export const update = (model: Model, message: Message) =>
     StoredImproveModel: () => ({ model }),
     SubmittedImprove: () => {
       const { prompt, project, requestId, sending } = model.improve
-      if (sending || model.settings.busy || !canSubmitText(prompt) || !composerModelAvailable(model.settings, model.improve.model)) return { model }
+      if (sending || model.settings.busy || !canSubmitText(prompt) || !composerModelAvailable(model.settings, "improve", model.improve.model)) return { model }
       return {
         model: { ...model, improve: { ...model.improve, sending: true, sendError: null } },
         commands: [QueueImprovement({
-          prompt, requestId, model: effectiveComposerModel(model.settings, model.improve.model),
+          prompt, requestId, model: effectiveComposerModel(model.settings, "improve", model.improve.model),
           ...(project === null ? {} : { project }),
         })],
       }
@@ -690,12 +690,12 @@ export const update = (model: Model, message: Message) =>
     SubmittedNewThread: () => {
       const { newThread } = model
       if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(newThread.text)
-        || !composerModelAvailable(model.settings, newThread.model) || !canStartInProject(model)) return { model }
+        || !composerModelAvailable(model.settings, "new", newThread.model) || !canStartInProject(model)) return { model }
       const { text, source, requestId } = newThread
       return {
         model: { ...model, newThread: { ...newThread, saving: true, error: null } },
         commands: [CreateThread({
-          text, source, requestId, model: effectiveComposerModel(model.settings, newThread.model), projectName: selectedThreadProject(model),
+          text, source, requestId, model: effectiveComposerModel(model.settings, "new", newThread.model), projectName: selectedThreadProject(model),
         })],
       }
     },
@@ -795,7 +795,7 @@ export const update = (model: Model, message: Message) =>
       const task = currentTask(model)
       if (thread === null || thread.chatId === null || thread.loadState !== "ready" || task === undefined || hasActiveTaskAction(model)
         || model.dirty || !canSubmitText(thread.reply) || thread.turnState === "queued" || thread.turnState === "running"
-        || model.settings.busy || !composerModelAvailable(model.settings, thread.model)) return { model }
+        || model.settings.busy || !composerModelAvailable(model.settings, "chat", thread.model)) return { model }
       const waiting = unmetPrerequisites(task, new Map(model.tasks.map((entry) => [entry.id, entry]))).length > 0
       const status = taskStatus(task, waiting)
       if (status === "blocked" || status === "done") return { model }
