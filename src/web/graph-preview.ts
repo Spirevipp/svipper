@@ -3,7 +3,7 @@ import { Dom, Mount, Subscription } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskId, type Task } from "../api"
-import { positionAnchoredPreview, retireAnchoredPreview } from "./anchored-preview"
+import { dismissUnpinnedPreviewOnLeave, positionAnchoredPreview, retireAnchoredPreview } from "./anchored-preview"
 import { graphTaskCardId } from "./graph-card"
 import { Message, type Model } from "./model"
 import { taskStatusTag } from "./status-tag"
@@ -17,7 +17,7 @@ const restoreCardFocus = (preview: Element, card: HTMLElement | null) => {
 
 export const graphSubscriptions = Subscription.make<Model, Message>()((entry) => ({
   graphEscape: entry({ id: Schema.NullOr(TaskId) }, {
-    modelToDependencies: (model) => ({ id: model.page === "graph" ? model.graphTaskId : null }),
+    modelToDependencies: (model) => ({ id: model.page === "graph" ? model.graphPreview?.id ?? model.graphTaskId : null }),
     dependenciesToStream: ({ id }) => id === null ? Stream.empty : Dom.streamFromKeyBindings({
       bindings: [{
         keys: "Escape",
@@ -67,9 +67,10 @@ const mountPreview = (element: Element, id: string, dismiss: () => void) => {
       dismiss()
     }
   }, { capture: true, signal })
+  dismissUnpinnedPreviewOnLeave(element, card, close, signal)
   element.querySelector(".anchored-preview__close")?.addEventListener("click", close, { signal })
   place()
-  if (document.activeElement === card && element.style.visibility === "visible") {
+  if (element.dataset.pinned === "true" && document.activeElement === card && element.style.visibility === "visible") {
     element.querySelector<HTMLElement>(".anchored-preview__open")?.focus({ preventScroll: true })
   }
 
@@ -98,14 +99,14 @@ const MountGraphPreview = Mount.defineStream("MountGraphPreview", {
 })
 
 export const graphTaskPreview = (
-  task: Task, status: Task["status"], tasks: readonly Task[], h: HtmlBuilder<Message>,
+  task: Task, status: Task["status"], tasks: readonly Task[], pinned: boolean, h: HtmlBuilder<Message>,
 ): Html => {
   const source = tasks.find(({ id }) => id === task.sourceTaskId)
   const waitingFor = tasks.filter(({ id, status }) => status !== "done" && task.prerequisiteIds.includes(id))
   const description = task.previewDescription || task.description
   return h.section([
     h.Key(task.id), h.Id(graphTaskPreviewId), h.Class("panel anchored-preview"), h.Role("dialog"),
-    h.AriaLabelledBy("graph-task-preview-title"), h.OnMount(MountGraphPreview({ id: task.id })),
+    h.AriaLabelledBy("graph-task-preview-title"), h.DataAttribute("pinned", String(pinned)), h.OnMount(MountGraphPreview({ id: task.id })),
   ], [
     h.div([h.Class("anchored-preview__heading")], [
       h.h2([h.Id("graph-task-preview-title"), h.Class("anchored-preview__title"), h.Title(task.title)], [task.title]),

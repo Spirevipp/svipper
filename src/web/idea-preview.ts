@@ -2,7 +2,7 @@ import { Effect, Queue, Schema, Stream } from "effect"
 import { Command, Mount, Render } from "foldkit"
 
 import { IdeaId } from "../ideas-contract"
-import { positionAnchoredPreview, previewIntersects, retireAnchoredPreview } from "./anchored-preview"
+import { dismissUnpinnedPreviewOnLeave, positionAnchoredPreview, previewIntersects, retireAnchoredPreview } from "./anchored-preview"
 import { Message } from "./model"
 
 export const ideaAnchorId = (id: number) => `idea-card-${id}`
@@ -21,14 +21,6 @@ export const FocusIdeaControl = Command.define("FocusIdeaControl", {
   }))),
 })
 
-export const PreviewHoveredIdea = Command.define("PreviewHoveredIdea", {
-  args: { id: IdeaId },
-  messages: [Message.PreviewedHoveredIdea],
-  execute: ({ id }) => Effect.sleep("140 millis").pipe(Effect.andThen(Effect.sync(() =>
-    Message.PreviewedHoveredIdea({ id: document.getElementById(ideaAnchorId(id))?.matches(":hover") ? id : null }),
-  ))),
-})
-
 const mountPreview = (element: Element, id: number, dismiss: () => void) => {
   const panel = element.parentElement
   const card = document.getElementById(ideaAnchorId(id))
@@ -41,7 +33,6 @@ const mountPreview = (element: Element, id: number, dismiss: () => void) => {
   const listeners = new AbortController()
   const { signal } = listeners
   let frame = 0
-  let closeTimer: ReturnType<typeof setTimeout> | undefined
   const close = () => {
     if (element.contains(document.activeElement)) card.focus({ preventScroll: true })
     dismiss()
@@ -61,22 +52,12 @@ const mountPreview = (element: Element, id: number, dismiss: () => void) => {
   const schedule = () => {
     if (frame === 0) frame = requestAnimationFrame(place)
   }
-  const delayClose = () => {
-    clearTimeout(closeTimer)
-    closeTimer = setTimeout(() => {
-      if (element.dataset.pinned !== "true" && !element.contains(document.activeElement)) close()
-    }, 200)
-  }
-
-  for (const target of [card, element]) {
-    target.addEventListener("pointerenter", () => clearTimeout(closeTimer), { signal })
-    target.addEventListener("pointerleave", delayClose, { signal })
-  }
+  dismissUnpinnedPreviewOnLeave(element, card, close, signal)
   document.addEventListener("scroll", schedule, { capture: true, signal })
   window.addEventListener("resize", schedule, { signal })
   document.addEventListener("click", (event) => {
     const target = event.target
-    if (target instanceof Element && !element.contains(target) && !target.closest("[data-idea-anchor]")) close()
+    if (target instanceof Element && !element.contains(target) && !target.closest("[data-preview-anchor]")) close()
   }, { capture: true, signal })
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
@@ -94,7 +75,6 @@ const mountPreview = (element: Element, id: number, dismiss: () => void) => {
     resize.disconnect()
     cancelAnimationFrame(frame)
     retireAnchoredPreview(element, panel)
-    clearTimeout(closeTimer)
   }
 }
 

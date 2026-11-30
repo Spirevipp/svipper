@@ -1,6 +1,7 @@
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority } from "../api"
+import { TrackPreviewHover } from "./anchored-preview"
 import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./graph"
 import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
@@ -126,13 +127,14 @@ const graphView = (
     ),
     ...taskCards.map(({ task, waiting, position, fade }) => {
       const active = task.id === selected
-      const expanded = task.id === model.graphPreviewTaskId
+      const expanded = task.id === model.graphPreview?.id
       const status = taskStatus(task, waiting)
       return h.button(
         [
           h.Key(task.id),
           h.Type("button"),
           h.Id(graphTaskCardId(task.id)),
+          h.DataAttribute("preview-anchor", task.id),
           h.Class(`task-node${fade}`),
           h.Title(task.title),
           h.AriaPressed(String(active)),
@@ -155,7 +157,7 @@ const graphView = (
     h.Class("graph__scrollport"), h.Tabindex(0), h.Role("region"), h.AriaLabel("Scrollable task dependency graph"),
     h.AriaBusy(active),
     h.OnClick(Message.DeselectedGraphTask()),
-  ], [h.div([h.Class("graph__stage")], [canvas])])
+  ], [h.div([h.Class("graph__stage"), h.OnMount(TrackPreviewHover({ surface: "graph" }))], [canvas])])
 }
 
 const titleInput = (draft: Draft, h: HtmlBuilder<Message>) => h.label([h.Class("task-field")], [
@@ -284,7 +286,7 @@ const taskEditor = (model: Model, draft: Draft, h: HtmlBuilder<Message>): Html =
 const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const layout = layoutGraph(model.tasks)
   const tree = model.graphRootId === null ? null : graphTree(layout, model.graphRootId)
-  const preview = (tree ?? layout).nodes.find(({ task }) => task.id === model.graphPreviewTaskId)
+  const preview = (tree ?? layout).nodes.find(({ task }) => task.id === model.graphPreview?.id)
 
   return h.main([h.Key("graph"), h.Class("app__page workspace workspace--graph"), h.AriaLabel("Task graph")], [
     ...(model.loadState === "failed"
@@ -294,7 +296,7 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
       graphToolbar(model, tree?.nodes.length ?? layout.nodes.length, (tree?.edges ?? layout.edges).some((edge) => edge.followUp), h),
       graphView(model, layout, tree, h),
       ...(preview === undefined ? [] : [
-        graphTaskPreview(preview.task, taskStatus(preview.task, preview.waiting), model.tasks, h),
+        graphTaskPreview(preview.task, taskStatus(preview.task, preview.waiting), model.tasks, model.graphPreview?.pinned === true, h),
       ]),
     ]),
   ])

@@ -12,7 +12,7 @@ import { ChatPreferences, defaultChatPreferences, sameChatShortcut } from "./cha
 import { executionSettingsDraft, FetchExecutionSettings, SaveExecutionSettings } from "./execution-settings"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
-import { FocusIdeaControl, ideaAnchorId, ideaBackId, ideaOpenId, PreviewHoveredIdea } from "./idea-preview"
+import { FocusIdeaControl, ideaAnchorId, ideaBackId, ideaOpenId } from "./idea-preview"
 import {
   ChangeImproveInput, ChangeImproveTask, ControlImprovement, CreateImproveChat, FetchImproveUsage, FetchImprovements, improveActiveChat,
   QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
@@ -184,7 +184,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     navigation: { path: location.path, position: location.position ?? 0, pending: null, error: null },
     taskList: { query: "", activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
-    graphPreviewTaskId: null,
+    graphPreview: null,
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0, chatUsageVersion: 0,
     settings: initialSettings,
@@ -229,7 +229,7 @@ const withTasks = (model: Model, tasks: Model["tasks"]) => ({
   ...model, tasks,
   graphRootId: validGraphRoot(tasks, model.graphRootId),
   graphTaskId: tasks.some(({ id }) => id === model.graphTaskId) ? model.graphTaskId : null,
-  graphPreviewTaskId: null,
+  graphPreview: null,
   graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
 })
 
@@ -255,6 +255,14 @@ const canOpenIdea = (model: Model, id: number) => model.page === "ideas" && mode
 
 const canPreviewIdea = (model: Model, id: number) => canOpenIdea(model, id)
   && model.ideas.preferences.view === "kanban" && model.ideas.selected === null && model.ideas.draggedId === null
+
+const canPreviewGraphTask = (model: Model, id: string) => model.page === "graph"
+  && !model.graphTransition.active && model.tasks.some((task) => task.id === id)
+
+const openGraphTask = (model: Model, id: string) => ({
+  model: { ...model, graphTaskId: id, graphPreview: { id, pinned: true } },
+  commands: [MeasureGraphChatOrigin({ id })],
+})
 
 const openIdea = (model: Model, id: number, fromList = false) => {
   if (!canOpenIdea(model, id) || model.ideas.selected === id) return { model }
@@ -372,7 +380,7 @@ const openThread = (
     model: {
       ...navigateToPage(model, "tasks"), draft: null, dirty: false, error: null, threadVersion: version, graphTaskId: null,
       settings: settings.model.settings,
-      graphPreviewTaskId: null,
+      graphPreview: null,
       graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
       thread: {
         ...emptyChat, taskId: id, chatId, chats: [], listOpen: false, entrance,
@@ -551,7 +559,7 @@ const activateRoute = (model: Model, path: string, position: number): Navigation
   const next: Model = {
     ...navigateToPage(clearIdeaDrag(model), route.page), navigation, draft: null, error: null,
     thread: route.page === "tasks" && route.taskId !== null ? model.thread : null,
-    graphTaskId: null, graphPreviewTaskId: null,
+    graphTaskId: null, graphPreview: null,
     graphTransition: { ...model.graphTransition, active: false, fromRootId: null },
     setup: { ...model.setup, step: null },
     improve: { ...model.improve, selected: route.page === "improve" ? null : model.improve.selected, draggedId: null, dropTarget: null },
@@ -690,17 +698,15 @@ const updateModel = (model: Model, message: Message) =>
       model: { ...model, ideas: { ...model.ideas, loading: false, saving: false, placement: model.ideas.editor === null ? null : model.ideas.placement, error } },
     }),
     ChangedIdeaSearch: ({ query }) => ({ model: { ...model, ideas: { ...model.ideas, query, preview: null } } }),
-    HoveredIdea: ({ id }) => !canPreviewIdea(model, id) || model.ideas.preview?.pinned || model.ideas.preview?.id === id
-      ? { model } : { model, commands: [PreviewHoveredIdea({ id })] },
     PreviewedHoveredIdea: ({ id }) => {
       const { ideas } = model
-      if (id === null || !canPreviewIdea(model, id) || ideas.preview?.pinned || ideas.preview?.id === id) return { model }
+      if (!canPreviewIdea(model, id) || ideas.preview?.pinned || ideas.preview?.id === id) return { model }
       return { model: { ...model, ideas: { ...ideas, preview: { id, pinned: false } } } }
     },
     ClickedIdea: ({ id }) => {
       const { ideas } = model
       if (!canPreviewIdea(model, id)) return { model }
-      if (ideas.preview?.id === id && ideas.preview.pinned) return openIdea(model, id)
+      if (ideas.preview?.id === id) return openIdea(model, id)
       return {
         model: { ...model, ideas: { ...ideas, preview: { id, pinned: true } } },
         commands: [FocusIdeaControl({ id: ideaOpenId, keyboardSource: ideaAnchorId(id) })],
@@ -838,7 +844,7 @@ const updateModel = (model: Model, message: Message) =>
       const next = {
         ...navigateToPage(clearIdeaDrag(model), page), navigation: { ...model.navigation, pending: null, error: null },
         thread: null, draft: null, error: null, graphTaskId: null,
-        graphPreviewTaskId: null,
+        graphPreview: null,
         graphTransition: page === "graph" ? model.graphTransition
           : { ...model.graphTransition, active: false, fromRootId: null },
         improve: { ...model.improve, draggedId: null, dropTarget: null },
@@ -1101,30 +1107,31 @@ const updateModel = (model: Model, message: Message) =>
         active: true,
         fromRootId: model.graphTransition.active ? null : model.graphRootId,
       }
-      return { model: { ...model, graphRootId, graphTransition, graphPreviewTaskId: null } }
+      return { model: { ...model, graphRootId, graphTransition, graphPreview: null } }
     },
     ClickedRefresh: () => hasActiveTaskAction(model) || model.loadState === "loading"
       ? { model }
       : { model: { ...model, loadState: "loading" }, commands: [FetchTasks({ background: false })] },
-    DeselectedGraphTask: () => model.graphTaskId === null
+    DeselectedGraphTask: () => model.graphTaskId === null && model.graphPreview === null
       ? { model }
-      : { model: { ...model, graphTaskId: null, graphPreviewTaskId: null } },
+      : { model: { ...model, graphTaskId: null, graphPreview: null } },
+    PreviewedHoveredGraphTask: ({ id }) => !canPreviewGraphTask(model, id) || model.graphPreview?.pinned || model.graphPreview?.id === id
+      ? { model } : { model: { ...model, graphPreview: { id, pinned: false } } },
     ClickedGraphTask: ({ id }) => {
-      if (model.page !== "graph" || model.graphTransition.active || !model.tasks.some((task) => task.id === id)) return { model }
-      if (model.graphPreviewTaskId === id) return { model, commands: [MeasureGraphChatOrigin({ id })] }
-      return { model: { ...model, graphTaskId: id, graphPreviewTaskId: id } }
+      if (!canPreviewGraphTask(model, id)) return { model }
+      if (model.graphPreview?.id === id) return openGraphTask(model, id)
+      return { model: { ...model, graphTaskId: id, graphPreview: { id, pinned: true } } }
     },
-    DismissedGraphTaskPreview: ({ id }) => model.graphPreviewTaskId === id
-      ? { model: { ...model, graphPreviewTaskId: null } } : { model },
+    DismissedGraphTaskPreview: ({ id }) => model.graphPreview?.id === id
+      ? { model: { ...model, graphPreview: null } } : { model },
     SelectedTask: ({ id, chatId }) => {
       if (!canLeaveTask(model)) return unsavedTask(model)
       if (model.thread?.taskId === id && (chatId === undefined || model.thread.chatId === chatId)) {
         return model.thread.listOpen ? { model: { ...model, thread: { ...model.thread, listOpen: false } } } : { model }
       }
       if (!model.tasks.some((task) => task.id === id)) return { model }
-      return model.page === "graph"
-        ? { model, commands: [MeasureGraphChatOrigin({ id })] }
-        : openThread(model, id, { chatId })
+      if (model.page === "graph") return model.graphPreview?.id === id ? openGraphTask(model, id) : { model }
+      return openThread(model, id, { chatId })
     },
     ChangedTaskSearch: ({ query }) => ({ model: { ...model, taskList: { ...model.taskList, query } } }),
     ToggledTaskChats: ({ id }) => {
@@ -1175,7 +1182,7 @@ const updateModel = (model: Model, message: Message) =>
       return model.page === "tasks" ? refreshChatActivity(next) : { model: next }
     },
     MeasuredGraphChatOrigin: ({ id, origin }) =>
-      model.page === "graph" && model.graphPreviewTaskId === id && !model.graphTransition.active
+      model.page === "graph" && model.graphPreview?.id === id && !model.graphTransition.active
         ? openThread(model, id, { entrance: origin ?? "none" })
         : { model },
     FinishedGraphChatEntrance: ({ version }) => {

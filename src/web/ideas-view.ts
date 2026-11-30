@@ -2,6 +2,7 @@ import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { IdeaClosedStatus, IdeaDescriptionLimit, IdeaOpenStatus, IdeaOutcomeLimit, IdeaStatus, ideaNumber, isClosedIdea, type Idea } from "../ideas-contract"
+import { TrackPreviewHover } from "./anchored-preview"
 import { ideaAnchorId, ideaBackId, ideaOpenId, ideaPreviewId, MountIdeaPreview } from "./idea-preview"
 import { canDragIdeas, canDropIdea, currentIdea, orderedKanbanIdeas, sameIdeaTarget } from "./ideas"
 import { IdeasPreferences, Message, type IdeaDropTarget, type IdeaEditor, type IdeasState, type Model } from "./model"
@@ -30,10 +31,10 @@ const ideaStatus = (status: IdeaStatus, h: HtmlBuilder<Message>) => {
 }
 
 const ideaTrigger = (h: HtmlBuilder<Message>, idea: Idea, preview: IdeasState["preview"]) => [
-  h.Id(ideaAnchorId(idea.id)), h.DataAttribute("idea-anchor", String(idea.id)), h.AriaHasPopup("dialog"),
+  h.Id(ideaAnchorId(idea.id)), h.DataAttribute("preview-anchor", String(idea.id)), h.AriaHasPopup("dialog"),
   h.AriaExpanded(preview?.id === idea.id),
   ...(preview?.id === idea.id ? [h.AriaControls(ideaPreviewId)] : []),
-  h.OnMouseEnter(Message.HoveredIdea({ id: idea.id })), h.OnClick(Message.ClickedIdea({ id: idea.id })),
+  h.OnClick(Message.ClickedIdea({ id: idea.id })),
 ]
 
 const ideaPreview = (h: HtmlBuilder<Message>, idea: Idea, pinned: boolean) => h.section([
@@ -221,7 +222,7 @@ const kanbanBoard = (h: HtmlBuilder<Message>, ideas: IdeasState, shown: readonly
       h.OnDragLeave(Message.LeftIdeaDropTarget({ target })), h.OnDrop(Message.DroppedIdea({ target })),
     ]
 
-  return h.div([h.Class("ideas-kanban"), h.Role("region"), h.AriaLabel("Ideas Kanban board"), h.Tabindex(0)], IdeaStatus.literals.map((status) => {
+  return h.div([h.Class("ideas-kanban"), h.OnMount(TrackPreviewHover({ surface: "ideas" })), h.Role("region"), h.AriaLabel("Ideas Kanban board"), h.Tabindex(0)], IdeaStatus.literals.map((status) => {
     const column = cards.filter((idea) => idea.status === status)
     const tail = { status, beforeId: null }
     const { label, tone } = statuses[status]

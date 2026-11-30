@@ -1,3 +1,10 @@
+import { Effect, Queue, Schema, Stream } from "effect"
+import { Mount } from "foldkit"
+
+import { TaskId } from "../api"
+import { IdeaId } from "../ideas-contract"
+import { Message } from "./model"
+
 const reducedMotion = "(prefers-reduced-motion: reduce)"
 type PreviewOffset = { x: number; y: number }
 const previewMotion = new WeakMap<HTMLElement, { entrance: Animation; offset: PreviewOffset }>()
@@ -68,4 +75,81 @@ export const retireAnchoredPreview = (preview: HTMLElement, panel: HTMLElement) 
     duration: 120, easing: "ease-in", fill: "both",
   })
   exit.onfinish = exit.oncancel = () => outgoing.remove()
+}
+
+const hoverDelay = 350
+const previewAnchor = "[data-preview-anchor]"
+
+const trackPreviewHover = (root: HTMLElement, preview: (id: string) => void) => {
+  const listeners = new AbortController()
+  const { signal } = listeners
+  let anchor: HTMLElement | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => {
+    clearTimeout(timer)
+    anchor = null
+  }
+  const followPointer = (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") return
+    const target = event.type === "pointerout" ? event.relatedTarget : event.target
+    const next = target instanceof Element ? target.closest<HTMLElement>(previewAnchor) : null
+    if (next === anchor) return
+    cancel()
+    if (next === null || !root.contains(next) || event.buttons !== 0) return
+    anchor = next
+    timer = setTimeout(() => {
+      const id = next.dataset.previewAnchor
+      if (id !== undefined && root.contains(next) && next.matches(":hover") && !next.matches(":disabled")) preview(id)
+    }, hoverDelay)
+  }
+
+  root.addEventListener("pointerover", followPointer, { signal })
+  root.addEventListener("pointerout", followPointer, { signal })
+  root.addEventListener("pointerdown", cancel, { signal, capture: true })
+  root.addEventListener("wheel", cancel, { signal, passive: true, capture: true })
+  root.addEventListener("dragstart", cancel, { signal, capture: true })
+  return () => {
+    listeners.abort()
+    cancel()
+  }
+}
+
+const isTaskId = Schema.is(TaskId)
+const isIdeaId = Schema.is(IdeaId)
+
+export const TrackPreviewHover = Mount.defineStream("TrackPreviewHover", {
+  args: { surface: Schema.Literals(["graph", "ideas"]) },
+  messages: [Message.PreviewedHoveredGraphTask, Message.PreviewedHoveredIdea],
+  execute: ({ element, surface }) => element instanceof HTMLElement ? Stream.callback<typeof Message.PreviewedHoveredGraphTask.Type | typeof Message.PreviewedHoveredIdea.Type>((queue) =>
+    Effect.gen(function*() {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => trackPreviewHover(element, (id) => {
+          if (surface === "graph") {
+            if (isTaskId(id)) Queue.offerUnsafe(queue, Message.PreviewedHoveredGraphTask({ id }))
+            return
+          }
+          const ideaId = Number(id)
+          if (isIdeaId(ideaId)) Queue.offerUnsafe(queue, Message.PreviewedHoveredIdea({ id: ideaId }))
+        })),
+        (cleanup) => Effect.sync(cleanup),
+      )
+      return yield* Effect.never
+    })) : Stream.empty,
+})
+
+export const dismissUnpinnedPreviewOnLeave = (preview: HTMLElement, anchor: HTMLElement, dismiss: () => void, signal: AbortSignal) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => clearTimeout(timer)
+  const leave = (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") return
+    cancel()
+    timer = setTimeout(() => {
+      if (preview.dataset.pinned !== "true" && !preview.contains(document.activeElement)) dismiss()
+    }, 200)
+  }
+  for (const target of [anchor, preview]) {
+    target.addEventListener("pointerenter", cancel, { signal })
+    target.addEventListener("pointerleave", leave, { signal })
+  }
+  signal.addEventListener("abort", cancel, { once: true })
 }
