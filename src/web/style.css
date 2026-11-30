@@ -180,6 +180,10 @@
 .app__tab {
   position: relative;
   isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
   border: 0;
   border-bottom: var(--tab-underline-height) solid transparent;
   padding: 0.7rem 0.65rem calc(0.7rem - var(--tab-underline-height));
@@ -305,15 +309,16 @@
 }
 .app__theme-hint { margin: 0; color: var(--muted); font-size: 0.76rem; }
 
-.app__theme-icon {
-  width: 1.125rem;
-  height: 1.125rem;
+.app__theme-icon, .app__tab-icon {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.app__theme-icon { width: 1.125rem; height: 1.125rem; }
+.app__tab-icon { width: 1rem; height: 1rem; flex: none; }
 
 .panel {
   min-width: 0;
@@ -1499,7 +1504,8 @@
   .connections__toolbar { justify-content: space-between; }
   .app__header-inner { flex-wrap: wrap; gap: 0 0.5rem; }
   .app__brand { padding-block: 0.55rem; }
-  .app__nav { flex-wrap: wrap; }
+  .app__nav { flex-wrap: wrap; gap: 0.15rem; }
+  .app__tab { flex-direction: column; gap: 0.2rem; padding-inline: 0.25rem; }
   .tasks__task-button--overview {
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto;
     gap: 0.5rem;

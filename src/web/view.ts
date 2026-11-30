@@ -298,7 +298,25 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-const pages = { new: "New", tasks: "Tasks", graph: "Graph", improve: "Improve", settings: "Settings" } as const
+const pages = {
+  new: { label: "New", icon: "M12 5v14M5 12h14" },
+  tasks: {
+    label: "Tasks",
+    icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 8h18m-9 0v12m-5-8h1m-1 4h1m8-4h1",
+  },
+  graph: {
+    label: "Graph",
+    icon: "M12 9v4m-7 3v-3h14v3M12 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM5 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Zm14 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Z",
+  },
+  improve: {
+    label: "Improve",
+    icon: "M9 6q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6Zm10-3q0 3 3 3-3 0-3 3 0-3-3-3 3 0 3-3Zm-1 13q0 2.5 2.5 2.5-2.5 0-2.5 2.5 0-2.5-2.5-2.5 2.5 0 2.5-2.5Z",
+  },
+  settings: {
+    label: "Settings",
+    icon: "M10.5 2h3l.6 2.5 1.8.8L18.2 4l2.1 2.1-1.3 2.3.7 1.8 2.3.3v3l-2.3.3-.7 1.8 1.3 2.3-2.1 2.1-2.3-1.3-1.8.8-.6 2.5h-3l-.6-2.5-1.8-.8L5.8 20l-2.1-2.1L5 15.6l-.7-1.8L2 13.5v-3l2.3-.3L5 8.4 3.7 6.1 5.8 4l2.3 1.3 1.8-.8L10.5 2ZM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6Z",
+  },
+} as const
 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
@@ -343,7 +361,7 @@ const themeToggle = (model: Model, h: HtmlBuilder<Message>): Html => {
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const scheme = activeTheme(model)
   return {
-    title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page]} · Svipper`,
+    title: `${model.tasks.find(({ id }) => id === model.thread?.taskId)?.title ?? pages[model.page].label} · Svipper`,
     body: h.div([
       h.Class([
         "app",
@@ -364,7 +382,15 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                 h.Type("button"),
                 h.AriaPressed(String(model.page === page)),
                 h.OnClick(Message.SelectedPage({ page })),
-              ], [pages[page]]))),
+              ], [
+                h.svg([
+                  h.Class("app__tab-icon"),
+                  h.AriaHidden(true),
+                  h.Xmlns("http://www.w3.org/2000/svg"),
+                  h.ViewBox("0 0 24 24"),
+                ], [h.path([h.D(pages[page].icon)])]),
+                pages[page].label,
+              ]))),
             themeToggle(model, h),
           ]),
         ]),
