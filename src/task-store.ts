@@ -14,6 +14,7 @@ import {
 import { metadataJobs, taskChats, taskDependencies, taskTags, tasks, threadMessages } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { readOpenCodeDefaults } from "./opencode-defaults"
+import type { ResolveProject } from "./projects"
 import { TaskStore } from "./services"
 
 type TaskReader = Pick<EffectSQLiteBunDatabase, "select">
@@ -152,12 +153,14 @@ const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: stri
     return yield* readTaskConversation(tx, id, requestId)
   }))
 
-const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.transaction((tx) => Effect.gen(function*() {
+const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProject?: ResolveProject) => db.transaction((tx) => Effect.gen(function*() {
   const id = input.requestId
   const [previous] = yield* readTasks(tx, id)
   if (previous !== undefined) {
     const message = yield* findMessage(tx, id, id)
-    if (message?.text !== input.text) return yield* new ThreadConflict({ reason: "request" })
+    if (message?.text !== input.text || (input.projectName !== undefined && previous.project?.name !== input.projectName)) {
+      return yield* new ThreadConflict({ reason: "request" })
+    }
     const [sourceTask] = previous.sourceTaskId === null ? [] : yield* readTasks(tx, previous.sourceTaskId)
     return { task: previous, sourceTask: sourceTask ?? null }
   }
@@ -169,9 +172,11 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread) => db.trans
   if (source?.relation === "prerequisite" && sourceTask !== null && sourceTask.prerequisiteIds.length >= 100) {
     return yield* new ThreadConflict({ reason: "prerequisite_limit" })
   }
+  const project = sourceTask !== null && input.projectName === undefined ? sourceTask.project ?? null
+    : resolveProject === undefined ? null : yield* resolveProject(input.projectName)
   const now = yield* Clock.currentTimeMillis
   const task = yield* tx.insert(tasks).values({
-    id, title: temporaryTitle(input.text, 80), sourceTaskId: sourceTask?.id ?? null, createdAt: now, updatedAt: now,
+    id, title: temporaryTitle(input.text, 80), sourceTaskId: sourceTask?.id ?? null, project, createdAt: now, updatedAt: now,
   }).returning().get()
   if (task === undefined) return yield* Effect.die("Thread task insert did not return a row")
   yield* insertInitialChat(tx, task, input.model === undefined ? (yield* readOpenCodeDefaults(tx)).model : input.model)
@@ -333,7 +338,7 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(Effect.catchTag("TaskNotFound", Effect.die)),
     update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)),
     remove: (id, revision) => mapStorageError(removeTask(db, id, revision)),
-    createThread: (input) => mapStorageError(createThread(db, input)),
+    createThread: (input, resolveProject) => mapStorageError(createThread(db, input, resolveProject)),
     threadMessages: (id) => mapStorageError(db.transaction((tx) =>
       requireTask(tx, id).pipe(Effect.andThen(readMessages(tx, id))))),
     sendThreadMessage: (id, input) => mapStorageError(sendThreadMessage(db, id, id, input)).pipe(

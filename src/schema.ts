@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatTurnState, PipelineJob, type ChatContext, type OpenCodeModel, type SavedTaskSummary } from "./api"
+import { ChatTurnState, PipelineJob, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
   sourceTaskId: text("source_task_id").references((): AnySQLiteColumn => tasks.id, { onDelete: "set null" }),
+  project: text({ mode: "json" }).$type<ProjectTarget>(),
   title: text().notNull(),
   description: text().notNull().default(""),
   previewDescription: text("preview_description"),

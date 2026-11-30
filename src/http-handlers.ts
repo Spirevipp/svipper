@@ -3,6 +3,7 @@ import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
 import { Api, InvalidOpenCodeSelection, type OpenCodeModel } from "./api"
+import { Projects } from "./projects"
 import {
   AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, StorageStatus, TaskStore, type StorageError,
 } from "./services"
@@ -42,6 +43,7 @@ const StatusHandlers = HttpApiBuilder.group(Api, "system", (handlers) =>
 export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
   Effect.gen(function*() {
     const tasks = yield* TaskStore
+    const projects = yield* Projects
     const handleTaskStorage = handleStorage("Task storage failed")
     const validate = yield* validateSelectedModel
 
@@ -51,7 +53,7 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       .handle("get", ({ params }) => tasks.get(params.id).pipe(handleTaskStorage))
       .handle("create", ({ payload }) => tasks.create(payload).pipe(handleTaskStorage))
       .handle("createThread", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(
-        validate(payload.model).pipe(Effect.andThen(tasks.createThread(payload)), handleTaskStorage),
+        validate(payload.model).pipe(Effect.andThen(tasks.createThread(payload, projects.resolve)), handleTaskStorage),
       )))
       .handle("threadMessages", ({ params }) => tasks.threadMessages(params.id).pipe(handleTaskStorage))
       .handle("sendThreadMessage", ({ params, payload }) =>
@@ -170,4 +172,13 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
   }),
 )
 
-export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers)
+const ProjectHandlers = HttpApiBuilder.group(Api, "projects", (handlers) =>
+  Effect.gen(function*() {
+    const projects = yield* Projects
+    return handlers
+      .handle("read", () => requireLocalRequest.pipe(Effect.andThen(projects.read)))
+      .handle("save", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(projects.save(payload))))
+  }),
+)
+
+export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers, ProjectHandlers)

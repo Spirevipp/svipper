@@ -9,6 +9,22 @@ export const TaskPriority = Schema.Literals(["low", "normal", "high"])
 
 const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 const TaskDescription = Schema.String.check(Schema.isMaxLength(10_000))
+export const ProjectName = Schema.String.check(Schema.isMaxLength(100), Schema.isPattern(/^\S(?:[^\r\n]*\S)?$/u))
+export const ProjectPath = Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(/\S/u))
+export const ProjectTarget = Schema.Struct({ name: ProjectName, directory: ProjectPath })
+export type ProjectTarget = typeof ProjectTarget.Type
+export const ProjectFolder = Schema.Struct({
+  ...ProjectTarget.fields, path: ProjectPath, source: Schema.Literals(["config", "local", "environment"]), available: Schema.Boolean,
+})
+export type ProjectFolder = typeof ProjectFolder.Type
+export const ProjectSettings = Schema.Struct({
+  sourceDir: ProjectPath, configFile: ProjectPath, overrideFile: ProjectPath, projects: Schema.Array(ProjectFolder),
+})
+export type ProjectSettings = typeof ProjectSettings.Type
+export const ProjectEdit = Schema.Struct({ name: ProjectName, path: Schema.NullOr(ProjectPath) })
+export type ProjectEdit = typeof ProjectEdit.Type
+export class ProjectError extends Schema.TaggedError<ProjectError>()("ProjectError", { message: Schema.String }, { httpApiStatus: 422 }) {}
+
 export const Title = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160))
 export const SavedTaskSummary = Schema.Struct({
   text: Schema.String, throughMessageId: Schema.Int, generatedAt: Schema.Int,
@@ -42,6 +58,7 @@ export const Task = Schema.Struct({
   ...TaskFields,
   id: TaskId,
   sourceTaskId: Schema.NullOr(TaskId),
+  project: Schema.optionalKey(Schema.NullOr(ProjectTarget)),
   previewDescription: Schema.optionalKey(Schema.NullOr(TaskDescription)),
   summary: Schema.optionalKey(Schema.NullOr(SavedTaskSummary)),
   metadataPending: Schema.optionalKey(Schema.Boolean),
@@ -68,6 +85,7 @@ export type ThreadMessageInput = typeof ThreadMessageInput.Type
 export const NewThread = Schema.Struct({
   ...ThreadMessageInput.fields,
   model: Schema.optionalKey(ChatModel),
+  projectName: Schema.optionalKey(ProjectName),
   source: Schema.NullOr(Schema.Struct({ id: TaskId, relation: ThreadRelation })),
 })
 export type NewThread = typeof NewThread.Type
@@ -95,7 +113,7 @@ export const ChatContext = Schema.Struct({
   sourceTask: Schema.optionalKey(Schema.Struct({ taskId: TaskId, title: Title, description: TaskDescription, summary: Schema.NullOr(SavedTaskSummary) })),
 })
 export type ChatContext = typeof ChatContext.Type
-export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted", "model_unavailable"])
+export const ChatTurnState = Schema.Literals(["queued", "running", "answered", "failed", "interrupted", "model_unavailable", "project_unavailable"])
 export type ChatTurnState = typeof ChatTurnState.Type
 export const TaskConversation = Schema.Struct({
   task: Task,
@@ -319,6 +337,12 @@ export const Api = HttpApi.make("Svipper").add(
       error: HttpApiError.ServiceUnavailable,
     }),
   ),
+  HttpApiGroup.make("projects").add(
+    HttpApiEndpoint.get("read", "/api/projects", { success: ProjectSettings, error: [...SettingsErrors, ProjectError] }),
+    HttpApiEndpoint.put("save", "/api/projects", {
+      headers: SettingsIntent, payload: ProjectEdit, success: ProjectSettings, error: [...SettingsErrors, ProjectError],
+    }),
+  ),
   HttpApiGroup.make("tasks").add(
     HttpApiEndpoint.get("list", "/api/tasks", { success: Schema.Array(Task), error: Unavailable }),
     HttpApiEndpoint.get("chatActivity", "/api/tasks/chat-activity", {
@@ -334,7 +358,7 @@ export const Api = HttpApi.make("Svipper").add(
       headers: ChatIntent,
       payload: NewThread,
       success: CreatedThread.pipe(HttpApiSchema.status(201)),
-      error: [TaskNotFound, ThreadConflict, InvalidOpenCodeSelection, Unavailable, HttpApiError.Forbidden],
+      error: [TaskNotFound, ThreadConflict, InvalidOpenCodeSelection, ProjectError, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.get("threadMessages", "/api/tasks/:id/messages", {
       params: TaskPath, success: Schema.Array(ThreadMessage), error: [TaskNotFound, Unavailable],

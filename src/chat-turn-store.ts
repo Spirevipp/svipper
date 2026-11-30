@@ -3,7 +3,7 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { alias } from "drizzle-orm/sqlite-core"
 import { Clock, Context, Effect, Layer } from "effect"
 
-import { ThreadTextLimit, type ChatContext, type ChatTurnState, type OpenCodeModel, type TaskHandoff, type ThreadMessage } from "./api"
+import { ThreadTextLimit, type ChatContext, type ChatTurnState, type OpenCodeModel, type ProjectTarget, type TaskHandoff, type ThreadMessage } from "./api"
 import { Database, mapStorageError } from "./db"
 import { pendingHandoffs, pendingMetadata, readHandoffs } from "./metadata-store"
 import { metadataJobs, taskChats, taskDependencies, tasks, threadMessages } from "./schema"
@@ -22,6 +22,7 @@ export type ChatTurn = {
   readonly context: ChatContext
   readonly handoffs: readonly TaskHandoff[]
   readonly model: OpenCodeModel | null
+  readonly project: ProjectTarget | null
   readonly text: string
 }
 
@@ -63,7 +64,7 @@ const claimTurn = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect
   const now = yield* Clock.currentTimeMillis
   const [turn] = yield* tx.select({
     id: threadMessages.id, taskId: tasks.id, title: sql<string>`coalesce(${taskChats.title}, ${tasks.title})`,
-    chatId: taskChats.id, context: taskChats.context, sessionId: taskChats.sessionId, text: threadMessages.text, model: taskChats.model,
+    chatId: taskChats.id, context: taskChats.context, sessionId: taskChats.sessionId, text: threadMessages.text, model: taskChats.model, project: tasks.project,
   }).from(threadMessages).innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).innerJoin(tasks, eq(tasks.id, taskChats.taskId))
     .where(and(eq(threadMessages.agentState, "queued"), sql`${tasks.status} not in ('done', 'blocked')`,
       notExists(unmetChatPrerequisites(tx, tasks.id)), notExists(runningForTask(tx)),

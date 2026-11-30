@@ -2,6 +2,7 @@ import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
 
 import { ChatTurnStore, type ChatTurn } from "./chat-turn-store"
 import { hasOpenCodeModel, OpenCodeHost, type OpenCodeChatSession } from "./opencode-host"
+import { projectDirectory } from "./projects"
 import { OpenCodeDefaultsStore, ProviderSettingsStore } from "./services"
 
 const interrupted = { state: "interrupted" } as const
@@ -43,7 +44,11 @@ const runTurn = (root: string, turn: ChatTurn) => Effect.gen(function*() {
   const providers = yield* ProviderSettingsStore
   const defaults = yield* OpenCodeDefaultsStore
   const run = Effect.gen(function*() {
-    const client = yield* host.open(root)
+    const directory = turn.project?.directory ?? root
+    if (turn.project !== null && (yield* projectDirectory(directory)) !== directory) {
+      return { state: "project_unavailable" } as const
+    }
+    const client = yield* host.open(directory)
     yield* client.ready
     const model = turn.model ?? (yield* defaults.read).model ?? (yield* client.defaultModel)
     if (model === null || (yield* providers.disabled).includes(model.providerID)

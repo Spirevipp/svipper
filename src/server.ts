@@ -16,6 +16,7 @@ import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
+import { projectsLayer } from "./projects"
 import { runChatWorker } from "./run-chat"
 import { runMetadataWorker } from "./run-metadata"
 import { taskStoreLayer } from "./task-store"
@@ -46,7 +47,7 @@ const program = Effect.gen(function*() {
   ])).pipe(Layer.provide([stores, openCode]))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(httpHandlers),
-    Layer.provide([stores, settings, chats]),
+    Layer.provide([stores, settings, chats, projectsLayer(root)]),
   )
   const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))
   const server = HttpRouter.serve(routes, { disableListenLog: development }).pipe(

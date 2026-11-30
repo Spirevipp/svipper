@@ -1,5 +1,5 @@
 import { test } from "bun:test"
-import { Deferred, Effect, Fiber, Layer, Ref, Stream } from "effect"
+import { ConfigProvider, Deferred, Effect, FileSystem, Fiber, Layer, Ref, Stream } from "effect"
 import { BunServices } from "@effect/platform-bun"
 import { SecureRandom } from "effect/crypto"
 import { TestClock } from "effect/testing"
@@ -16,6 +16,7 @@ import { OpenCodeHost, type OpenCodeLocation, type OpenCodeSession } from "./ope
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
+import { Projects, projectsLayer } from "./projects"
 import { processNextChatTurn } from "./run-chat"
 import { processNextMetadata } from "./run-metadata"
 import { improvementRunnerLayer } from "./run-improvement"
@@ -475,4 +476,78 @@ test("an expired preparation lease is recovered across database reopen and fence
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+test("task chats keep their project directory after config changes and follow-ups inherit it", async () => {
+  await Effect.runPromise(Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "svipper-pinned-project-" })
+    const original = join(folder, "original")
+    const replacement = join(folder, "replacement")
+    const config = join(folder, "svipper.json")
+    yield* fs.makeDirectory(original)
+    yield* fs.makeDirectory(replacement)
+    yield* fs.writeFileString(config, '{"projects":{"Product":"original"}}')
+    const originalPath = yield* fs.realPath(original)
+    const appRoot = join(import.meta.dir, "..")
+    const opens: string[] = []
+    const chatSessions: { id: string; create: boolean }[] = []
+    const host = Layer.mock(OpenCodeHost, { open: (directory) => Effect.sync(() => {
+      opens.push(directory)
+      return location({
+        generateText: () => Effect.succeed('{"title":"Project task","description":"Work in the selected project."}'),
+        chatSession: ({ id, create }) => Effect.gen(function*() {
+          chatSessions.push({ id, create })
+          const prompted = yield* Deferred.make<void>()
+          return {
+            id, setContext: () => Effect.void, setHandoffs: () => Effect.void,
+            subscribe: Effect.succeed({
+              events: Stream.concat(Stream.succeed("connected" as const), Stream.fromEffect(
+                Deferred.await(prompted).pipe(Effect.as("succeeded" as const)),
+              )), close: Effect.void,
+            }),
+            prompt: () => Deferred.succeed(prompted, undefined).pipe(Effect.asVoid),
+            replyTo: () => Effect.succeed("Worked in the fixture project."),
+            wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
+          }
+        }),
+      })
+    }) })
+    const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
+      .pipe(Layer.provideMerge(databaseLayer(":memory:", join(appRoot, "drizzle"))), Layer.provide(SecureRandom.layerWebCrypto))
+
+    yield* Effect.gen(function*() {
+      const tasks = yield* TaskStore
+      const projects = yield* Projects
+      const { task } = yield* tasks.createThread({
+        requestId: crypto.randomUUID(), text: "Inspect the project", source: null, projectName: "Product",
+      }, projects.resolve)
+      assert.deepEqual(task.project, { name: "Product", directory: originalPath })
+      yield* processNextMetadata(appRoot, "tasks")
+      yield* processNextChatTurn(appRoot)
+
+      yield* fs.writeFileString(config, '{"projects":{"Product":"replacement"}}')
+      assert.equal((yield* projects.resolve("Product")).directory, yield* fs.realPath(replacement))
+      yield* tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text: "Continue in the same location" })
+      yield* processNextChatTurn(appRoot)
+      assert.deepEqual(opens, [appRoot, originalPath, originalPath])
+      assert.deepEqual(chatSessions, [
+        { id: `ses_svipper_${task.id}`, create: true }, { id: `ses_svipper_${task.id}`, create: false },
+      ])
+
+      yield* fs.rename(original, join(folder, "moved"))
+      yield* tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text: "Check again" })
+      yield* processNextChatTurn(appRoot)
+      assert.equal((yield* tasks.taskChat(task.id)).turnState, "project_unavailable")
+      assert.deepEqual(opens, [appRoot, originalPath, originalPath])
+
+      const child = yield* tasks.createThread({
+        requestId: crypto.randomUUID(), text: "Follow up", source: { id: task.id, relation: "follow_up" },
+      }, projects.resolve)
+      assert.deepEqual(child.task.project, task.project)
+    }).pipe(
+      Effect.provide([stores, projectsLayer(folder), host]),
+      Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: {} })),
+    )
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 })

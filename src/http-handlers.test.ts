@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 
 import { Api, TaskConflict, type Task } from "./api"
 import { TaskHandlers } from "./http-handlers"
+import { Projects } from "./projects"
 import { OpenCodeSettingsService, ProviderSettingsStore, TaskStore } from "./services"
 
 test("task handlers use an injected store and preserve typed HTTP conflicts without a listener", async () => {
@@ -19,7 +20,7 @@ test("task handlers use an injected store and preserve typed HTTP conflicts with
       assert.deepEqual(edit, { id: task.id, revision: 1 })
       return yield* new TaskConflict({ reason: "cycle" })
     }),
-  }), Layer.mock(OpenCodeSettingsService, {}), Layer.mock(ProviderSettingsStore, {})]))
+  }), Layer.mock(OpenCodeSettingsService, {}), Layer.mock(ProviderSettingsStore, {}), Layer.mock(Projects, {})]))
 
   await Effect.runPromise(Effect.gen(function*() {
     const client = yield* HttpApiTest.groups(Api, ["tasks"])
