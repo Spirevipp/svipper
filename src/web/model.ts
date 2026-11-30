@@ -127,6 +127,7 @@ export const Message = defineMessageUnion({
   SettingsEvent: { event: SettingsMessage },
   SelectedPage: { page: Page },
   TrackedTabIndicator: {},
+  MountedSearchSelect: {},
   ChangedImprovePrompt: { prompt: Schema.String },
   StoredImproveModel: {},
   SubmittedImprove: {},

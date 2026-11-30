@@ -7,6 +7,7 @@ import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { improveView } from "./improve-view"
 import { Message, Page, type Draft, type Model } from "./model"
+import { searchSelect } from "./search-select"
 import { settingsView } from "./settings-view"
 import { TrackTabIndicator } from "./tab-indicator"
 import { priorityLabels, taskStatus } from "./task-status"
@@ -23,19 +24,14 @@ const graphToolbar = (
     : taskSummary
   return h.div([h.Class("graph__toolbar")], [
     ...(taskCount > 0 ? [h.div([h.Class("graph__root-controls")], [
-      h.label([h.Class("graph__root-filter")], [
+      h.div([h.Class("graph__root-filter")], [
         h.span([h.Class("graph__root-label")], ["Graph root"]),
-        h.select([
-          h.Class("task-field__control dropdown graph__root-select"),
-          h.Value(model.graphRootId ?? ""),
-          h.Disabled(roots.length === 0),
-          h.OnChange((value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null })),
-        ], [
-          h.option([h.Value(""), h.Selected(model.graphRootId === null)], ["All trees"]),
-          ...roots.map(({ id, title }) => h.option([
-            h.Key(id), h.Value(id), h.Selected(id === model.graphRootId),
-          ], [title])),
-        ]),
+        searchSelect({
+          id: "graph-root", label: "Graph root", value: model.graphRootId ?? "", className: "graph__root-select",
+          disabled: roots.length === 0,
+          options: [{ value: "", label: "All trees" }, ...roots.map(({ id, title }) => ({ value: id, label: title }))],
+          onChange: (value) => Message.SelectedGraphRoot({ id: roots.find(({ id }) => id === value)?.id ?? null }),
+        }, h),
       ]),
       ...(model.graphRootId === null ? [] : [h.button([
         h.Class("button button--compact graph__root-clear"), h.Type("button"),

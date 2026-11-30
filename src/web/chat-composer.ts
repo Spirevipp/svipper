@@ -2,7 +2,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ThreadTextLimit, type OpenCodeModel } from "../api"
 import { Message } from "./model"
-import { modelKey, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
+import { searchSelect } from "./search-select"
+import { modelKey, modelSearchOptions, selectableModels, SettingsMessage, type SettingsModel } from "./settings-model"
 
 export const effectiveComposerModel = (settings: SettingsModel, selection: OpenCodeModel | null) =>
   selection ?? settings.data?.defaults.model ?? settings.data?.catalog.defaultModel ?? null
@@ -50,34 +51,33 @@ const composerPickers = (
   const variant = effective?.variant ?? ""
   const change = (field: "model" | "reasoning") => (value: string) => Message.ChangedComposerSelection({ target, field, value })
   return h.div([h.Class("chat-composer__pickers")], [
-    h.label([h.Class("chat-composer__field")], [
+    h.div([h.Class("chat-composer__field")], [
       h.span([h.Class("chat-composer__label")], ["Model"]),
-      h.select([
-        h.Class("task-field__control dropdown chat-composer__select chat-composer__select--model"), h.Value(selectedKey),
-        h.Disabled(disabled || settings.busy || models.length === 0), h.OnChange(change("model")),
-      ], [
-        ...(selectedKey === "unavailable" ? [h.option([h.Value("unavailable"), h.Selected(true), h.Disabled(true)], [state])] : []),
-        ...(fallback !== undefined && composerModelAvailable(settings, null)
-          ? [h.option([h.Value(""), h.Selected(selectedKey === "")], [
-            `${settings.data?.defaults.model == null ? "OpenCode" : "Settings"} default · ${fallback.name}`,
-          ])] : []),
-        ...models.map(({ id, providerID, providerName, name }) => {
-          const key = modelKey(providerID, id)
-          return h.option([h.Key(key), h.Value(key), h.Selected(selectedKey === key)], [`${providerName} · ${name}`])
-        }),
-      ]),
+      searchSelect({
+        id: `composer-${target}-model`, label: "Model", value: selectedKey, className: "chat-composer__select chat-composer__select--model",
+        disabled: disabled || settings.busy || models.length === 0,
+        onChange: change("model"),
+        options: [
+          ...(selectedKey === "unavailable" ? [{ value: "unavailable", label: state, disabled: true }] : []),
+          ...(fallback !== undefined && composerModelAvailable(settings, null) ? [{
+            value: "", label: `${settings.data?.defaults.model == null ? "OpenCode" : "Settings"} default · ${fallback.name}`,
+          }] : []),
+          ...modelSearchOptions(models),
+        ],
+      }, h),
     ]),
-    ...(entry !== undefined && entry.variants.length > 0 ? [h.label([h.Class("chat-composer__field")], [
+    ...(entry !== undefined && entry.variants.length > 0 ? [h.div([h.Class("chat-composer__field")], [
       h.span([h.Class("chat-composer__label")], ["Reasoning level"]),
-      h.select([
-        h.Class("task-field__control dropdown chat-composer__select"), h.Value(variant),
-        h.Disabled(disabled || settings.busy), h.OnChange(change("reasoning")),
-      ], [
-        h.option([h.Value(""), h.Selected(variant === "")], ["Model default"]),
-        ...(variant !== "" && !entry.variants.includes(variant)
-          ? [h.option([h.Value(variant), h.Selected(true), h.Disabled(true)], ["Choose a level"])] : []),
-        ...entry.variants.map((level) => h.option([h.Key(level), h.Value(level), h.Selected(variant === level)], [level])),
-      ]),
+      searchSelect({
+        id: `composer-${target}-reasoning`, label: "Reasoning level", value: variant, className: "chat-composer__select",
+        disabled: disabled || settings.busy,
+        onChange: change("reasoning"),
+        options: [
+          { value: "", label: "Model default" },
+          ...(variant !== "" && !entry.variants.includes(variant) ? [{ value: variant, label: "Choose a level", disabled: true }] : []),
+          ...entry.variants.map((level) => ({ value: level, label: level })),
+        ],
+      }, h),
     ])] : []),
     ...(settings.data === null && settings.error !== null ? [h.button([
       h.Type("button"), h.Class("button button--compact"), h.Disabled(settings.busy),

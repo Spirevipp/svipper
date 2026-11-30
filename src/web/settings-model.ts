@@ -98,6 +98,11 @@ export const providerModelsVisible = (model: SettingsModel, id: string) => !mode
 export const selectableModels = (model: SettingsModel) => (model.data?.catalog.models ?? [])
   .filter(({ providerID }) => providerModelsVisible(model, providerID))
 
+export const modelSearchOptions = (models: ReturnType<typeof selectableModels>) =>
+  models.map(({ id, providerID, providerName, name }) => ({
+    value: modelKey(providerID, id), label: `${providerName} · ${name}`, keywords: `${providerID} ${id}`,
+  }))
+
 export const sameDefaults = (left: OpenCodeDefaults, right: OpenCodeDefaults) =>
   left.model?.providerID === right.model?.providerID
   && left.model?.id === right.model?.id

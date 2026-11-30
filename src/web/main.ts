@@ -302,6 +302,7 @@ export const update = (model: Model, message: Message) =>
       }
     },
     TrackedTabIndicator: () => ({ model }),
+    MountedSearchSelect: () => ({ model }),
     SelectedPage: ({ page }) => {
       if (page === "graph" && model.page === "graph") return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)

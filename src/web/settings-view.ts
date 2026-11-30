@@ -3,8 +3,10 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { PipelineJob } from "../api"
 import { activeConnectionName, connectionsView } from "./connections-view"
 import { Message } from "./model"
+import { searchSelect } from "./search-select"
 import {
-  canSavePipelineModels, modelKey, pipelineSelection, providerModelsVisible, sameDefaults, selectableModels, SettingsMessage, type SettingsModel,
+  canSavePipelineModels, modelKey, modelSearchOptions, pipelineSelection, providerModelsVisible, sameDefaults, selectableModels, SettingsMessage,
+  type SettingsModel,
 } from "./settings-model"
 
 const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
@@ -23,42 +25,35 @@ const defaults = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
   return h.section([h.Class("panel"), h.AriaLabel("Model defaults")], [
     h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["Model defaults"])]),
     h.form([h.Class("settings__body settings__form"), h.OnSubmit(emit(SettingsMessage.SubmitDefaults()))], [
-      h.label([h.Class("task-field")], [
+      h.div([h.Class("task-field")], [
         h.span([], ["Default model"]),
-        h.select([
-          h.Class("task-field__control dropdown"), h.Value(hidden ? "hidden" : key), h.Disabled(model.busy || saved === undefined),
-          h.OnChange((key) => emit(SettingsMessage.SelectedModel({ key }))),
-        ], [
-          h.option([h.Value(""), h.Selected(key === "")], ["Use OpenCode default"]),
-          ...(unavailable ? [h.option([h.Value(hidden ? "hidden" : key), h.Selected(true), h.Disabled(hidden)], [
-            hidden ? "Choose a model" : `${draft.providerID}/${draft.id} (unavailable)`,
-          ])] : []),
-          ...models.map((entry) => {
-            const optionKey = modelKey(entry.providerID, entry.id)
-            return h.option([h.Key(optionKey), h.Value(optionKey), h.Selected(key === optionKey)], [
-              `${entry.providerName} · ${entry.name}`,
-            ])
-          }),
-        ]),
+        searchSelect({
+          id: "settings-default-model", label: "Default model", value: key, disabled: model.busy || saved === undefined,
+          onChange: (key) => emit(SettingsMessage.SelectedModel({ key })),
+          options: [
+            { value: "", label: "Use OpenCode default" },
+            ...(unavailable ? [{ value: key, label: hidden ? "Choose a model" : `${draft.providerID}/${draft.id} (unavailable)`, disabled: true }] : []),
+            ...modelSearchOptions(models),
+          ],
+        }, h),
       ]),
       ...(hidden ? [h.p([h.Class("settings__hint settings__connection-hint")], [
         "This provider’s models are hidden. Choose another default or show them in Connections.",
       ])] : []),
       ...(connection === undefined ? [] : [h.p([h.Class("settings__hint settings__connection-hint")], ["Uses ", h.strong([], [connection]), "."])]),
-      h.label([h.Class("task-field")], [
+      h.div([h.Class("task-field")], [
         h.span([], ["Reasoning level"]),
-        h.select([
-          h.Class("task-field__control dropdown"), h.Value(variant),
-          h.Disabled(model.busy || selected === undefined || (selected.variants.length === 0 && variant === "")),
-          h.OnChange((variant) => emit(SettingsMessage.SelectedVariant({ variant }))),
-        ], [
-          h.option([h.Value(""), h.Selected(variant === "")], ["Model default"]),
-          ...(variant !== "" && !selected?.variants.includes(variant)
-            ? [h.option([h.Value(variant), h.Selected(true)], [`${variant} (unavailable)`])]
-            : []),
-          ...(selected?.variants ?? []).map((level) =>
-            h.option([h.Key(level), h.Value(level), h.Selected(variant === level)], [level])),
-        ]),
+        searchSelect({
+          id: "settings-default-reasoning", label: "Reasoning level", value: variant,
+          disabled: model.busy || selected === undefined || (selected.variants.length === 0 && variant === ""),
+          onChange: (variant) => emit(SettingsMessage.SelectedVariant({ variant })),
+          options: [
+            { value: "", label: "Model default" },
+            ...(variant !== "" && !selected?.variants.includes(variant)
+              ? [{ value: variant, label: `${variant} (unavailable)`, disabled: true }] : []),
+            ...(selected?.variants ?? []).map((level) => ({ value: level, label: level })),
+          ],
+        }, h),
       ]),
       h.p([h.Class("settings__hint")], [
         "These defaults are used for new chats and Improve requests.",
@@ -109,22 +104,16 @@ const pipelineModels = (model: SettingsModel, h: HtmlBuilder<Message>): Html => 
           emit(SettingsMessage.ChangedPipelineSelection({ job, field, value }))
         return h.div([h.Key(job), h.Class("settings__pipeline-job"), h.Role("group"), h.AriaLabelledBy(labelId)], [
           h.h3([h.Class("settings__pipeline-title"), h.Id(labelId)], [name]),
-          h.label([h.Class("task-field")], [
+          h.div([h.Class("task-field")], [
             h.span([], ["Model"]),
-            h.select([
-              h.Class("task-field__control dropdown"), h.Value(key), h.Disabled(disabled), h.OnChange(change("model")),
-            ], [
-              h.option([h.Value(""), h.Selected(selection === null)], [
-                inheritedLabel === null ? "Use Settings default" : `Use Settings default · ${inheritedLabel}`,
-              ]),
-              ...(unavailable ? [h.option([h.Value(key), h.Selected(true), h.Disabled(true)], [
-                `${selection.providerID}/${selection.id} (unavailable)`,
-              ])] : []),
-              ...models.map(({ id, providerID, providerName, name }) => {
-                const optionKey = modelKey(providerID, id)
-                return h.option([h.Key(optionKey), h.Value(optionKey), h.Selected(key === optionKey)], [`${providerName} · ${name}`])
-              }),
-            ]),
+            searchSelect({
+              id: `pipeline-${job}-model`, label: "Model", value: key, disabled, onChange: change("model"),
+              options: [
+                { value: "", label: inheritedLabel === null ? "Use Settings default" : `Use Settings default · ${inheritedLabel}` },
+                ...(unavailable ? [{ value: key, label: `${selection.providerID}/${selection.id} (unavailable)`, disabled: true }] : []),
+                ...modelSearchOptions(models),
+              ],
+            }, h),
           ]),
           ...(selection === null && (entry?.variants.length || variant !== "") ? [
             h.div([h.Class("task-field")], [
@@ -135,15 +124,16 @@ const pipelineModels = (model: SettingsModel, h: HtmlBuilder<Message>): Html => 
             ]),
           ] : []),
           ...(selection !== null && entry !== undefined && (entry.variants.length > 0 || invalidVariant) ? [
-            h.label([h.Class("task-field")], [
+            h.div([h.Class("task-field")], [
               h.span([], ["Reasoning level"]),
-              h.select([
-                h.Class("task-field__control dropdown"), h.Value(variant), h.Disabled(disabled), h.OnChange(change("reasoning")),
-              ], [
-                h.option([h.Value(""), h.Selected(variant === "")], ["Model default"]),
-                ...(invalidVariant ? [h.option([h.Value(variant), h.Selected(true), h.Disabled(true)], [`${variant} (unavailable)`])] : []),
-                ...entry.variants.map((level) => h.option([h.Key(level), h.Value(level), h.Selected(variant === level)], [level])),
-              ]),
+              searchSelect({
+                id: `pipeline-${job}-reasoning`, label: "Reasoning level", value: variant, disabled, onChange: change("reasoning"),
+                options: [
+                  { value: "", label: "Model default" },
+                  ...(invalidVariant ? [{ value: variant, label: `${variant} (unavailable)`, disabled: true }] : []),
+                  ...entry.variants.map((level) => ({ value: level, label: level })),
+                ],
+              }, h),
             ]),
           ] : []),
           ...(unavailable ? [h.p([h.Class("settings__hint settings__pipeline-unavailable")], [
