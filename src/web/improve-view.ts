@@ -1,7 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Improvement, ImprovementAction, ImproveTask, Task } from "../api"
-import { chatComposer, effectiveComposerModel } from "./chat-composer"
+import { chatComposer, effectiveComposerModel, newConversationForm } from "./chat-composer"
 import { alternateChatDelivery, chatDeliveryLabels } from "./chat-preferences"
 import { queuedMessageList } from "./chat-queue-view"
 import { chatHistory, chatTabs, type ChatHistoryMessage } from "./chat-thread"
@@ -67,24 +67,19 @@ const runHistory = (runs: readonly Improvement[], task: ImproveTask, model: Mode
 
 const intake = (model: Model, h: HtmlBuilder<Message>): Html => {
   const { improve, settings } = model
-  return h.section([h.Key("new-improvement"), h.Class("panel tasks__group"), h.AriaLabel("New improvement")], [
-    h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title")], ["New improvement"])]),
-    chatComposer({
-      target: "improve", settings, selection: improve.model, text: improve.prompt, rows: 4,
-      label: "What should change?", placeholder: "What should change?", busy: improve.sending,
-      onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
-      submitLabel: improve.sending ? "Queuing…" : "Queue improvement",
-      beforeInput: improve.project === null ? [] : [
-        h.div([h.Class("improve__project")], [
-          h.p([], [h.strong([], [`Project access · ${improve.project.name}`]), h.code([], [improve.project.directory])]),
-          h.button([
-            h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.sending), h.OnClick(Message.RemovedImproveProject()),
-          ], ["Remove project"]),
-        ]),
-      ],
-      feedback: improve.sendError === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [improve.sendError])],
-    }, h),
-  ])
+  return newConversationForm({
+    target: "improve", title: "New improvement", settings, selection: improve.model, text: improve.prompt,
+    busy: improve.sending, error: improve.sendError, submitLabel: "Queue improvement",
+    onInput: (prompt) => Message.ChangedImprovePrompt({ prompt }), onSubmit: Message.SubmittedImprove(),
+    beforeInput: improve.project === null ? [] : [
+      h.div([h.Class("improve__project")], [
+        h.p([], [h.strong([], [`Project access · ${improve.project.name}`]), h.code([], [improve.project.directory])]),
+        h.button([
+          h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.sending), h.OnClick(Message.RemovedImproveProject()),
+        ], ["Remove project"]),
+      ]),
+    ],
+  }, h)
 }
 
 const queue = (

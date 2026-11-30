@@ -154,3 +154,25 @@ export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html 
     ]),
   ])
 }
+
+type NewConversation = Pick<Composer, "settings" | "selection" | "text" | "busy" | "submitLabel" | "onInput" | "onSubmit"
+  | "submitDisabled" | "beforeInput" | "feedback"> & {
+  readonly target: "new" | "improve"
+  readonly title: string
+  readonly error: string | null
+}
+
+export const newConversationForm = ({ title, error, feedback, ...composer }: NewConversation, h: HtmlBuilder<Message>): Html => {
+  const headingId = `new-conversation-${composer.target}`
+  return h.section([h.Key(headingId), h.Class("panel new-conversation"), h.AriaLabelledBy(headingId)], [
+    h.div([h.Class("panel__heading")], [h.h2([h.Id(headingId), h.Class("panel__title")], [title])]),
+    chatComposer({
+      ...composer, label: "Prompt", placeholder: "What would you like to do?", rows: 7,
+      submitLabel: composer.busy ? "Queuing…" : composer.submitLabel,
+      feedback: [
+        ...(feedback ?? []),
+        ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
+      ],
+    }, h),
+  ])
+}

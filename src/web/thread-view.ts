@@ -1,7 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ChatMode, ThreadRelation, type Task, type TaskChat } from "../api"
-import { chatComposer, effectiveComposerModel } from "./chat-composer"
+import { chatComposer, effectiveComposerModel, newConversationForm } from "./chat-composer"
 import { chatDeliveryLabels } from "./chat-preferences"
 import { chatQueueView } from "./chat-queue-view"
 import { chatHistory, chatTabs } from "./chat-thread"
@@ -54,10 +54,11 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
     value: name, label: available ? name : `${name} (unavailable)`, keywords: directory, disabled: !available,
   }))
   return h.main([h.Key("new"), h.Class("app__page workspace workspace--new"), h.AriaLabel(source === null ? "New chat" : "New follow-up")], [
-    chatComposer({
-      target: "new", settings: model.settings, selection: model.newThread.model, text, rows: 7, label: "Prompt",
-      placeholder: "What would you like to do?", busy: saving, submitDisabled: model.loadState === "loading" || !canStartInProject(model),
-      submitLabel: saving ? "Queuing…" : source === null ? "Queue chat" : "Queue follow-up",
+    newConversationForm({
+      target: "new", title: source === null ? "New task" : "New follow-up",
+      settings: model.settings, selection: model.newThread.model, text, busy: saving, error,
+      submitDisabled: model.loadState === "loading" || !canStartInProject(model),
+      submitLabel: source === null ? "Queue chat" : "Queue follow-up",
       onInput: (text) => Message.ChangedThreadPrompt({ text }), onSubmit: Message.SubmittedNewThread(),
       beforeInput: [
         executionControls("new", model.newThread.mode, model.newThread.override, false, saving, h),
@@ -105,7 +106,6 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
             ], ["Retry projects"]),
           ]),
         ] : []),
-        ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
       ],
     }, h),
   ])
