@@ -29,6 +29,7 @@ export const ThemePreferences = Schema.Struct({
 })
 export type ThemePreferences = typeof ThemePreferences.Type
 export const Page = Schema.Literals(["new", "tasks", "graph", "improve", "settings"])
+export const SettingsSection = Schema.Literals(["all", "connections", "models", "execution", "keybinds", "appearance", "projects"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 export const SetupStep = Schema.Literals(["connections", "models", "projects", "layout"])
 export const GraphChatOrigin = Schema.Struct({
@@ -122,6 +123,7 @@ export const Model = Schema.Struct({
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
   settings: SettingsModel,
+  settingsSection: SettingsSection,
   chatPreferences: ChatPreferences,
   editingChatShortcut: Schema.NullOr(ChatShortcutRole),
   chatShortcutError: Schema.NullOr(Schema.String),
@@ -175,6 +177,8 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
+  SelectedSettingsSection: { section: SettingsSection },
+  RevealedSettingsSection: {},
   SelectedDefaultChatDelivery: { delivery: ChatDelivery },
   EditingChatShortcut: { role: Schema.NullOr(ChatShortcutRole) },
   RecordedChatShortcut: { shortcut: ChatPreferences.fields.shortcuts.fields.default },

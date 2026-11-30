@@ -113,7 +113,8 @@
 
 .button:focus-visible, .task-node:focus-visible, .task-field__control:focus-visible, .app__tab:focus-visible,
 .graph__scrollport:focus-visible, .task-editor__prerequisite-checkbox:focus-visible,
-.tasks__task-button:focus-visible, .tasks__groups:focus-visible, .thread__link:focus-visible, .thread__history:focus-visible {
+.tasks__task-button:focus-visible, .tasks__groups:focus-visible, .thread__link:focus-visible, .thread__history:focus-visible,
+.settings__section-button:focus-visible {
   outline: 2px solid var(--selection);
   outline-offset: 2px;
 }
@@ -1026,6 +1027,33 @@
 .improve-run__meta { color: var(--muted); font: 0.75rem/1.5 var(--font-mono); margin: 0 0 0.55rem; }
 .improve-run__text, .improve-run__result { white-space: pre-wrap; }
 
+.settings__layout {
+  display: grid;
+  grid-template-columns: clamp(9.5rem, 15vw, 12rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+  scroll-margin-block-start: 0.75rem;
+}
+.settings__sidebar { position: sticky; top: 0.75rem; display: grid; gap: 0.2rem; padding: 0.4rem; }
+.settings__section-button {
+  border: 0;
+  border-radius: 0.3rem;
+  padding: 0.55rem 0.7rem;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.settings__section-button:hover { background: var(--hover); color: var(--text); }
+.settings__section-button[aria-current="true"] {
+  background: color-mix(in srgb, var(--selection) 14%, transparent);
+  color: var(--selection);
+}
+.settings__focused .settings__themes { max-inline-size: 24rem; }
+.settings__focused .settings__keybinds-list { max-inline-size: 32rem; }
 .settings__grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; }
 .settings__grid > .panel {
   flex: var(--settings-grow, 0) 1 var(--settings-width, 22rem);
@@ -1511,6 +1539,11 @@
 
 @media (max-width: 50rem) {
   .improve__grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 48rem) {
+  .settings__layout { grid-template-columns: minmax(0, 1fr); }
+  .settings__sidebar { position: static; display: flex; flex-wrap: wrap; }
 }
 
 @media (max-width: 66rem) {

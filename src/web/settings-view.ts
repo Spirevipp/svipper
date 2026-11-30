@@ -5,7 +5,7 @@ import { connectionsView } from "./connections-view"
 import { executionSettingsView } from "./execution-settings"
 import { keybindsView } from "./keybinds-view"
 import { modelSettingsView } from "./model-settings-view"
-import { Message, SetupStep, ThemeName, type Model } from "./model"
+import { Message, SettingsSection, SetupStep, ThemeName, type Model } from "./model"
 import { projectsView, setupLayoutView } from "./projects-view"
 import { modelSettingsDirty, selectableModels, SettingsMessage } from "./settings-model"
 
@@ -30,6 +30,35 @@ const appearance = (preferences: Model["theme"], h: HtmlBuilder<Message>): Html 
       ], [themeLabels[theme]]))),
     ]))),
   ])
+
+const sections = {
+  connections: { label: "Connections", view: (app, h) => connectionsView(app.settings, h) },
+  models: { label: "Model defaults", view: (app, h) => modelSettingsView(app.settings, h) },
+  execution: { label: "Task execution", view: (app, h) => executionSettingsView(app.execution, h) },
+  keybinds: { label: "Keybinds", view: keybindsView },
+  appearance: { label: "Appearance", view: (app, h) => appearance(app.theme, h) },
+  projects: { label: "Projects", view: (app, h) => projectsView(app.projects, h) },
+} satisfies Record<Exclude<typeof SettingsSection.Type, "all">, {
+  readonly label: string
+  readonly view: (app: Model, h: HtmlBuilder<Message>) => Html
+}>
+
+const sectionLayout = (app: Model, h: HtmlBuilder<Message>): Html => {
+  const selected = app.settingsSection
+  const visible = selected === "all" ? SettingsSection.literals.filter((section) => section !== "all") : [selected]
+  return h.div([h.Class("settings__layout")], [
+    h.nav([h.Class("panel settings__sidebar"), h.AriaLabel("Settings sections")], SettingsSection.literals.map((section) =>
+      h.button([
+        h.Key(section), h.Type("button"), h.Class("settings__section-button"), h.AriaControls("settings-panels"),
+        ...(selected === section ? [h.AriaCurrent("true")] : []),
+        h.OnClick(Message.SelectedSettingsSection({ section })),
+      ], [section === "all" ? "All sections" : sections[section].label]),
+    )),
+    h.div([
+      h.Key(selected), h.Id("settings-panels"), h.Class(selected === "all" ? "settings__grid" : "settings__focused"),
+    ], visible.map((section) => sections[section].view(app, h))),
+  ])
+}
 
 const setupView = (model: Model, step: typeof SetupStep.Type, h: HtmlBuilder<Message>): Html => {
   const index = SetupStep.literals.indexOf(step)
@@ -91,13 +120,6 @@ export const settingsView = (app: Model, h: HtmlBuilder<Message>): Html => {
     ]),
     ...(model.error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [model.error])]),
     ...(model.notice === null ? [] : [h.p([h.Class("settings__notice"), h.Role("status")], [model.notice])]),
-    h.div([h.Class("settings__grid")], [
-      connectionsView(model, h),
-      modelSettingsView(model, h),
-      executionSettingsView(app.execution, h),
-      keybindsView(app, h),
-      appearance(app.theme, h),
-      projectsView(app.projects, h),
-    ]),
+    sectionLayout(app, h),
   ])
 }

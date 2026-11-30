@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
-import { Command, type Runtime, type Update } from "foldkit"
+import { Command, Render, type Runtime, type Update } from "foldkit"
 
 import {
   ChatModel, ExecutionSettings, InvalidPrerequisites, OpenCodeModel, ProjectName, ProjectPath, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit,
@@ -59,6 +59,15 @@ const StoreChatPreferences = Command.define("StoreChatPreferences", {
   execute: ({ preferences }) => KeyValueStore.KeyValueStore.use((store) => store.set(chatPreferencesKey, JSON.stringify(preferences))).pipe(
     Effect.ignore, Effect.as(Message.StoredChatPreferences()),
   ),
+})
+
+const RevealSettingsSection = Command.define("RevealSettingsSection", {
+  messages: [Message.RevealedSettingsSection],
+  execute: Render.afterCommit.pipe(Effect.andThen(Effect.sync(() => {
+    const layout = document.querySelector(".settings__layout")
+    if (layout !== null && layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ block: "start" })
+    return Message.RevealedSettingsSection()
+  }))),
 })
 
 const StoreSetupPreference = Command.define("StoreSetupPreference", {
@@ -165,6 +174,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0,
     settings: initialSettings,
+    settingsSection: "all",
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
     execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
     projects: { data: null, loading: true, saving: false, error: null, name: "", path: "", preferred: preferredProject },
@@ -376,6 +386,11 @@ export const update = (model: Model, message: Message) =>
       const next = updateSettings(model.settings, event)
       return { ...next, model: { ...model, settings: next.model } }
     },
+    SelectedSettingsSection: ({ section }) => section === model.settingsSection ? { model } : {
+      model: { ...model, settingsSection: section, editingChatShortcut: null, chatShortcutError: null },
+      commands: [RevealSettingsSection()],
+    },
+    RevealedSettingsSection: () => ({ model }),
     ChangedComposerSelection: ({ target, field, value }) => {
       if (model.settings.busy) return { model }
       if (target === "new") {
