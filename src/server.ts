@@ -11,6 +11,7 @@ import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
 import { httpHandlers } from "./http-handlers"
 import { improvementStoreLayer } from "./improvements"
+import { readInstanceConfig } from "./instance-config"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
@@ -26,6 +27,7 @@ const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
+  const { stateDir } = yield* readInstanceConfig(root)
   const dist = path.join(root, "dist")
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(development ? 5173 : 3000))
 
@@ -36,8 +38,8 @@ const program = Effect.gen(function*() {
   const stores = Layer.mergeAll(
     storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer, chatTurnStoreLayer,
   )
-    .pipe(Layer.provideMerge(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
-  const openCode = openCodeHostLayer(root)
+    .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
+  const openCode = openCodeHostLayer(stateDir)
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
   const chats = Layer.effectDiscard(Effect.all([
     Effect.forkScoped(runChatWorker(root)), Effect.forkScoped(runMetadataWorker(root, "tasks")),

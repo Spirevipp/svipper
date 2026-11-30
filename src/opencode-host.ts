@@ -330,14 +330,13 @@ const locationClient = (client: OpenCode.Interface, directory: string): OpenCode
   }
 }
 
-export const openCodeHostLayer = (root: string) => Layer.effect(
+export const openCodeHostLayer = (stateDir: string) => Layer.effect(
   OpenCodeHost,
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const data = path.join(root, ".data")
-    const database = { path: path.join(data, "opencode.sqlite") }
-    const create = fs.makeDirectory(data, { recursive: true, mode: 0o700 }).pipe(
+    const database = { path: path.join(stateDir, "opencode.sqlite") }
+    const create = fs.makeDirectory(stateDir, { recursive: true, mode: 0o700 }).pipe(
       Effect.mapError((cause) => new OpenCodeError({ cause })),
       // Use promises at the boundary so the SDK keeps its own pinned Effect runtime.
       Effect.andThen(sdk(async () => (await import("@opencode/sdk")).OpenCode.create({ database }))),

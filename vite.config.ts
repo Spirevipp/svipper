@@ -6,6 +6,6 @@ export default defineConfig({
   optimizeDeps: { entries: ["index.html"] },
   server: {
     fs: { allow: ["index.html", "src/api.ts", "src/web", "node_modules"] },
-    watch: { ignored: ["**/vendor/**", "**/.data/**"] },
+    watch: { ignored: ["**/vendor/**", "**/.svipper/**"] },
   },
 })

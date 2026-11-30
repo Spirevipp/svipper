@@ -21,9 +21,27 @@ bun run build
 bun run start
 ```
 
-Set `PORT` to override the public port in either mode. SQLite defaults to `.data/svipper.sqlite`. Set `SVIPPER_DB_PATH` to use a different file. Bun skips dependency lifecycle scripts through `bunfig.toml` and uses isolated linking for Svipper's and OpenCode's Effect runtimes. Run `bun run typecheck` to check the application entry points.
+Set `PORT` to override the public port in either mode. Bun skips dependency lifecycle scripts through `bunfig.toml` and uses isolated linking for Svipper's and OpenCode's Effect runtimes. Run `bun run typecheck` to check the application entry points.
 
 Both commands launch the web server and Improve worker. Development reloads restart the web server while the worker continues processing its current run.
+
+## Local state and configuration
+
+Svipper keeps `svipper.sqlite` and `opencode.sqlite` in the gitignored `.svipper/` directory beside its source by default.
+
+Set `stateDir` in `svipper.json` beside the source to use a different directory:
+
+```json
+{
+  "stateDir": "../local-svipper-state"
+}
+```
+
+An optional `svipper-override.json` beside the main config takes precedence. Keep that file and any custom state directory out of Git. The `SVIPPER_STATE_DIR` environment variable takes precedence over both files.
+
+Use `SVIPPER_CONFIG_PATH` to select a JSON file or another config directory. A directory is searched for `svipper.json` and `svipper-override.json`. A selected file uses `svipper-override.json` from the same directory. Relative `SVIPPER_CONFIG_PATH` values are resolved from Svipper's source directory. Relative state paths, including `SVIPPER_STATE_DIR`, are resolved from the config directory.
+
+Restart the web server and Improve worker together after changing paths. A standalone worker needs the same config and environment as the web server. The existing `SVIPPER_DB_PATH` override applies specifically to `svipper.sqlite`.
 
 ## Code and references
 
@@ -67,15 +85,15 @@ Svipper saves pending metadata work in SQLite so it can resume after a restart. 
 
 Under **Settings → Pipeline models**, choose a product-wide model and supported reasoning level for each automatic job, including Improve titles and task handoffs. Each job can use a different enabled provider. **Use Settings default** inherits the model and reasoning from **Model defaults**. Svipper reads the selection when the job runs. If a saved model becomes unavailable, the job uses its usual metadata fallback. The work session uses the model chosen in its composer.
 
-The web server processes messages in the background and saves replies in the chat. OpenCode stores its session history in `.data/opencode.sqlite`, and Svipper links each chat to that session in `.data/svipper.sqlite`. A queued message can run after a restart. If a running turn was interrupted, send a message to continue the same session.
+The web server processes messages in the background and saves replies in the chat. OpenCode stores its session history in `opencode.sqlite`, and Svipper links each chat to that session in `svipper.sqlite`. Both databases normally live in the [local state directory](#local-state-and-configuration). A queued message can run after a restart. If a running turn was interrupted, send a message to continue the same session.
 
 ## Improve Svipper
 
 Open the **Improve** tab to queue a code change to Svipper itself. Improve requests have their own OpenCode sessions, separate from task chats. Describe what should change and how to verify it. Svipper generates a title while the request is queued and keeps the full prompt in the run details. Improve remembers its last selected model and reasoning level in the browser. Select the default entry in the model picker to clear the override. Each queued request saves the model and reasoning level used when you submit it.
 
-The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. The web server and worker inherit the same SQLite configuration. For a standalone worker, run `bun run improve:worker` with the same `SVIPPER_DB_PATH` as the server.
+The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. For a standalone worker, run `bun run improve:worker` with the same [state configuration](#local-state-and-configuration) as the server.
 
-In **Settings → Connections**, use **Add** to browse providers and see their sign-in methods. Adding a provider saves it as **Unconfigured** until you sign in or save its API key. The OpenAI card supports both **Sign in with ChatGPT** and API key entry. OpenCode stores credentials in `.data/opencode.sqlite`, which the web server and worker share across restarts from the same checkout. In **Model defaults**, choose a model and one of its supported reasoning levels. **Use OpenCode default** clears the saved default. [OpenCode providers](https://opencode.ai/docs/cli/providers/)
+In **Settings → Connections**, use **Add** to browse providers and see their sign-in methods. Adding a provider saves it as **Unconfigured** until you sign in or save its API key. The OpenAI card supports both **Sign in with ChatGPT** and API key entry. OpenCode stores credentials in `opencode.sqlite`, which the web server and worker share across restarts. In **Model defaults**, choose a model and one of its supported reasoning levels. **Use OpenCode default** clears the saved default. [OpenCode providers](https://opencode.ai/docs/cli/providers/)
 
 Use **Settings → Connections → Import** to select saved API keys and sign-ins from the local OpenCode V1 CLI or V2 Desktop and CLI credential store. Svipper copies selected accounts into its own database and keeps existing active accounts.
 

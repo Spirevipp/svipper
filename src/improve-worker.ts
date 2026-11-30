@@ -4,6 +4,7 @@ import { SecureRandom } from "effect/crypto"
 
 import { configuredDatabaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
+import { readInstanceConfig } from "./instance-config"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
 import { providerSettingsStoreLayer } from "./provider-settings"
@@ -14,10 +15,11 @@ import { runWorker } from "./worker"
 const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
+  const { stateDir } = yield* readInstanceConfig(root)
   const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
-    .pipe(Layer.provideMerge(configuredDatabaseLayer(root)), Layer.provide(SecureRandom.layerWebCrypto))
+    .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
   const args = Bun.argv.slice(2)
-  const host = openCodeHostLayer(root)
+  const host = openCodeHostLayer(stateDir)
   const worker = improvementRunnerLayer(root).pipe(
     Layer.provideMerge(host),
     Layer.provideMerge(stores),

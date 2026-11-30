@@ -35,16 +35,16 @@ export const databaseLayer = (filename: string, migrationsFolder: string) => Lay
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      yield* fs.makeDirectory(path.dirname(filename), { recursive: true })
+      yield* fs.makeDirectory(path.dirname(filename), { recursive: true, mode: 0o700 })
       return SqliteClient.layer({ filename })
     }),
   )),
 )
 
-export const configuredDatabaseLayer = (root: string) => Layer.unwrap(Effect.gen(function*() {
+export const configuredDatabaseLayer = (root: string, stateDir: string) => Layer.unwrap(Effect.gen(function*() {
   const path = yield* Path.Path
   const filename = yield* Config.String("SVIPPER_DB_PATH").pipe(
-    Config.withDefault(path.join(root, ".data", "svipper.sqlite")),
+    Config.withDefault(path.join(stateDir, "svipper.sqlite")),
   )
   return databaseLayer(filename, path.join(root, "drizzle"))
 }))
