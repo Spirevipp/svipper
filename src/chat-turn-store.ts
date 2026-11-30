@@ -1,6 +1,6 @@
-import { and, asc, eq, exists, inArray, isNotNull, isNull, lt, lte, notExists, or, sql } from "drizzle-orm"
+import { and, asc, eq, exists, inArray, isNotNull, isNull, lt, lte, not, notExists, or, sql } from "drizzle-orm"
 import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
-import { alias } from "drizzle-orm/sqlite-core"
+import { alias, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
 import { Clock, Context, Effect, Layer } from "effect"
 
 import { defaultExecutionSettings, ThreadTextLimit, type ChatContext, type ChatMode, type ChatTurnState, type OpenCodeModel, type ProjectTarget, type TaskHandoff, type ThreadMessage } from "./api"
@@ -72,22 +72,25 @@ const pauseIfIdle = (db: Pick<EffectSQLiteBunDatabase, "select" | "update">, tas
 const previousMessage = alias(threadMessages, "previous_chat_message")
 const runningChat = alias(taskChats, "running_chat")
 
+export const chatTurnOverride = (message: Record<"agentOverride" | "agentQueueOverride", AnySQLiteColumn>) =>
+  sql<boolean>`(${message.agentOverride} = 1 or ${message.agentQueueOverride} = 1)`
+
 const nextEligibleTurn = (db: Reader) => {
   const active = isNotNull(runningMessage.agentLeaseUntil)
   const activeCount = db.select({ count: sql`count(*)` }).from(runningMessage).where(active)
   const sharedBuildRunning = db.select({ id: runningMessage.id }).from(runningMessage)
     .innerJoin(runningChat, eq(runningMessage.chatId, runningChat.id))
-    .where(and(active, eq(runningChat.mode, "build"), eq(runningMessage.agentOverride, false)))
+    .where(and(active, eq(runningChat.mode, "build"), not(chatTurnOverride(runningMessage))))
   const capacity = sql`(
     (${activeCount}) < coalesce((select ${executionSettings.parallelLimit} from ${executionSettings}), ${defaultExecutionSettings.parallelLimit})
-    or (${threadMessages.agentOverride} = 1 and (select ${executionSettings.overrideIgnoresLimit} from ${executionSettings}) = 1)
+    or (${chatTurnOverride(threadMessages)} and (select ${executionSettings.overrideIgnoresLimit} from ${executionSettings}) = 1)
   )`
   return db.select({ id: threadMessages.id }).from(threadMessages)
     .innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId)).innerJoin(tasks, eq(tasks.id, taskChats.taskId))
     .where(and(
       eq(threadMessages.agentState, "queued"), sql`${tasks.status} not in ('done', 'blocked')`,
       notExists(unmetChatPrerequisites(db, tasks.id)), capacity,
-      or(sql`${taskChats.mode} <> 'build'`, eq(threadMessages.agentOverride, true), notExists(sharedBuildRunning)),
+      or(sql`${taskChats.mode} <> 'build'`, chatTurnOverride(threadMessages), notExists(sharedBuildRunning)),
       // One live turn per OpenCode session, even when a queued input has Override.
       notExists(db.select({ id: previousMessage.id }).from(previousMessage).where(and(
         eq(previousMessage.chatId, taskChats.id), or(isNotNull(previousMessage.agentLeaseUntil),

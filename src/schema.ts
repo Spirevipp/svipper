@@ -66,6 +66,7 @@ export const threadMessages = sqliteTable("thread_messages", {
   agentState: text("agent_state", { enum: ChatTurnState.literals }),
   agentLeaseUntil: integer("agent_lease_until"),
   agentOverride: integer("agent_override", { mode: "boolean" }).notNull().default(false),
+  agentQueueOverride: integer("agent_queue_override", { mode: "boolean" }).notNull().default(false),
 }, (message) => [
   uniqueIndex("thread_messages_by_request").on(message.chatId, message.requestId),
   index("thread_messages_agent_queue").on(message.agentState, message.id),

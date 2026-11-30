@@ -117,6 +117,7 @@ export const TaskChatActivity = Schema.Struct({
   queuedInputs: Schema.optionalKey(Schema.Int),
   running: Schema.optionalKey(Schema.Boolean),
   queuePosition: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  queueOverride: Schema.optionalKey(Schema.Boolean),
 })
 export type TaskChatActivity = typeof TaskChatActivity.Type
 export const ChatContext = Schema.Struct({
@@ -146,7 +147,7 @@ export class ChatNotFound extends Schema.TaggedError<ChatNotFound>()("ChatNotFou
 }, { httpApiStatus: 404 }) {}
 
 export class ThreadConflict extends Schema.TaggedError<ThreadConflict>()("ThreadConflict", {
-  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit", "chat_mode_locked", "invalid_override"]),
+  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit", "chat_mode_locked", "invalid_override", "not_queued"]),
 }, { httpApiStatus: 409 }) {}
 
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()("TaskNotFound", {
@@ -436,6 +437,12 @@ export const Api = HttpApi.make("Svipper").add(
       payload: ThreadMessageInput,
       success: ThreadMessage.pipe(HttpApiSchema.status(201)),
       error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
+    }),
+    HttpApiEndpoint.put("overrideQueuedBuild", "/api/tasks/:id/chats/:chatId/messages/:messageId/override", {
+      headers: ChatIntent,
+      params: { ...TaskPath, chatId: TaskId, messageId: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
+      success: HttpApiSchema.NoContent,
+      error: [ChatNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.put("update", "/api/tasks/:id", {
       params: TaskPath,

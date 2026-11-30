@@ -42,6 +42,8 @@ export class TaskStore extends Context.Service<TaskStore, {
     Effect.Effect<void, StorageError | ChatNotFound>
   readonly sendTaskChatMessage: (id: string, chatId: string, input: ThreadMessageInput) =>
     Effect.Effect<ThreadMessage, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
+  readonly overrideQueuedBuild: (id: string, chatId: string, messageId: number) =>
+    Effect.Effect<void, StorageError | ChatNotFound | ThreadConflict>
 }>()("svipper/TaskStore") {}
 
 type AgentRunInfo = typeof AgentRun.Type

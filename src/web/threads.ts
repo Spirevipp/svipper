@@ -25,6 +25,7 @@ const threadError = (error: unknown, fallback: string) => {
       case "prerequisite_limit": return "The source task has reached its prerequisite limit."
       case "chat_mode_locked": return "This chat already started in another mode. Reopen it or start a new chat."
       case "invalid_override": return "Override is available for builds."
+      case "not_queued": return "This message is no longer waiting in the task queue."
     }
   }
   return fallback
@@ -108,6 +109,20 @@ export const FetchChatActivity = Command.define("FetchChatActivity", {
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.catch(() => Effect.succeed(Message.FailedToLoadChatActivity({ version }))),
+  ),
+})
+
+export const OverrideQueuedBuild = Command.define("OverrideQueuedBuild", {
+  args: { taskId: TaskId, chatId: TaskId, messageId: Schema.Int },
+  messages: [Message.AppliedQueueOverride, Message.FailedQueueOverride],
+  execute: ({ taskId, chatId, messageId }) => BrowserApi.use((client) => client.tasks.overrideQueuedBuild({
+    params: { id: taskId, chatId, messageId }, headers: intent,
+  })).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.as(Message.AppliedQueueOverride({ messageId })),
+    Effect.catch((error) => Effect.succeed(Message.FailedQueueOverride({
+      messageId, error: threadError(error, "Could not confirm the override. Check the task queue and try again."),
+    }))),
   ),
 })
 

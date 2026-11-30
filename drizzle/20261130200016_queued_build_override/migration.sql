@@ -1,0 +1,1 @@
+ALTER TABLE `thread_messages` ADD `agent_queue_override` integer DEFAULT false NOT NULL;

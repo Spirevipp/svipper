@@ -716,7 +716,10 @@
 }
 .tasks__task-button--overview .tasks__task-title, .tasks__last-chat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks__last-chat { color: var(--muted); }
-.tasks__queue-state { flex: none; color: var(--muted); font-size: 0.76rem; }
+.tasks__queue-row { display: flex; align-items: center; }
+.tasks__queue-row .tasks__task-button { flex: 1; flex-wrap: wrap; min-width: 0; gap: 0.2rem 0.65rem; }
+.tasks__queue-state { color: var(--muted); font-size: 0.76rem; }
+.tasks__queue-action { flex: none; margin-inline-end: 0.65rem; }
 .tasks__task-button--overview .status-tag { justify-self: end; }
 .tasks__sub-chats {
   margin: 0 0.65rem 0.6rem 2.4rem;

@@ -105,6 +105,9 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
               h.Class("button button--compact"), h.Type("button"), h.OnClick(Message.RetriedChatActivity()),
             ], ["Retry"]),
           ])] : []),
+          ...(model.taskList.overrideError === null ? [] : [h.p([h.Class("workspace__error tasks__load-error"), h.Role("alert")], [
+            model.taskList.overrideError,
+          ])]),
           ...(queuedChats.length === 0 ? [] : [h.section([
             h.Key("queue"), h.Class("panel tasks__group"), h.AriaLabelledBy("task-queue-title"),
           ], [
@@ -114,12 +117,23 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
               const label = chatLabel(chat, chatsByTask.get(task.id)?.indexOf(chat) ?? 0, task)
               const waiting = chat.queuedInputs ?? 0
               const status = chat.running ? waiting > 0 ? `Running · ${waiting} queued` : "Running" : `${waiting} queued`
-              return h.li([h.Key(chat.id), h.Class("tasks__task")], [h.button([
-                h.Class("tasks__task-button"), h.Type("button"), h.OnClick(Message.SelectedTask({ id: task.id, chatId: chat.id })),
-              ], [
-                h.span([h.Class("tasks__task-title"), h.Title(label)], [label]),
-                h.span([h.Class("tasks__queue-state")], [`${chatModeLabels[chat.mode ?? "build"]} · ${status}`]),
-              ])])
+              const messageId = chat.queuePosition
+              const saving = messageId != null && model.taskList.overridingMessages.includes(messageId)
+              return h.li([h.Key(chat.id), h.Class("tasks__task tasks__queue-row")], [
+                h.button([
+                  h.Class("tasks__task-button"), h.Type("button"), h.OnClick(Message.SelectedTask({ id: task.id, chatId: chat.id })),
+                ], [
+                  h.span([h.Class("tasks__task-title"), h.Title(label)], [label]),
+                  h.span([h.Class("tasks__queue-state")], [
+                    `${chatModeLabels[chat.mode ?? "build"]} · ${status}${chat.queueOverride ? " · Override on" : ""}`,
+                  ]),
+                ]),
+                ...(messageId == null || chat.mode === "discussion" || chat.queueOverride ? [] : [h.button([
+                  h.Class("button button--compact tasks__queue-action"), h.Type("button"),
+                  h.AriaLabel(`Override ${label}`), h.Title("Allow the next queued message to run alongside other builds"), h.Disabled(saving),
+                  h.OnClick(Message.ClickedQueueOverride({ taskId: task.id, chatId: chat.id, messageId })),
+                ], [saving ? "Applying…" : "Override"])]),
+              ])
             })),
           ])]),
           ...(showSections ? sections.map(({ id, label }) => {

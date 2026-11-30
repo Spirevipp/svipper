@@ -71,6 +71,9 @@ export const TaskHandlers = HttpApiBuilder.group(Api, "tasks", (handlers) =>
       )))
       .handle("sendTaskChatMessage", ({ params, payload }) =>
         requireLocalRequest.pipe(Effect.andThen(tasks.sendTaskChatMessage(params.id, params.chatId, payload).pipe(handleTaskStorage))))
+      .handle("overrideQueuedBuild", ({ params }) => requireLocalRequest.pipe(Effect.andThen(
+        tasks.overrideQueuedBuild(params.id, params.chatId, params.messageId).pipe(handleTaskStorage),
+      )))
       .handle("update", ({ params, payload }) =>
         tasks.update(payload, { id: params.id, revision: payload.revision }).pipe(handleTaskStorage))
       .handle("remove", ({ params, query }) => tasks.remove(params.id, query.revision).pipe(handleTaskStorage))

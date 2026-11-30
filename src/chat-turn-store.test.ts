@@ -47,10 +47,12 @@ test("task workers share task limits and shared-build exclusion, independently o
       const discussion = yield* queueChat(tasks, "discussion", "Discussion one")
       const otherDiscussion = yield* queueChat(tasks, "discussion", "Discussion two")
       const worktree = yield* queueChat(tasks, "worktree", "Worktree build")
-      const overridden = yield* queueChat(tasks, "build", "Override build", true)
+      const overrideTask = yield* tasks.create(taskInput("Override build"))
+      const overrideInput = { requestId: crypto.randomUUID(), text: "Override build", override: false }
+      const overridden = yield* tasks.sendThreadMessage(overrideTask.id, overrideInput)
       const later = yield* tasks.sendThreadMessage(one.task.id, { requestId: crypto.randomUUID(), text: "After my first message", override: true })
       expect((yield* tasks.chatActivity).find(({ id }) => id === one.task.id)).toMatchObject({
-        mode: "build", queuedInputs: 2, running: false, queuePosition: one.message.id,
+        mode: "build", queuedInputs: 2, running: false, queuePosition: one.message.id, queueOverride: false,
       })
 
       const claims = yield* Effect.all([queue.claim, otherQueue.claim, queue.claim, otherQueue.claim], { concurrency: 4 })
@@ -59,7 +61,7 @@ test("task workers share task limits and shared-build exclusion, independently o
       ].toSorted())
       const firstBuild = claims.find((turn) => turn?.id === one.message.id)!
       expect((yield* tasks.chatActivity).find(({ id }) => id === one.task.id)).toMatchObject({
-        queuedInputs: 1, running: true, queuePosition: later.id,
+        queuedInputs: 1, running: true, queuePosition: later.id, queueOverride: true,
       })
       expect(yield* queue.claim).toBeUndefined()
 
@@ -69,9 +71,18 @@ test("task workers share task limits and shared-build exclusion, independently o
       expect((yield* improve.claim)?.id).toBe(improvement.id)
       expect((yield* improve.list).map(({ id }) => id)).toEqual([improvement.id])
 
+      expect(yield* Effect.flip(tasks.overrideQueuedBuild(one.task.id, one.task.id, firstBuild.id))).toMatchObject({ reason: "not_queued" })
+      expect(yield* Effect.flip(tasks.overrideQueuedBuild(discussion.task.id, discussion.task.id, discussion.message.id)))
+        .toMatchObject({ reason: "invalid_override" })
+      expect(yield* Effect.flip(tasks.overrideQueuedBuild(one.task.id, one.task.id, overridden.id))).toMatchObject({ reason: "not_queued" })
+      yield* tasks.overrideQueuedBuild(overrideTask.id, overrideTask.id, overridden.id)
+      expect(yield* tasks.sendThreadMessage(overrideTask.id, overrideInput)).toEqual(overridden)
+      expect((yield* tasks.chatActivity).find(({ id }) => id === overrideTask.id)).toMatchObject({ queueOverride: true, queuedInputs: 1 })
+      expect(yield* queue.claim).toBeUndefined()
       yield* saveExecutionSettings(db, { parallelLimit: 3, overrideIgnoresLimit: true })
       const aboveLimit = (yield* otherQueue.claim)!
-      expect(aboveLimit.id).toBe(overridden.message.id)
+      expect(aboveLimit.id).toBe(overridden.id)
+      yield* tasks.overrideQueuedBuild(overrideTask.id, overrideTask.id, overridden.id)
       expect(yield* queue.claim).toBeUndefined()
       yield* queue.finish(aboveLimit, { state: "answered" })
       yield* queue.finish(claims.find((turn) => turn?.id === discussion.message.id)!, { state: "answered" })

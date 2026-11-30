@@ -20,7 +20,7 @@ import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
-import { ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
+import { ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchTaskChat, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
 export { Message, Model } from "./model"
 export { view } from "./view"
 
@@ -145,7 +145,7 @@ const RemoveTask = Command.define("RemoveTask", {
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject }) => ({
   model: {
     theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
-    taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0 },
+    taskList: { activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
     graphPreviewTaskId: null,
     dirty: false, taskAction: "idle", error: null,
@@ -627,6 +627,33 @@ export const update = (model: Model, message: Message) =>
     FailedToLoadChatActivity: ({ version }) => version !== model.taskList.version ? { model } : ({
       model: { ...model, taskList: { ...model.taskList, loadState: "failed" } },
     }),
+    ClickedQueueOverride: ({ taskId, chatId, messageId }) => {
+      const { taskList } = model
+      const chat = taskList.activity.find((chat) => chat.taskId === taskId && chat.id === chatId)
+      if (chat?.queuePosition !== messageId || chat.mode === "discussion" || chat.queueOverride
+        || taskList.overridingMessages.includes(messageId)) return { model }
+      return {
+        model: { ...model, taskList: {
+          ...taskList, overridingMessages: [...taskList.overridingMessages, messageId], overrideError: null,
+        } },
+        commands: [OverrideQueuedBuild({ taskId, chatId, messageId })],
+      }
+    },
+    AppliedQueueOverride: ({ messageId }) => {
+      const { taskList } = model
+      const next: Model = { ...model, taskList: {
+        ...taskList, overridingMessages: taskList.overridingMessages.filter((id) => id !== messageId),
+        activity: taskList.activity.map((chat) => chat.queuePosition === messageId ? { ...chat, queueOverride: true } : chat),
+      } }
+      return model.page === "tasks" ? refreshChatActivity(next) : { model: next }
+    },
+    FailedQueueOverride: ({ messageId, error }) => {
+      const { taskList } = model
+      const next = { ...model, taskList: {
+        ...taskList, overridingMessages: taskList.overridingMessages.filter((id) => id !== messageId), overrideError: error,
+      } }
+      return model.page === "tasks" ? refreshChatActivity(next) : { model: next }
+    },
     MeasuredGraphChatOrigin: ({ id, origin }) =>
       model.page === "graph" && model.graphPreviewTaskId === id && !model.graphTransition.active
         ? openThread(model, id, { entrance: origin ?? "none" })
