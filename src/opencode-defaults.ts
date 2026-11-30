@@ -19,10 +19,12 @@ export const readOpenCodeDefaults = (db: Reader) => Effect.gen(function*() {
   const overall = yield* db.select().from(opencodeSettings).get()
   const scopes = yield* db.select().from(scopedModelDefaults)
   const chat = scopes.find(({ scope }) => scope === "chatModel")
+  const improve = scopes.find(({ scope }) => scope === "improveModel")
   const pipeline = scopes.find(({ scope }) => scope === "pipelineModel")
   return {
     model: overall === undefined ? null : selection(overall),
     ...(chat === undefined ? {} : { chatModel: selection(chat) }),
+    ...(improve === undefined ? {} : { improveModel: selection(improve) }),
     ...(pipeline === undefined ? {} : { pipelineModel: selection(pipeline) }),
   } satisfies OpenCodeDefaults
 })

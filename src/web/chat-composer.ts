@@ -7,11 +7,11 @@ import { modelKey, modelSearchOptions, selectableModels, SettingsMessage, type S
 
 type ComposerTarget = "new" | "chat" | "improve"
 
-const chatDefault = (settings: SettingsModel, target: ComposerTarget) =>
-  target === "improve" ? null : settings.data?.defaults.chatModel ?? null
+const scopedDefault = (settings: SettingsModel, target: ComposerTarget) =>
+  settings.data?.defaults[target === "improve" ? "improveModel" : "chatModel"] ?? null
 
 export const effectiveComposerModel = (settings: SettingsModel, target: ComposerTarget, selection: OpenCodeModel | null) =>
-  selection ?? chatDefault(settings, target) ?? settings.data?.defaults.model ?? settings.data?.catalog.defaultModel ?? null
+  selection ?? scopedDefault(settings, target) ?? settings.data?.defaults.model ?? settings.data?.catalog.defaultModel ?? null
 
 const modelEntry = (settings: SettingsModel, selection: OpenCodeModel | null) => selection === null
   ? undefined
@@ -44,7 +44,8 @@ const composerPickers = (
   target: ComposerTarget, settings: SettingsModel, selection: OpenCodeModel | null, disabled: boolean, h: HtmlBuilder<Message>,
 ): Html => {
   const fallback = modelEntry(settings, effectiveComposerModel(settings, target, null))
-  const defaultLabel = chatDefault(settings, target) !== null ? "Chat default"
+  const defaultLabel = scopedDefault(settings, target) !== null
+    ? target === "improve" ? "Improve default" : "Chat default"
     : settings.data?.defaults.model == null ? "OpenCode default" : "Settings default"
   const effective = effectiveComposerModel(settings, target, selection)
   const entry = modelEntry(settings, effective)

@@ -12,6 +12,7 @@ const emit = (event: SettingsMessage) => Message.SettingsEvent({ event })
 const defaultLabels = {
   model: "Default model",
   chatModel: "Default Chat model",
+  improveModel: "Default Improve model",
   pipelineModel: "Default pipeline model",
 } satisfies Record<typeof ModelDefaultScope.Type, string>
 const pipelineLabels = {

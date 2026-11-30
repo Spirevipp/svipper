@@ -31,7 +31,8 @@ export const improvementRunnerLayer = (root: string) => Layer.effect(Improvement
           outcome: "failed", detail: `Restore the project folder at ${project.directory} before retrying this request.`,
         } satisfies RunResult
       }
-      const model = resuming ? null : request.model ?? (yield* defaults.read).model
+      const saved = !resuming && request.model == null ? yield* defaults.read : undefined
+      const model = resuming ? null : request.model ?? saved?.improveModel ?? saved?.model ?? null
       const client = yield* openCode.open(root)
       if (model !== null) {
         yield* client.ready

@@ -148,7 +148,7 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
         models: defaults.modelSettings, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
       }).pipe(Effect.map(({ models, ...rest }) => ({ ...models, ...rest })))))
       .handle("save", ({ payload }) => handleSettings(Effect.forEach(
-        [payload.model, payload.chatModel, payload.pipelineModel], validate, { discard: true, concurrency: "unbounded" },
+        Object.values(payload), validate, { discard: true, concurrency: "unbounded" },
       ).pipe(
         Effect.andThen(defaults.write(payload)),
       )))

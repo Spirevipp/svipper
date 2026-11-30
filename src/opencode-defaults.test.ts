@@ -37,19 +37,20 @@ test("model defaults and independent pipeline selections survive reopening SQLit
     expect(await run(OpenCodeDefaultsStore.use((store) => store.pipelineModels))).toEqual([updatedSummary])
     expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual(defaults)
     const chatModel = { providerID: "chat", id: "conversational", variant: "low" }
+    const improveModel = { providerID: "improve", id: "editing", variant: "high" }
     const pipelineModel = { providerID: "pipeline", id: "background", variant: null }
     await run(OpenCodeDefaultsStore.use((store) => store.writeModelSettings({
-      defaults: { chatModel, pipelineModel }, pipelineModels: [{ job: "chat_title", model: pipeline[0].model }],
+      defaults: { chatModel, improveModel, pipelineModel }, pipelineModels: [{ job: "chat_title", model: pipeline[0].model }],
     })))
     expect(await run(OpenCodeDefaultsStore.use((store) => store.modelSettings))).toEqual({
-      defaults: { ...defaults, chatModel, pipelineModel }, pipelineModels: [pipeline[0], updatedSummary],
+      defaults: { ...defaults, chatModel, improveModel, pipelineModel }, pipelineModels: [pipeline[0], updatedSummary],
     })
     await run(OpenCodeDefaultsStore.use((store) => store.write({ model: null })))
-    expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual({ model: null, chatModel, pipelineModel })
+    expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual({ model: null, chatModel, improveModel, pipelineModel })
     await run(OpenCodeDefaultsStore.use((store) => store.writeModelSettings({
-      defaults: { chatModel: null, pipelineModel: null }, pipelineModels: [{ job: "chat_title", model: null }],
+      defaults: { improveModel: null }, pipelineModels: [{ job: "chat_title", model: null }],
     })))
-    expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual({ model: null })
+    expect(await run(OpenCodeDefaultsStore.use((store) => store.read))).toEqual({ model: null, chatModel, pipelineModel })
     expect(await run(OpenCodeDefaultsStore.use((store) => store.pipelineModels))).toEqual([updatedSummary])
   } finally {
     await rm(folder, { recursive: true, force: true })

@@ -245,7 +245,9 @@ test("Improve keeps its source working directory and passes the attached project
         })
       }),
     })
-    const defaults = Layer.mock(OpenCodeDefaultsStore, { read: Effect.succeed({ model }) })
+    const defaults = Layer.mock(OpenCodeDefaultsStore, {
+      read: Effect.succeed({ model: { ...model, id: "overall" }, improveModel: model }),
+    })
     const layer = improvementRunnerLayer(root).pipe(Layer.provide([host, defaults, Layer.mock(ProviderSettingsStore, {})]))
     const result = yield* ImprovementRunner.use((runner) => runner.run({ ...request, project: { name: "Product", directory } }, (id) => Effect.sync(() => {
       assert.equal(id, "session-test")

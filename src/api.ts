@@ -252,11 +252,12 @@ export type CredentialImportPreview = typeof CredentialImportPreview.Type
 export const CredentialImportResult = Schema.Struct({ imported: Schema.Int, skipped: Schema.Int, failed: Schema.Int })
 export type CredentialImportResult = typeof CredentialImportResult.Type
 
-export const ScopedModelDefault = Schema.Literals(["chatModel", "pipelineModel"])
+export const ScopedModelDefault = Schema.Literals(["chatModel", "improveModel", "pipelineModel"])
 export const ModelDefaultScope = Schema.Literals(["model", ...ScopedModelDefault.literals])
 export const OpenCodeDefaults = Schema.Struct({
   model: ChatModel,
   chatModel: Schema.optionalKey(ChatModel),
+  improveModel: Schema.optionalKey(ChatModel),
   pipelineModel: Schema.optionalKey(ChatModel),
 })
 export type OpenCodeDefaults = typeof OpenCodeDefaults.Type

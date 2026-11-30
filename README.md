@@ -131,7 +131,7 @@ The web server processes messages in the background and saves replies in the cha
 
 ## Improve Svipper
 
-Open the **Improve** tab to queue a code change to Svipper itself. Improve requests have their own OpenCode sessions, separate from task chats. Describe what should change and how to verify it. Svipper generates a title while the request is queued and keeps the full prompt in the run details. Improve remembers its last selected model and reasoning level in the browser. Select the default entry in the model picker to clear the override. Each queued request saves the model and reasoning level used when you submit it.
+Open the **Improve** tab to queue a code change to Svipper itself. Improve requests have their own OpenCode sessions, separate from task chats. Describe what should change and how to verify it. Svipper generates a title while the request is queued and keeps the full prompt in the run details. **Default Improve model** in **Settings → Model defaults** inherits the overall default when unset. Improve remembers its last selected model and reasoning level in the browser. Select the default entry in the model picker to clear the override. Each queued request saves the model and reasoning level used when you submit it.
 
 The worker uses your configured OpenCode model and credentials. It runs the build agent in the checkout containing Svipper and asks it to leave changes in the working tree for review. The tab shows the prompt, status, and final result. For a standalone worker, run `bun run improve:worker` with the same [state configuration](#local-state-and-configuration) as the server.
 
