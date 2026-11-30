@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Option, Stream } from "effect"
 import { join } from "node:path"
 
 import { ChatTurnStore, type ChatTurn } from "./chat-turn-store"
@@ -12,7 +12,8 @@ const failed = { state: "failed" } as const
 const modelUnavailable = { state: "model_unavailable" } as const
 
 const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(function*() {
-  const messageId = `msg_svipper_${turn.chatId}_${turn.id}`
+  const store = yield* ChatTurnStore
+  const messageId = (id: number) => `msg_svipper_${turn.chatId}_${id}`
   const stop = session.interrupt.pipe(Effect.andThen(session.wait), Effect.timeout("10 seconds"), Effect.ignore)
   return yield* Effect.gen(function*() {
     const subscription = yield* session.subscribe
@@ -23,16 +24,29 @@ const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(functi
     )
     const listener = yield* Effect.forkScoped(terminal, { startImmediately: true })
     yield* Deferred.await(connected).pipe(Effect.timeout("15 seconds"))
-    yield* session.prompt(turn.text, messageId)
-    const outcome = yield* Fiber.join(listener)
+    yield* session.prompt(turn.text, messageId(turn.id), turn.delivery)
+    const steered: number[] = []
+    const checkTerminal = Fiber.join(listener).pipe(Effect.map(Option.some))
+    const outcome = yield* Effect.gen(function*() {
+      for (;;) {
+        const terminal = yield* Effect.raceFirst(checkTerminal, Effect.sleep("150 millis").pipe(Effect.as(Option.none())))
+        if (Option.isSome(terminal)) return terminal.value
+        const input = yield* store.takeSteer(turn)
+        if (input === undefined) continue
+        yield* session.prompt(input.text, messageId(input.id), "steer").pipe(Effect.timeout("15 seconds"))
+        steered.push(input.id)
+      }
+    })
     if (outcome._tag === "None" || outcome.value === "permissionAsked") {
       yield* stop
       return failed
     }
     yield* session.wait
-    const text = yield* session.replyTo(messageId)
+    const text = yield* session.replyTo(messageId(turn.id))
+    const steeredReplies = new Map<number, string>()
+    for (const id of steered) steeredReplies.set(id, yield* session.replyTo(messageId(id)))
     const state = outcome.value === "succeeded" ? "answered" : outcome.value
-    return { state, text } as const
+    return { state, text, steeredReplies } as const
   }).pipe(
     Effect.timeout("30 minutes"),
     Effect.onExit((exit) => Exit.isFailure(exit) ? stop : Effect.void),

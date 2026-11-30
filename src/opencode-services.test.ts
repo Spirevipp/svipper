@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { InvalidOpenCodeSelection, type Improvement, type ImprovementPendingControl, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget } from "./api"
+import { InvalidOpenCodeSelection, type ChatDelivery, type Improvement, type ImprovementPendingControl, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget } from "./api"
 import { ChatTurnStore, chatTurnStoreLayer } from "./chat-turn-store"
 import { Database, databaseLayer } from "./db"
 import { claimMetadata, finishMetadata, readMetadataInput } from "./metadata-store"
@@ -55,7 +55,7 @@ const request: Improvement = {
   queuePosition: 1, control: null,
 }
 
-test("the task worker runs read-only discussions concurrently and sends queued inputs in order", async () => {
+test("the task worker steers the active session while holding ordinary queued inputs for the next turn", async () => {
   const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(
     Layer.provide(databaseLayer(":memory:", join(import.meta.dir, "..", "drizzle"))),
     Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
@@ -64,7 +64,9 @@ test("the task worker runs read-only discussions concurrently and sends queued i
     const releaseFirstTurn = yield* Deferred.make<void>()
     const runningInParallel = yield* Deferred.make<void>()
     const secondInputSent = yield* Deferred.make<void>()
+    const steered = yield* Deferred.make<void>()
     const prompts: string[] = []
+    const deliveries = new Map<string, { id: string; delivery: ChatDelivery | undefined }>()
     const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
       chatSession: ({ id, readOnly }) => Effect.gen(function*() {
         assert.equal(readOnly, true)
@@ -81,11 +83,13 @@ test("the task worker runs read-only discussions concurrently and sends queued i
               ),
             )), close: Effect.void,
           }),
-          prompt: (text) => Effect.gen(function*() {
+          prompt: (text, _messageId, delivery) => Effect.gen(function*() {
             prompts.push(text)
+            deliveries.set(text, { id, delivery })
             yield* Deferred.succeed(prompted, text)
             if (prompts.length === 2) yield* Deferred.succeed(runningInParallel, undefined)
             if (text === "Second input") yield* Deferred.succeed(secondInputSent, undefined)
+            if (text === "Direct steer") yield* Deferred.succeed(steered, undefined)
           }),
           replyTo: () => Effect.succeed("Reply"),
           wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
@@ -96,16 +100,26 @@ test("the task worker runs read-only discussions concurrently and sends queued i
     const task = (title: string) => tasks.create({ title, description: "", status: "todo", priority: "normal", tags: [], prerequisiteIds: [] })
     const first = yield* task("Primary discussion")
     const other = yield* task("Parallel discussion")
-    const send = (id: string, text: string) => tasks.sendThreadMessage(id, { requestId: crypto.randomUUID(), text, mode: "discussion" })
+    const send = (id: string, text: string, delivery?: ChatDelivery) =>
+      tasks.sendThreadMessage(id, { requestId: crypto.randomUUID(), text, mode: "discussion", delivery })
     yield* send(first.id, "First input")
     yield* send(first.id, "Second input")
+    const toSteer = yield* send(first.id, "Promoted steer")
     yield* send(other.id, "Independent input")
     yield* Effect.forkScoped(runChatWorker(root, `${root}/.svipper`).pipe(Effect.provide(host)))
     yield* Deferred.await(runningInParallel)
     assert.deepEqual([...prompts].sort(), ["First input", "Independent input"])
+    yield* tasks.changeChatQueue(first.id, first.id, { action: "steer", messageId: toSteer.id })
+    yield* send(first.id, "Direct steer", "steer")
+    yield* Deferred.await(steered)
+    assert.deepEqual(prompts.slice(2), ["Promoted steer", "Direct steer"])
+    const owner = deliveries.get("First input")?.id
+    assert.deepEqual(deliveries.get("Promoted steer"), { id: owner, delivery: "steer" })
+    assert.deepEqual(deliveries.get("Direct steer"), { id: owner, delivery: "steer" })
     yield* Deferred.succeed(releaseFirstTurn, undefined)
     yield* Deferred.await(secondInputSent)
     assert.equal(prompts.at(-1), "Second input")
+    assert.deepEqual(deliveries.get("Second input"), { id: owner, delivery: "queue" })
   }).pipe(Effect.scoped, Effect.timeout("4 seconds"), Effect.provide([stores, BunServices.layer])))
 })
 

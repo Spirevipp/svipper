@@ -3,7 +3,7 @@ import { Context, Effect, FileSystem, Layer, Path, Redacted, Stream, type Scope 
 import { isDeepStrictEqual } from "node:util"
 
 import {
-  InvalidOpenCodeSelection, openAiProviderId, type ChatGptAuthorization, type ChatGptStatus, type CredentialImportResult,
+  InvalidOpenCodeSelection, openAiProviderId, type ChatDelivery, type ChatGptAuthorization, type ChatGptStatus, type CredentialImportResult,
   type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
@@ -26,7 +26,7 @@ export interface OpenCodeSession {
     readonly events: Stream.Stream<RunEvent, OpenCodeError>
     readonly close: Effect.Effect<void>
   }, never, Scope.Scope>
-  readonly prompt: (text: string, messageId?: string) => Effect.Effect<void, OpenCodeError>
+  readonly prompt: (text: string, messageId?: string, delivery?: ChatDelivery) => Effect.Effect<void, OpenCodeError>
   readonly wait: Effect.Effect<void, OpenCodeError>
   readonly interrupt: Effect.Effect<void, OpenCodeError>
   readonly summary: Effect.Effect<string, OpenCodeError>
@@ -166,7 +166,7 @@ const session = (client: OpenCode.Interface, sessionID: string): OpenCodeSession
     }),
     (subscription) => subscription.close,
   ),
-  prompt: (text, id) => sdk((signal) => client.sessions.prompt({ sessionID, text, id }, { signal })).pipe(Effect.asVoid),
+  prompt: (text, id, delivery) => sdk((signal) => client.sessions.prompt({ sessionID, text, id, delivery }, { signal })).pipe(Effect.asVoid),
   wait: sdk((signal) => client.sessions.wait({ sessionID }, { signal })),
   interrupt: sdk((signal) => client.sessions.interrupt({ sessionID, resume: false }, { signal })).pipe(Effect.asVoid),
   summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
@@ -196,7 +196,7 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
       const page = await client.message.list({ sessionID, order: "desc", limit: 50, cursor }, { signal })
       for (const message of page.data) {
         if (message.id === messageId) return reply.reverse().join("\n\n").trim()
-        if (message.type === "user") return ""
+        if (message.type === "user") reply.length = 0
         if (message.type === "assistant") {
           const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n\n").trim()
           if (text !== "") reply.push(text)

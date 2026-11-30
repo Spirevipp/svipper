@@ -144,6 +144,39 @@ test("queued inputs and execution settings survive restart without replaying an 
   }
 })
 
+test("chat queue changes preserve dispatch order and detach edited drafts safely", async () => {
+  await Effect.runPromise(Effect.gen(function*() {
+    const tasks = yield* TaskStore
+    const queue = yield* ChatTurnStore
+    const task = yield* tasks.create(taskInput("Queue changes"))
+    const send = (text: string, override = false) => tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text, override })
+    const first = yield* send("First")
+    const second = yield* send("Second")
+    const toEdit = yield* send("Return as a draft", true)
+    const toDelete = yield* send("Remove altogether")
+    const expected = [first.id, second.id, toEdit.id, toDelete.id]
+    const order = [second.id, first.id, toEdit.id, toDelete.id]
+    const change = (change: Parameters<typeof tasks.changeChatQueue>[2]) => tasks.changeChatQueue(task.id, task.id, change)
+    yield* change({ action: "reorder", expected, order })
+    expect((yield* change({ action: "reorder", expected, order })).conversation.messages.map(({ id }) => id)).toEqual(order)
+    expect((yield* tasks.chatActivity)[0]).toMatchObject({ queuePosition: first.id, queueMessageId: second.id })
+    expect(yield* Effect.flip(change({ action: "reorder", expected, order: expected }))).toMatchObject({ reason: "queue_changed" })
+
+    const edit = { action: "edit", messageId: toEdit.id } as const
+    expect((yield* change(edit)).draft).toEqual({ text: toEdit.text, override: true })
+    expect((yield* change(edit)).draft).toEqual({ text: toEdit.text, override: true })
+    expect((yield* change({ action: "delete", messageId: toDelete.id })).conversation.messages.map(({ id }) => id)).toEqual([second.id, first.id])
+    const running = (yield* queue.claim)!
+    expect(running.id).toBe(second.id)
+    expect(yield* Effect.flip(change({ action: "delete", messageId: running.id }))).toMatchObject({ reason: "not_queued" })
+    yield* queue.finish(running, { state: "answered", text: "Reply to second" })
+    const next = (yield* queue.claim)!
+    expect(next.id).toBe(first.id)
+    yield* queue.finish(next, { state: "answered", text: "Reply to first" })
+    expect((yield* tasks.taskChat(task.id)).messages.map(({ text }) => text)).toEqual(["Second", "Reply to second", "First", "Reply to first"])
+  }).pipe(Effect.provide(stores(":memory:")), Effect.provide(BunServices.layer)))
+})
+
 test("worktree chats keep a separate branch and resume the same checkout", async () => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "svipper-task-worktree-")))
   try {

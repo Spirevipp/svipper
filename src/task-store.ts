@@ -5,14 +5,14 @@ import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
 import {
-  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type ChatMode, type NewThread, type OpenCodeModel, type Task, type TaskInput,
+  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type ChatMode, type ChatQueueChange, type ChatQueueResult, type ChatTurnState, type NewThread, type OpenCodeModel, type Task, type TaskInput,
   type ThreadMessage, type ThreadMessageInput, type TitleChange,
 } from "./api"
-import { activeChatTurnStates, chatTurnOverride, interruptTaskChatTurns, taskChatIsRunning, unmetChatPrerequisites } from "./chat-turn-store"
+import { activeChatTurnStates, chatTurnOverride, interruptTaskChatTurns, queueOrder, taskChatIsRunning, unmetChatPrerequisites } from "./chat-turn-store"
 import {
   keepManualTaskTitle, latestTaskMessage, openingMessage, pendingHandoffs, pendingMetadata, queueMetadata, readHandoffs, temporaryTitle,
 } from "./metadata-store"
-import { metadataJobs, taskChats, taskDependencies, taskTags, tasks, threadMessages } from "./schema"
+import { metadataJobs, taskChats, taskDependencies, taskTags, tasks, threadMessages, visibleChatMessage } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { readOpenCodeDefaults } from "./opencode-defaults"
 import type { ResolveProject } from "./projects"
@@ -63,9 +63,17 @@ const messageFields = {
   id: threadMessages.id, role: threadMessages.role, text: threadMessages.text, createdAt: threadMessages.createdAt,
 }
 
+const parentMessage = alias(threadMessages, "parent_chat_message")
+const visibleTurnState = sql<ChatTurnState | null>`${threadMessages.agentState}`
 const readMessages = (db: TaskReader, chatId: string) =>
-  db.select({ ...messageFields, turnState: threadMessages.agentState }).from(threadMessages).where(eq(threadMessages.chatId, chatId))
-    .orderBy(sql`case when ${threadMessages.requestId} like 'agent:%' then cast(substr(${threadMessages.requestId}, 7) as integer) else ${threadMessages.id} end`, asc(threadMessages.id))
+  db.select({ ...messageFields, turnState: visibleTurnState, delivery: threadMessages.agentDelivery }).from(threadMessages)
+    .leftJoin(parentMessage, and(eq(parentMessage.chatId, threadMessages.chatId),
+      sql`${threadMessages.requestId} like 'agent:%' and ${parentMessage.id} = cast(substr(${threadMessages.requestId}, 7) as integer)`))
+    .where(and(eq(threadMessages.chatId, chatId), visibleChatMessage))
+    .orderBy(sql`case when ${threadMessages.agentState} = 'queued' then 1 else 0 end`, sql`case
+      when ${threadMessages.agentState} = 'queued' then ${queueOrder(threadMessages)}
+      else coalesce(${parentMessage.agentDispatchOrder}, ${parentMessage.id}, ${threadMessages.agentDispatchOrder}, ${threadMessages.id}) end`,
+      sql`case when ${parentMessage.id} is null then 0 else 1 end`, asc(threadMessages.id))
 
 const findMessage = (db: TaskReader, chatId: string, requestId: string) =>
   db.select({ message: messageFields, override: threadMessages.agentOverride }).from(threadMessages)
@@ -76,7 +84,7 @@ const insertMessage = Effect.fn("insertMessage")(function*(
 ) {
   if (mode === "discussion" && input.override === true) return yield* new ThreadConflict({ reason: "invalid_override" })
   const message: ThreadMessage | undefined = yield* db.insert(threadMessages)
-    .values({ chatId, requestId: input.requestId, role: "user", text: input.text, createdAt, agentState: "queued", agentOverride: input.override })
+    .values({ chatId, requestId: input.requestId, role: "user", text: input.text, createdAt, agentState: "queued", agentOverride: input.override, agentDelivery: input.delivery })
     .returning(messageFields).get()
   if (message === undefined) return yield* Effect.die("Thread message insert did not return a row")
   return message
@@ -111,9 +119,9 @@ const listTaskChats = (db: TaskReader, id: string) =>
 
 const queuedMessage = alias(threadMessages, "queued_chat_message")
 const readChatActivity = (db: TaskReader) => {
-  const nextOverride = db.select({ enabled: chatTurnOverride(queuedMessage) }).from(queuedMessage)
+  const head = db.select({ id: queuedMessage.id }).from(queuedMessage)
     .where(and(eq(queuedMessage.chatId, taskChats.id), eq(queuedMessage.agentState, "queued")))
-    .orderBy(asc(queuedMessage.id)).limit(1)
+    .orderBy(desc(eq(queuedMessage.agentDelivery, "steer")), asc(queueOrder(queuedMessage))).limit(1)
   return db.select({
     ...chatFields,
     taskId: taskChats.taskId,
@@ -121,11 +129,11 @@ const readChatActivity = (db: TaskReader) => {
     lastActivityAt: sql`max(${taskChats.createdAt}, coalesce(max(${threadMessages.createdAt}), ${taskChats.createdAt}))`.mapWith(Number),
     queuedInputs: sql`count(*) filter (where ${threadMessages.agentState} = 'queued')`.mapWith(Number),
     running: sql`count(${threadMessages.agentLeaseUntil}) > 0`.mapWith(Boolean),
-    queuePosition: sql`min(${threadMessages.id}) filter (where ${threadMessages.agentState} = 'queued')`
-      .mapWith((value) => value === null ? null : Number(value)),
-    queueOverride: sql`coalesce((${nextOverride}), 0)`.mapWith(Boolean),
+    queuePosition: sql`max(${queueOrder(threadMessages)}) filter (where ${threadMessages.id} = (${head}))`.mapWith(Number),
+    queueMessageId: sql`(${head})`.mapWith(Number),
+    queueOverride: sql`coalesce(max(${chatTurnOverride(threadMessages)}) filter (where ${threadMessages.id} = (${head})), 0)`.mapWith(Boolean),
   }).from(taskChats)
-    .leftJoin(threadMessages, eq(taskChats.id, threadMessages.chatId))
+    .leftJoin(threadMessages, and(eq(taskChats.id, threadMessages.chatId), visibleChatMessage))
     .groupBy(taskChats.id)
     .orderBy(asc(taskChats.createdAt), asc(taskChats.id))
 }
@@ -149,8 +157,8 @@ const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: Tas
   const chats = yield* listTaskChats(db, id)
   const chatId = requestedChatId ?? chats.at(-1)?.id ?? id
   const { context, model, mode, sessionId, worktreeDirectory } = yield* requireChat(db, id, chatId)
-  const latestTurn = yield* db.select({ state: threadMessages.agentState }).from(threadMessages)
-    .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState)))
+  const latestTurn = yield* db.select({ state: visibleTurnState }).from(threadMessages)
+    .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState), visibleChatMessage))
     .orderBy(desc(eq(threadMessages.agentState, "running")), desc(inArray(threadMessages.agentState, activeChatTurnStates)), desc(threadMessages.id)).limit(1).get()
   const metadata = yield* pendingMetadata(db, or(eq(metadataJobs.taskId, id), eq(metadataJobs.chatId, chatId))).limit(1).get()
   const handoffPending = (yield* pendingHandoffs(db, id).limit(1).get()) !== undefined
@@ -160,6 +168,47 @@ const readTaskConversation = Effect.fn("readTaskConversation")(function*(db: Tas
     metadataPending: metadata !== undefined || handoffPending, handoffs: yield* readHandoffs(db, id),
   }
 })
+
+const changeChatQueue = (db: EffectSQLiteBunDatabase, taskId: string, chatId: string, change: ChatQueueChange) =>
+  db.transaction((tx) => Effect.gen(function*() {
+    yield* requireChat(tx, taskId, chatId)
+    const userMessage = and(eq(threadMessages.chatId, chatId), eq(threadMessages.role, "user"))
+    const waiting = and(userMessage, eq(threadMessages.agentState, "queued"))
+    let draft: ChatQueueResult["draft"] = null
+    if (change.action === "reorder") {
+      const current = yield* tx.select({ id: threadMessages.id, position: queueOrder(threadMessages) }).from(threadMessages)
+        .where(waiting).orderBy(asc(queueOrder(threadMessages)))
+      if (change.order.length !== current.length || current.some(({ id }, index) => id !== change.order[index])) {
+        const known = new Set(current.map(({ id }) => id))
+        if (change.expected.length !== current.length || current.some(({ id }, index) => id !== change.expected[index])
+          || change.order.length !== current.length || new Set(change.order).size !== current.length
+          || change.order.some((id) => !known.has(id))) return yield* new ThreadConflict({ reason: "queue_changed" })
+        for (const [index, id] of change.order.entries()) {
+          const entry = current[index]!
+          if (entry.id !== id) yield* tx.update(threadMessages).set({ agentPosition: entry.position }).where(eq(threadMessages.id, id))
+        }
+      }
+    } else {
+      const item = and(waiting, eq(threadMessages.id, change.messageId))
+      if (change.action === "steer") {
+        const updated = yield* tx.update(threadMessages).set({ agentDelivery: "steer" }).where(item).returning({ id: threadMessages.id }).get()
+        if (updated === undefined) return yield* new ThreadConflict({ reason: "not_queued" })
+      } else if (change.action === "edit") {
+        // Retain the detached text so a lost response can be retried after the input left the queue.
+        const removed = yield* tx.update(threadMessages).set({ agentState: "edited" }).where(and(
+          userMessage, eq(threadMessages.id, change.messageId), inArray(threadMessages.agentState, ["queued", "edited"]),
+        )).returning({
+          text: threadMessages.text, override: threadMessages.agentOverride, queueOverride: threadMessages.agentQueueOverride,
+        }).get()
+        if (removed === undefined) return yield* new ThreadConflict({ reason: "not_queued" })
+        draft = { text: removed.text, override: removed.override || removed.queueOverride }
+      } else {
+        const removed = yield* tx.delete(threadMessages).where(item).returning({ id: threadMessages.id }).get()
+        if (removed === undefined) return yield* new ThreadConflict({ reason: "not_queued" })
+      }
+    }
+    return { conversation: yield* readTaskConversation(tx, taskId, chatId), draft }
+  }))
 
 const createTaskChat = (db: EffectSQLiteBunDatabase, id: string, requestId: string) =>
   db.transaction((tx) => Effect.gen(function*() {
@@ -259,7 +308,7 @@ const sendThreadMessage = (db: EffectSQLiteBunDatabase, id: string, chatId: stri
     const mode = input.mode ?? chat.mode
     if (mode !== chat.mode) {
       const existing = yield* tx.select({ id: threadMessages.id }).from(threadMessages)
-        .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState))).limit(1).get()
+        .where(and(eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentState), visibleChatMessage)).limit(1).get()
       if (existing !== undefined || chat.sessionId !== null) return yield* new ThreadConflict({ reason: "chat_mode_locked" })
       yield* tx.update(taskChats).set({ mode }).where(eq(taskChats.id, chatId))
     }
@@ -405,5 +454,6 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     })),
     sendTaskChatMessage: (id, chatId, input) => mapStorageError(sendThreadMessage(db, id, chatId, input)),
     overrideQueuedBuild: (id, chatId, messageId) => mapStorageError(overrideQueuedBuild(db, id, chatId, messageId)),
+    changeChatQueue: (id, chatId, change) => mapStorageError(changeChatQueue(db, id, chatId, change)),
   })
 }))

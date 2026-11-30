@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/sqlite-core"
 import { Clock, Effect } from "effect"
 
 import type { PipelineJob, TaskHandoff } from "./api"
-import { improvements, metadataJobs, taskChats, tasks, threadMessages } from "./schema"
+import { improvements, metadataJobs, taskChats, tasks, threadMessages, visibleChatMessage } from "./schema"
 
 type Reader = Pick<EffectSQLiteBunDatabase, "select">
 type Job = typeof metadataJobs.$inferSelect
@@ -35,12 +35,12 @@ export const keepManualTaskTitle = (db: Pick<EffectSQLiteBunDatabase, "update" |
 
 export const openingMessage = (db: Reader, chatId: string) =>
   db.select({ text: threadMessages.text }).from(threadMessages)
-    .where(and(eq(threadMessages.chatId, chatId), eq(threadMessages.role, "user")))
+    .where(and(eq(threadMessages.chatId, chatId), eq(threadMessages.role, "user"), visibleChatMessage))
     .orderBy(asc(threadMessages.id)).limit(1).get()
 
 export const latestTaskMessage = (db: Reader, taskId: string) =>
   db.select({ id: threadMessages.id }).from(threadMessages).innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId))
-    .where(eq(taskChats.taskId, taskId)).orderBy(desc(threadMessages.id)).limit(1).get()
+    .where(and(eq(taskChats.taskId, taskId), visibleChatMessage)).orderBy(desc(threadMessages.id)).limit(1).get()
 
 const child = alias(tasks, "handoff_child")
 export const pendingHandoffs = (db: Reader, taskId: string | typeof tasks.id) =>
@@ -111,7 +111,7 @@ export const readMetadataInput = (db: EffectSQLiteBunDatabase, job: Job) => db.t
     const transcript = yield* tx.select({
       role: threadMessages.role, text: threadMessages.text, chatTitle: taskChats.title,
     }).from(threadMessages).innerJoin(taskChats, eq(taskChats.id, threadMessages.chatId))
-      .where(eq(taskChats.taskId, taskId)).orderBy(desc(threadMessages.id)).limit(30)
+      .where(and(eq(taskChats.taskId, taskId), visibleChatMessage)).orderBy(desc(threadMessages.id)).limit(30)
     const chatSummaries = yield* tx.select({ title: taskChats.title, summary: taskChats.summary }).from(taskChats)
       .where(and(eq(taskChats.taskId, taskId), isNotNull(taskChats.summary))).orderBy(desc(taskChats.createdAt)).limit(12)
     const latestReply = transcript.find(({ role }) => role === "assistant")?.text

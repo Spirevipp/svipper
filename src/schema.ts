@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm"
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
-import { ChatMode, ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
+import { ChatDelivery, ChatMode, ChatTurnState, PipelineJob, ScopedModelDefault, type ChatContext, type OpenCodeModel, type ProjectTarget, type SavedTaskSummary } from "./api"
 
 export const tasks = sqliteTable("tasks", {
   id: text().primaryKey(),
@@ -63,10 +63,14 @@ export const threadMessages = sqliteTable("thread_messages", {
   role: text({ enum: ["user", "assistant"] }).notNull(),
   text: text().notNull(),
   createdAt: integer("created_at").notNull(),
-  agentState: text("agent_state", { enum: ChatTurnState.literals }),
+  agentState: text("agent_state", { enum: [...ChatTurnState.literals, "edited"] }),
   agentLeaseUntil: integer("agent_lease_until"),
   agentOverride: integer("agent_override", { mode: "boolean" }).notNull().default(false),
   agentQueueOverride: integer("agent_queue_override", { mode: "boolean" }).notNull().default(false),
+  agentDelivery: text("agent_delivery", { enum: ChatDelivery.literals }).notNull().default("queue"),
+  agentPosition: integer("agent_position"),
+  agentDispatchOrder: integer("agent_dispatch_order"),
+  agentSteerOf: integer("agent_steer_of"),
 }, (message) => [
   uniqueIndex("thread_messages_by_request").on(message.chatId, message.requestId),
   index("thread_messages_agent_queue").on(message.agentState, message.id),
@@ -74,6 +78,8 @@ export const threadMessages = sqliteTable("thread_messages", {
   check("thread_messages_valid_role", sql`${message.role} in ('user', 'assistant')`),
   check("thread_messages_text_length", sql`length(trim(${message.text})) between 1 and 12000`),
 ])
+
+export const visibleChatMessage = sql`${threadMessages.agentState} is not 'edited'`
 
 export const agentRuns = sqliteTable("agent_runs", {
   id: integer().primaryKey({ autoIncrement: true }),

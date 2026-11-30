@@ -6,7 +6,7 @@ import type {
   CredentialImportPreview, CredentialImportResult, CredentialImportSelection,
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
-  ChatNotFound, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
+  ChatNotFound, ChatQueueChange, ChatQueueResult, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
   ModelSettings, ModelSettingsPatch, PipelineModels, ProjectError, TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput, TitleChange,
 } from "./api"
@@ -44,6 +44,8 @@ export class TaskStore extends Context.Service<TaskStore, {
     Effect.Effect<ThreadMessage, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
   readonly overrideQueuedBuild: (id: string, chatId: string, messageId: number) =>
     Effect.Effect<void, StorageError | ChatNotFound | ThreadConflict>
+  readonly changeChatQueue: (id: string, chatId: string, change: ChatQueueChange) =>
+    Effect.Effect<ChatQueueResult, StorageError | TaskNotFound | ChatNotFound | ThreadConflict>
 }>()("svipper/TaskStore") {}
 
 type AgentRunInfo = typeof AgentRun.Type

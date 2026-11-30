@@ -83,8 +83,11 @@ export const ThreadTextLimit = 12_000
 const ThreadText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(ThreadTextLimit))
 export const ChatMode = Schema.Literals(["discussion", "build", "worktree"])
 export type ChatMode = typeof ChatMode.Type
+export const ChatDelivery = Schema.Literals(["queue", "steer"])
+export type ChatDelivery = typeof ChatDelivery.Type
 export const ThreadMessageInput = Schema.Struct({
   requestId: TaskId, text: ThreadText, mode: Schema.optionalKey(ChatMode), override: Schema.optionalKey(Schema.Boolean),
+  delivery: Schema.optionalKey(ChatDelivery),
 })
 export type ThreadMessageInput = typeof ThreadMessageInput.Type
 export const NewThread = Schema.Struct({
@@ -104,8 +107,16 @@ export const ThreadMessage = Schema.Struct({
   text: ThreadText,
   createdAt: Schema.Int,
   turnState: Schema.optionalKey(Schema.NullOr(ChatTurnState)),
+  delivery: Schema.optionalKey(ChatDelivery),
 })
 export type ThreadMessage = typeof ThreadMessage.Type
+
+const QueuedMessageId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+export const ChatQueueChange = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["steer", "edit", "delete"]), messageId: QueuedMessageId }),
+  Schema.Struct({ action: Schema.Literal("reorder"), expected: Schema.Array(QueuedMessageId), order: Schema.Array(QueuedMessageId) }),
+])
+export type ChatQueueChange = typeof ChatQueueChange.Type
 
 export const TaskChat = Schema.Struct({ id: TaskId, createdAt: Schema.Int, title: Schema.NullOr(Schema.String) })
 export type TaskChat = typeof TaskChat.Type
@@ -117,6 +128,7 @@ export const TaskChatActivity = Schema.Struct({
   queuedInputs: Schema.optionalKey(Schema.Int),
   running: Schema.optionalKey(Schema.Boolean),
   queuePosition: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  queueMessageId: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   queueOverride: Schema.optionalKey(Schema.Boolean),
 })
 export type TaskChatActivity = typeof TaskChatActivity.Type
@@ -141,13 +153,18 @@ export const TaskConversation = Schema.Struct({
   handoffs: Schema.optionalKey(Schema.Array(TaskHandoff)),
 })
 export type TaskConversation = typeof TaskConversation.Type
+export const ChatQueueResult = Schema.Struct({
+  conversation: TaskConversation,
+  draft: Schema.NullOr(Schema.Struct({ text: ThreadText, override: Schema.Boolean })),
+})
+export type ChatQueueResult = typeof ChatQueueResult.Type
 
 export class ChatNotFound extends Schema.TaggedError<ChatNotFound>()("ChatNotFound", {
   chatId: TaskId,
 }, { httpApiStatus: 404 }) {}
 
 export class ThreadConflict extends Schema.TaggedError<ThreadConflict>()("ThreadConflict", {
-  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit", "chat_mode_locked", "invalid_override", "not_queued"]),
+  reason: Schema.Literals(["blocked", "complete", "request", "prerequisite_limit", "chat_mode_locked", "invalid_override", "not_queued", "queue_changed"]),
 }, { httpApiStatus: 409 }) {}
 
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()("TaskNotFound", {
@@ -443,6 +460,13 @@ export const Api = HttpApi.make("Svipper").add(
       params: { ...TaskPath, chatId: TaskId, messageId: Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)) },
       success: HttpApiSchema.NoContent,
       error: [ChatNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
+    }),
+    HttpApiEndpoint.post("changeChatQueue", "/api/tasks/:id/chats/:chatId/queue", {
+      headers: ChatIntent,
+      params: { ...TaskPath, chatId: TaskId },
+      payload: ChatQueueChange,
+      success: ChatQueueResult,
+      error: [TaskNotFound, ChatNotFound, ThreadConflict, Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.put("update", "/api/tasks/:id", {
       params: TaskPath,
