@@ -92,6 +92,7 @@ test("the task worker steers the active session while holding ordinary queued in
             if (text === "Direct steer") yield* Deferred.succeed(steered, undefined)
           }),
           replyTo: () => Effect.succeed("Reply"),
+          cancelPending: () => Effect.void,
           wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
         }
       }),
@@ -149,6 +150,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
           }),
           prompt: (text) => Effect.sync(() => { prompts.push(text) }).pipe(Effect.andThen(Deferred.succeed(prompted, undefined))),
           replyTo: () => Effect.succeed("Remember the design decision."),
+          cancelPending: () => Effect.void,
           wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
         }
       }),
@@ -588,6 +590,7 @@ test("task chats keep their project directory after config changes and follow-up
             }),
             prompt: () => Deferred.succeed(prompted, undefined).pipe(Effect.asVoid),
             replyTo: () => Effect.succeed("Worked in the fixture project."),
+            cancelPending: () => Effect.void,
             wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
           }
         }),

@@ -43,6 +43,7 @@ export class ChatTurnStore extends Context.Service<ChatTurnStore, {
   readonly bindSession: (turn: ChatTurn, sessionId: string) => Effect.Effect<void, StorageError>
   readonly bindWorktree: (turn: ChatTurn, directory: string) => Effect.Effect<void, StorageError>
   readonly previousMessages: (chatId: string) => Effect.Effect<readonly Pick<ThreadMessage, "role" | "text">[], StorageError>
+  readonly abandonedInputs: (chatId: string) => Effect.Effect<readonly number[], StorageError>
   readonly finish: (turn: ChatTurn, result: ChatTurnResult) => Effect.Effect<void, StorageError>
 }>()("svipper/ChatTurnStore") {}
 
@@ -147,8 +148,11 @@ const takeSteer = (db: EffectSQLiteBunDatabase, turn: ChatTurn) => {
     notExists(unmetChatPrerequisites(db, turn.taskId)),
   ))
   // A steered input goes through the active worker and uses its existing reservation.
-  return db.update(threadMessages).set({ agentState: "running", agentSteerOf: turn.id, agentDispatchOrder: nextDispatchOrder })
-    .where(and(eq(threadMessages.id, next), exists(owner))).returning({ id: threadMessages.id, text: threadMessages.text }).get()
+  return Effect.gen(function*() {
+    if ((yield* next.get()) === undefined) return undefined
+    return yield* db.update(threadMessages).set({ agentState: "running", agentSteerOf: turn.id, agentDispatchOrder: nextDispatchOrder })
+      .where(and(eq(threadMessages.id, next), exists(owner))).returning({ id: threadMessages.id, text: threadMessages.text }).get()
+  })
 }
 
 const recoverTurns = (db: EffectSQLiteBunDatabase) => db.transaction((tx) => Effect.gen(function*() {
@@ -219,6 +223,9 @@ export const chatTurnStoreLayer = Layer.effect(ChatTurnStore, Effect.gen(functio
     previousMessages: (chatId) => mapStorageError(db.select({ role: threadMessages.role, text: threadMessages.text })
       .from(threadMessages).where(and(eq(threadMessages.chatId, chatId), isNull(threadMessages.agentState)))
       .orderBy(sql`${threadMessages.id} desc`).limit(12)).pipe(Effect.map((rows) => rows.reverse())),
+    abandonedInputs: (chatId) => mapStorageError(db.select({ id: threadMessages.id }).from(threadMessages).where(and(
+      eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentDispatchOrder), inArray(threadMessages.agentState, ["interrupted", "failed"]),
+    ))).pipe(Effect.map((rows) => rows.map(({ id }) => id))),
     finish: (turn, result) => mapStorageError(finishTurn(db, turn, result)),
   })
 }))

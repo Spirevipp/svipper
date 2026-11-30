@@ -36,6 +36,7 @@ export interface OpenCodeChatSession extends OpenCodeSession {
   readonly setContext: (text: string) => Effect.Effect<void, OpenCodeError>
   readonly setHandoffs: (text: string) => Effect.Effect<void, OpenCodeError>
   readonly replyTo: (messageId: string) => Effect.Effect<string, OpenCodeError>
+  readonly cancelPending: (messageIds: readonly string[]) => Effect.Effect<void, OpenCodeError>
 }
 
 export interface OpenCodeLocation {
@@ -188,6 +189,13 @@ const chatSession = (client: OpenCode.Interface, sessionID: string): OpenCodeCha
   setHandoffs: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
     sessionID, key: "svipper-task-handoffs", value: text,
   }, { signal })),
+  cancelPending: (messageIds) => messageIds.length === 0 ? Effect.void : sdk(async (signal) => {
+    const abandoned = new Set(messageIds)
+    const pending = await client.sessions.inbox.list({ sessionID }, { signal })
+    for (const { id } of pending) {
+      if (abandoned.has(id)) await client.sessions.inbox.cancel({ sessionID, inboxID: id }, { signal })
+    }
+  }),
   replyTo: (messageId) => sdk(async (signal) => {
     const reply: string[] = []
     let cursor: string | undefined

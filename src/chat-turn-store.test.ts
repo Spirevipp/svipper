@@ -108,7 +108,7 @@ test("queued inputs and execution settings survive restart without replaying an 
   const run = <A, E>(effect: Effect.Effect<A, E, TaskStore | ChatTurnStore | Database>) =>
     Effect.runPromise(effect.pipe(Effect.provide(services), Effect.provide(BunServices.layer)))
   try {
-    const { task, first, second, third } = await run(Effect.gen(function*() {
+    const { task, first, second, third, steered } = await run(Effect.gen(function*() {
       const tasks = yield* TaskStore
       const queue = yield* ChatTurnStore
       const db = yield* Database
@@ -120,22 +120,26 @@ test("queued inputs and execution settings survive restart without replaying an 
         requestId: crypto.randomUUID(), text: "Change execution mode", mode: "build",
       }))
       expect(changedMode).toMatchObject({ reason: "chat_mode_locked" })
-      expect((yield* queue.claim)?.id).toBe(first.id)
+      const owner = (yield* queue.claim)!
+      expect(owner.id).toBe(first.id)
+      const steered = yield* tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text: "Interrupted steer", delivery: "steer" })
+      expect((yield* queue.takeSteer(owner))?.id).toBe(steered.id)
       yield* db.update(threadMessages).set({ agentLeaseUntil: 1 }).where(eq(threadMessages.id, first.id))
-      return { task, first, second, third }
+      return { task, first, second, third, steered }
     }))
     await run(Effect.gen(function*() {
       const tasks = yield* TaskStore
       const queue = yield* ChatTurnStore
       expect((yield* readExecutionSettings(yield* Database)).parallelLimit).toBe(1)
       yield* queue.recover
+      expect((yield* queue.abandonedInputs(task.id)).toSorted()).toEqual([first.id, steered.id].toSorted())
       const next = (yield* queue.claim)!
       expect(next.id).toBe(second.id)
       expect(yield* queue.claim).toBeUndefined()
       yield* queue.finish(next, { state: "answered", text: "Reply to the second message" })
       expect((yield* queue.claim)?.id).toBe(third.id)
       expect((yield* tasks.taskChat(task.id)).messages.map(({ id, text, turnState }) => [id, text, turnState])).toMatchObject([
-        [first.id, first.text, "interrupted"], [second.id, second.text, "answered"],
+        [first.id, first.text, "interrupted"], [steered.id, steered.text, "interrupted"], [second.id, second.text, "answered"],
         [expect.any(Number), "Reply to the second message", null], [third.id, third.text, "running"],
       ])
     }))

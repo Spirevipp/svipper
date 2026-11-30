@@ -10,11 +10,16 @@ import { OpenCodeDefaultsStore, ProviderSettingsStore } from "./services"
 const interrupted = { state: "interrupted" } as const
 const failed = { state: "failed" } as const
 const modelUnavailable = { state: "model_unavailable" } as const
+const chatMessageId = (chatId: string, id: number) => `msg_svipper_${chatId}_${id}`
 
 const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(function*() {
   const store = yield* ChatTurnStore
-  const messageId = (id: number) => `msg_svipper_${turn.chatId}_${id}`
-  const stop = session.interrupt.pipe(Effect.andThen(session.wait), Effect.timeout("10 seconds"), Effect.ignore)
+  const messageId = (id: number) => chatMessageId(turn.chatId, id)
+  const steered: number[] = []
+  const stop = session.interrupt.pipe(Effect.andThen(session.wait),
+    Effect.andThen(Effect.suspend(() => session.cancelPending([turn.id, ...steered].map(messageId)))),
+    Effect.timeout("10 seconds"), Effect.ignore,
+  )
   return yield* Effect.gen(function*() {
     const subscription = yield* session.subscribe
     const connected = yield* Deferred.make<void>()
@@ -25,7 +30,6 @@ const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(functi
     const listener = yield* Effect.forkScoped(terminal, { startImmediately: true })
     yield* Deferred.await(connected).pipe(Effect.timeout("15 seconds"))
     yield* session.prompt(turn.text, messageId(turn.id), turn.delivery)
-    const steered: number[] = []
     const checkTerminal = Fiber.join(listener).pipe(Effect.map(Option.some))
     const outcome = yield* Effect.gen(function*() {
       for (;;) {
@@ -33,8 +37,8 @@ const send = (session: OpenCodeChatSession, turn: ChatTurn) => Effect.gen(functi
         if (Option.isSome(terminal)) return terminal.value
         const input = yield* store.takeSteer(turn)
         if (input === undefined) continue
-        yield* session.prompt(input.text, messageId(input.id), "steer").pipe(Effect.timeout("15 seconds"))
         steered.push(input.id)
+        yield* session.prompt(input.text, messageId(input.id), "steer").pipe(Effect.timeout("15 seconds"))
       }
     })
     if (outcome._tag === "None" || outcome.value === "permissionAsked") {
@@ -76,6 +80,8 @@ const runTurn = (root: string, stateDir: string, turn: ChatTurn) => Effect.gen(f
     // Reuse the same ID if the SDK created it just before a crash while binding the chat.
     const id = turn.sessionId ?? `ses_svipper_${turn.chatId}`
     const session = yield* client.chatSession({ id, title: turn.title, create: turn.sessionId === null, model, readOnly: turn.mode === "discussion" })
+    const abandoned = yield* store.abandonedInputs(turn.chatId)
+    yield* session.cancelPending(abandoned.map((id) => chatMessageId(turn.chatId, id)))
     if (turn.sessionId === null) {
       const history = yield* store.previousMessages(turn.chatId)
       yield* session.setContext([
