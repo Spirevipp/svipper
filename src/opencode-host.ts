@@ -1,11 +1,11 @@
 import type { OpenCode } from "@opencode/sdk"
-import { Context, Effect, FileSystem, Layer, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from "effect"
+import { Context, Effect, FileSystem, Layer, Path, Redacted, Ref, Scope, Semaphore, Stream } from "effect"
 import { isDeepStrictEqual } from "node:util"
 
 import {
-  builtInOpenCodeProviderId, InvalidOpenCodeSelection, openAiProviderId, openCodeGoProviderId,
+  InvalidOpenCodeSelection, openAiProviderId, openCodeGoProviderId,
   type ChatDelivery, type ChatGptAuthorization, type ChatGptStatus, type ChatUsage, type CredentialImportResult,
-  type ModelContextLimits, type OpenCodeAccountSelection, type OpenCodeGoUsage, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
+  type ModelContextLimits, type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
 import type { ImportableCredential } from "./opencode-credential-import"
 import { projectPermissionResource } from "./projects"
@@ -48,7 +48,6 @@ export interface OpenCodeLocation {
   readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
   readonly defaultModel: Effect.Effect<OpenCodeModel | null, OpenCodeError>
   readonly chatUsage: (sessionID: string) => Effect.Effect<ChatUsage, OpenCodeError>
-  readonly goUsage: Effect.Effect<OpenCodeGoUsage | null, OpenCodeError>
   readonly generateText: (prompt: string, model: OpenCodeModel) => Effect.Effect<string, OpenCodeError>
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
   readonly integrations: Effect.Effect<readonly OpenCodeProvider[], OpenCodeError>
@@ -200,26 +199,6 @@ const readUsageMessages = (client: OpenCode.Interface): ReadUsageMessages => (ro
       yield* messages(rootSessionId)
     })(), (cause) => new OpenCodeError({ cause })),
   )))
-
-const goWindow = Schema.Struct({
-  percent: Schema.Finite, status: Schema.Literals(["ok", "rate-limited"]), resetsAt: Schema.DateFromString,
-})
-const decodeGoUsage = Schema.decodeUnknownSync(Schema.Struct({ usage: Schema.Struct({
-  rolling: goWindow, weekly: goWindow, monthly: goWindow,
-}) }))
-
-export const directGoUsage = (key: string, request: (url: string, init: RequestInit) => Promise<Response> = fetch) => sdk(async (signal): Promise<OpenCodeGoUsage> => {
-  // Use the documented Go usage endpoint for the active Go key. Keep credentials on the server.
-  const response = await request("https://opencode.ai/inference/go/v1/usage", {
-    signal, redirect: "error", headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
-  })
-  if (!response.ok) throw new Error(`OpenCode Go usage returned HTTP ${response.status}`)
-  const { usage } = decodeGoUsage(await response.json())
-  const window = (entry: typeof goWindow.Type) => ({
-    percent: entry.percent, limited: entry.status === "rate-limited", resetsAt: entry.resetsAt.getTime(),
-  })
-  return { rolling: window(usage.rolling), weekly: window(usage.weekly), monthly: window(usage.monthly) }
-})
 
 const sdkModel = ({ id, providerID, variant }: OpenCodeModel) => ({ id, providerID, variant: variant ?? undefined })
 
@@ -381,25 +360,6 @@ const locationClient = (client: OpenCode.Interface, directory: string, trackUsag
       return { model, limits, lastInput: latest?.lastInput ?? null, tokens: {
         input, output, reasoning, cacheRead: cache.read, cacheWrite: cache.write,
       } }
-    }),
-    goUsage: Effect.gen(function*() {
-      const { data } = yield* integrations
-      const direct = data.find(({ id }) => id === openCodeGoProviderId)?.connections[0]
-      if (direct !== undefined && direct.status === undefined) {
-        if (direct.type !== "credential" || direct.method !== "key") return null
-        const { data: providers } = yield* sdk((signal) => client.provider.list({ location }, { signal }))
-        const provider = providers.find(({ id }) => id === openCodeGoProviderId)
-        const baseURL = provider?.settings?.baseURL
-        if (provider === undefined || (baseURL !== undefined && (typeof baseURL !== "string"
-          || !URL.canParse(baseURL) || new URL(baseURL).origin !== "https://opencode.ai"))) return null
-        const saved = yield* sdk((signal) => client.credential.list({ signal }))
-        const credential = saved.find(({ id, integrationID }) => id === direct.id && integrationID === openCodeGoProviderId)
-        return credential?.value.type === "key" ? yield* directGoUsage(credential.value.key) : null
-      }
-      const consoleAccount = data.find(({ id }) => id === builtInOpenCodeProviderId)?.connections[0]
-      if (consoleAccount?.type !== "credential" || consoleAccount.status !== undefined) return null
-      const limits = yield* sdk((signal) => client.experimental.usage.limits({ location }, { signal }))
-      return limits.data?.go ?? null
     }),
     defaultModel: sdk((signal) => client.model.default({ location }, { signal })).pipe(
       Effect.map(({ data }) => data === null ? null : { id: data.id, providerID: data.providerID, variant: null }),

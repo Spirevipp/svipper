@@ -32,7 +32,7 @@ const appearance = (preferences: Model["theme"], h: HtmlBuilder<Message>): Html 
   ])
 
 const sections = {
-  connections: { label: "Connections", view: (app, h) => connectionsView(app.settings, h) },
+  connections: { label: "Connections", view: connectionsView },
   models: { label: "Model defaults", view: (app, h) => modelSettingsView(app.settings, h) },
   execution: { label: "Task execution", view: (app, h) => executionSettingsView(app.execution, h) },
   keybinds: { label: "Keybinds", view: keybindsView },
@@ -67,7 +67,7 @@ const setupView = (model: Model, step: typeof SetupStep.Type, h: HtmlBuilder<Mes
   const ready = step === "connections" ? selectableModels(model.settings).length > 0
     : step === "models" ? composerModelAvailable(model.settings, "new", null) && !modelSettingsDirty(model.settings)
     : !model.projects.saving && (model.projects.data?.projects.some(({ available }) => available) ?? false)
-  const panel = step === "connections" ? connectionsView(model.settings, h)
+  const panel = step === "connections" ? connectionsView(model, h)
     : step === "models" ? modelSettingsView(model.settings, h)
     : step === "projects" ? projectsView(model.projects, h) : setupLayoutView(model, h)
   return h.div([h.Class("setup")], [

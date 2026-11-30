@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, lte, sql } from "drizzle-orm"
 import { Clock, Context, Effect, Layer, Stream } from "effect"
 
-import type { ApiTokenUsage, ChatUsage } from "./api"
+import type { ProviderTokenUsage, ChatUsage } from "./api"
 import { Database, mapStorageError } from "./db"
 import { tokenUsage, tokenUsageRuns, type UsageConnection } from "./schema"
 import type { OpenCodeError, StorageError } from "./services"
@@ -21,7 +21,7 @@ export class TokenUsageStore extends Context.Service<TokenUsageStore, {
   readonly begin: (sessionId: string, connections: Connections) => Effect.Effect<string, StorageError>
   readonly collect: (id: string, read: ReadUsageMessages) => Effect.Effect<void, StorageError | OpenCodeError>
   readonly recover: (read: ReadUsageMessages) => Effect.Effect<void, StorageError>
-  readonly apiTotals: Effect.Effect<ApiTokenUsage, StorageError>
+  readonly totals: Effect.Effect<ProviderTokenUsage, StorageError>
 }>()("svipper/TokenUsageStore") {}
 
 export const tokenUsageStoreLayer = Layer.effect(TokenUsageStore, Effect.gen(function*() {
@@ -48,20 +48,16 @@ export const tokenUsageStoreLayer = Layer.effect(TokenUsageStore, Effect.gen(fun
     yield* db.delete(tokenUsageRuns).where(eq(tokenUsageRuns.id, id))
   }).pipe(mapStorageError)
 
-  const apiTotals = Effect.gen(function*() {
-    const since = (yield* Clock.currentTimeMillis) - 30 * 24 * 60 * 60 * 1000
+  const totals = Effect.gen(function*() {
+    const now = yield* Clock.currentTimeMillis
+    const day = 24 * 60 * 60 * 1000
     const total = sql`(${tokenUsage.input} + ${tokenUsage.output} + ${tokenUsage.reasoning} + ${tokenUsage.cacheRead} + ${tokenUsage.cacheWrite})`
-    const rows = yield* db.select({
-      providerId: tokenUsage.providerId, accountId: tokenUsage.accountId, modelId: tokenUsage.modelId,
-      input: sql`sum(${tokenUsage.input})`.mapWith(Number), output: sql`sum(${tokenUsage.output})`.mapWith(Number),
-      reasoning: sql`sum(${tokenUsage.reasoning})`.mapWith(Number), cacheRead: sql`sum(${tokenUsage.cacheRead})`.mapWith(Number),
-      cacheWrite: sql`sum(${tokenUsage.cacheWrite})`.mapWith(Number),
-      last30Days: sql`sum(case when ${tokenUsage.recordedAt} >= ${since} then ${total} else 0 end)`.mapWith(Number),
-      chats: sql`count(distinct ${tokenUsage.chatSessionId})`.mapWith(Number),
-    }).from(tokenUsage).where(eq(tokenUsage.kind, "api"))
-      .groupBy(tokenUsage.providerId, tokenUsage.accountId, tokenUsage.modelId).all()
-    return rows.map(({ providerId, accountId, modelId, last30Days, chats, ...tokens }) =>
-      ({ providerId, accountId, modelId, last30Days, chats, tokens }))
+    const since = (days: number) =>
+      sql`sum(case when ${tokenUsage.recordedAt} >= ${now - days * day} then ${total} else 0 end)`.mapWith(Number)
+    return yield* db.select({
+      providerId: tokenUsage.providerId, kind: tokenUsage.kind,
+      last7Days: since(7), last30Days: since(30), allTime: sql`sum(${total})`.mapWith(Number),
+    }).from(tokenUsage).groupBy(tokenUsage.kind, tokenUsage.providerId).all()
   }).pipe(mapStorageError)
 
   return TokenUsageStore.of({
@@ -84,6 +80,6 @@ export const tokenUsageStoreLayer = Layer.effect(TokenUsageStore, Effect.gen(fun
         Effect.timeout("10 seconds"), Effect.catch(() => Effect.logWarning("Could not reconcile OpenCode token usage")),
       ), { discard: true, concurrency: 2 })
     }).pipe(mapStorageError),
-    apiTotals,
+    totals,
   })
 }))

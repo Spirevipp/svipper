@@ -47,18 +47,20 @@ test("token usage survives a restart, recovers partial writes, and preserves bil
         yield* store.recover(read)
         yield* store.collect(earlierRun, read)
 
-        const rows = (yield* store.apiTotals).toSorted((a, b) => a.modelId.localeCompare(b.modelId))
-        expect(rows).toEqual([first, child].map(({ modelId, input, output, reasoning, cacheRead, cacheWrite }) => ({
-          providerId: "openai", accountId: "key-a", modelId, chats: 1, last30Days: 28,
-          tokens: { input, output, reasoning, cacheRead, cacheWrite },
-        })))
+        const rows = (yield* store.totals).toSorted((a, b) => a.kind.localeCompare(b.kind))
+        expect(rows).toEqual([
+          { providerId: "openai", kind: "api", last7Days: 56, last30Days: 56, allTime: 56 },
+          { providerId: "openai", kind: "subscription", last7Days: 28, last30Days: 28, allTime: 28 },
+        ])
         const db = yield* Database
         const ledger = yield* db.select().from(tokenUsage).all()
         expect(ledger).toHaveLength(3)
         expect(ledger.find(({ messageId }) => messageId === "later")).toMatchObject({ kind: "subscription", accountId: "plan-a" })
 
-        yield* TestClock.adjust("31 days")
-        expect((yield* store.apiTotals).map(({ last30Days }) => last30Days)).toEqual([0, 0])
+        yield* TestClock.adjust("8 days")
+        expect((yield* store.totals).map(({ last7Days, last30Days }) => [last7Days, last30Days])).toEqual([[0, 56], [0, 28]])
+        yield* TestClock.adjust("23 days")
+        expect((yield* store.totals).map(({ last30Days, allTime }) => [last30Days, allTime])).toEqual([[0, 56], [0, 28]])
       }).pipe(Effect.provide(stores))
     }).pipe(Effect.provide(TestClock.layer())))
   } finally {

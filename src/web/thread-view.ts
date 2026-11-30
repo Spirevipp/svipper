@@ -12,7 +12,7 @@ import { canStartInProject, selectedThreadProject } from "./projects"
 import { searchSelect } from "./search-select"
 import { taskStatusTag } from "./status-tag"
 import { taskStatus, unmetPrerequisites } from "./task-status"
-import { providerUsageView } from "./subscription-usage-view"
+import { providerUsageView } from "./provider-usage-view"
 import { toggleSwitch } from "./toggle-switch"
 
 const relationLabels = {

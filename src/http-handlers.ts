@@ -110,8 +110,8 @@ const requireLocalRequest = Effect.gen(function*() {
 const ChatUsageHandlers = HttpApiBuilder.group(Api, "chatUsage", (handlers) => Effect.gen(function*() {
   const usage = yield* ChatUsageReader
   const tokenUsage = yield* TokenUsageStore
-  return handlers.handle("apiTokens", () => requireLocalRequest.pipe(
-    Effect.andThen(tokenUsage.apiTotals.pipe(handleStorage("API token totals lookup failed"))),
+  return handlers.handle("providerTokens", () => requireLocalRequest.pipe(
+    Effect.andThen(tokenUsage.totals.pipe(handleStorage("Provider token totals lookup failed"))),
   )).handle("read", ({ params }) => requireLocalRequest.pipe(Effect.andThen(
     usage.read(params.id, params.chatId).pipe(
       handleStorage("Chat usage lookup failed"), Effect.timeout("8 seconds"),
@@ -183,7 +183,6 @@ const SettingsHandlers = HttpApiBuilder.group(Api, "settings", (handlers) =>
       .handle("read", () => readOnly(Effect.all({
         models: defaults.modelSettings, catalog: settings.catalog, addedProviders: providers.added, disabledProviders: providers.disabled,
       }).pipe(Effect.map(({ models, ...rest }) => ({ ...models, ...rest })))))
-      .handle("goUsage", () => readOnly(settings.goUsage))
       .handle("save", ({ payload }) => handleSettings(Effect.forEach(
         Object.values(payload), validate, { discard: true, concurrency: "unbounded" },
       ).pipe(

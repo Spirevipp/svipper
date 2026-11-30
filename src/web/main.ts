@@ -19,7 +19,7 @@ import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selec
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
-import { FetchApiUsage, FetchGoUsage, goConnectionKey } from "./subscription-usage"
+import { FetchProviderUsage } from "./provider-usage"
 import { taskStatus, unmetPrerequisites } from "./task-status"
 import { activeTheme, LoadTheme, readSystemTheme, StoreTheme } from "./theme"
 import { ChangeChatQueue, ChangeTitle, CreateTaskChat, CreateThread, emptyNewThread, FetchChatActivity, FetchChatUsage, FetchTaskChat, FocusChatDraft, OverrideQueuedBuild, RevealTaskChat, SendThreadReply, SetTaskChatModel } from "./threads"
@@ -176,8 +176,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     newThread: emptyNewThread, thread: null, threadVersion: 0, chatUsageVersion: 0,
     settings: initialSettings,
     settingsSection: "all",
-    goUsage: { connection: null, data: null, version: 0, loading: false, failed: false },
-    apiUsage: { data: null, loading: true, failed: false },
+    providerUsage: { data: null, loading: true, failed: false },
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
     execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
     projects: { data: null, loading: false, saving: false, error: null, name: "", path: "", preferred: preferredProject },
@@ -195,7 +194,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
   const improve = refreshImprovements(activity.model)
   return {
     model: improve.model,
-    commands: [FetchTasks({ background: false }), FetchApiUsage(), ...settings.commands, ...activity.commands, ...(improve.commands ?? [])],
+    commands: [FetchTasks({ background: false }), FetchProviderUsage(), ...settings.commands, ...activity.commands, ...(improve.commands ?? [])],
   }
 }
 
@@ -255,19 +254,9 @@ const refreshChatUsage = (model: Model, supersede = false) => {
   }
 }
 
-const refreshGoUsage = (model: Model) => {
-  const { goUsage } = model
-  if (goUsage.connection === null || goUsage.loading) return { model, commands: [] }
-  const version = goUsage.version + 1
-  return {
-    model: { ...model, goUsage: { ...goUsage, version, loading: true, failed: false } },
-    commands: [FetchGoUsage({ version })],
-  }
-}
-
-const refreshApiUsage = (model: Model) => model.apiUsage.loading ? { model, commands: [] } : {
-  model: { ...model, apiUsage: { ...model.apiUsage, loading: true, failed: false } },
-  commands: [FetchApiUsage()],
+const refreshProviderUsage = (model: Model) => model.providerUsage.loading ? { model, commands: [] } : {
+  model: { ...model, providerUsage: { ...model.providerUsage, loading: true, failed: false } },
+  commands: [FetchProviderUsage()],
 }
 
 const changeChatQueue = (model: Model, change: ChatQueueChange) => {
@@ -422,23 +411,11 @@ export const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, BrowserResources>>(message, {
     SettingsEvent: ({ event }) => {
       const next = updateSettings(model.settings, event)
-      const updated = { ...model, settings: next.model }
-      if (event._tag !== "Received") return { ...next, model: updated }
-      const connection = goConnectionKey(next.model)
-      if (connection === model.goUsage.connection) return { ...next, model: updated }
-      const usage = refreshGoUsage({ ...updated, goUsage: {
-        connection, data: null, version: model.goUsage.version + 1, loading: false, failed: false,
-      } })
-      return { model: usage.model, commands: [...(next.commands ?? []), ...usage.commands] }
+      return { ...next, model: { ...model, settings: next.model } }
     },
-    RefreshGoUsage: () => refreshGoUsage(model),
-    ReceivedGoUsage: ({ version, data }) => version !== model.goUsage.version ? { model }
-      : { model: { ...model, goUsage: { ...model.goUsage, data, loading: false, failed: false } } },
-    FailedGoUsage: ({ version }) => version !== model.goUsage.version ? { model }
-      : { model: { ...model, goUsage: { ...model.goUsage, loading: false, failed: true } } },
-    RefreshApiUsage: () => refreshApiUsage(model),
-    ReceivedApiUsage: ({ data }) => ({ model: { ...model, apiUsage: { data, loading: false, failed: false } } }),
-    FailedApiUsage: () => ({ model: { ...model, apiUsage: { ...model.apiUsage, loading: false, failed: true } } }),
+    RefreshProviderUsage: () => refreshProviderUsage(model),
+    ReceivedProviderUsage: ({ data }) => ({ model: { ...model, providerUsage: { data, loading: false, failed: false } } }),
+    FailedProviderUsage: () => ({ model: { ...model, providerUsage: { ...model.providerUsage, loading: false, failed: true } } }),
     SelectedSettingsSection: ({ section }) => section === model.settingsSection ? { model } : {
       model: { ...model, settingsSection: section, editingChatShortcut: null, chatShortcutError: null },
       commands: [RevealSettingsSection()],
@@ -988,7 +965,7 @@ export const update = (model: Model, message: Message) =>
       const finished = (thread.turnState === "running" || thread.turnState === "queued")
         && conversation.turnState !== "running" && conversation.turnState !== "queued"
       const usage = !background || finished ? refreshChatUsage(next, finished) : { model: next, commands: [] }
-      const providerUsage = finished ? refreshApiUsage(usage.model) : { model: usage.model, commands: [] }
+      const providerUsage = finished ? refreshProviderUsage(usage.model) : { model: usage.model, commands: [] }
       const commands = [
         ...usage.commands, ...providerUsage.commands, ...(background ? [] : [RevealTaskChat()]),
       ]

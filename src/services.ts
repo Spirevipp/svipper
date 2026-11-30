@@ -7,7 +7,7 @@ import type {
   ImprovementInput, ImprovementNotFailed, ImprovementNotFound, ImprovementOutcome, InvalidOpenCodeSelection,
   ImprovementAction, ImprovementControlConflict, ImprovementOrder, ImprovementOrderConflict, ImprovementPendingControl,
   ChatNotFound, ChatQueueChange, ChatQueueResult, CreatedThread, InvalidPrerequisites, NewThread, OpenCodeAccountSelection, OpenCodeCatalog, OpenCodeDefaults, OpenCodeModel, OpenCodeRemovalTarget, Task, TaskChatActivity,
-  ModelSettings, ModelSettingsPatch, OpenCodeGoUsage, PipelineModels, ProjectError, TaskConflict, TaskConversation, TaskInput,
+  ModelSettings, ModelSettingsPatch, PipelineModels, ProjectError, TaskConflict, TaskConversation, TaskInput,
   TaskNotFound, ThreadConflict, ThreadMessage, ThreadMessageInput, TitleChange,
 } from "./api"
 import type { ResolveProject } from "./projects"
@@ -94,7 +94,6 @@ export class ProviderSettingsStore extends Context.Service<ProviderSettingsStore
 
 export class OpenCodeSettingsService extends Context.Service<OpenCodeSettingsService, {
   readonly catalog: Effect.Effect<OpenCodeCatalog, OpenCodeError>
-  readonly goUsage: Effect.Effect<OpenCodeGoUsage | null, OpenCodeError>
   readonly validate: (defaults: OpenCodeDefaults) => Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>
   readonly connectKey: (id: string, secret: Redacted.Redacted<string>) =>
     Effect.Effect<void, OpenCodeError | InvalidOpenCodeSelection>

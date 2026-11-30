@@ -2,8 +2,8 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ApiTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
-  OpenCodeGoUsage, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
+  ProviderTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
 import { SettingsMessage, SettingsModel } from "./settings-model"
@@ -127,12 +127,8 @@ export const Model = Schema.Struct({
   improve: ImproveModel,
   settings: SettingsModel,
   settingsSection: SettingsSection,
-  goUsage: Schema.Struct({
-    connection: Schema.NullOr(Schema.String), data: Schema.NullOr(OpenCodeGoUsage), version: Schema.Int,
-    loading: Schema.Boolean, failed: Schema.Boolean,
-  }),
-  apiUsage: Schema.Struct({
-    data: Schema.NullOr(ApiTokenUsage), loading: Schema.Boolean, failed: Schema.Boolean,
+  providerUsage: Schema.Struct({
+    data: Schema.NullOr(ProviderTokenUsage), loading: Schema.Boolean, failed: Schema.Boolean,
   }),
   chatPreferences: ChatPreferences,
   editingChatShortcut: Schema.NullOr(ChatShortcutRole),
@@ -188,12 +184,9 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
   ChangedComposerSelection: { target: Schema.Literals(["new", "chat", "improve"]), field: Schema.Literals(["model", "reasoning"]), value: Schema.String },
   SettingsEvent: { event: SettingsMessage },
-  RefreshGoUsage: {},
-  ReceivedGoUsage: { version: Schema.Int, data: Schema.NullOr(OpenCodeGoUsage) },
-  FailedGoUsage: { version: Schema.Int },
-  RefreshApiUsage: {},
-  ReceivedApiUsage: { data: ApiTokenUsage },
-  FailedApiUsage: {},
+  RefreshProviderUsage: {},
+  ReceivedProviderUsage: { data: ProviderTokenUsage },
+  FailedProviderUsage: {},
   SelectedSettingsSection: { section: SettingsSection },
   RevealedSettingsSection: {},
   SelectedDefaultChatDelivery: { delivery: ChatDelivery },

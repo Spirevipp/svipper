@@ -4,7 +4,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { builtInOpenCodeProviderId, openAiProviderId, type OpenCodeCatalog, type OpenCodeConnectionTarget, type OpenCodeProvider, type OpenCodeRemovalTarget } from "../api"
 import { AnimateConnectionCards, ShowConnectionPicker } from "./connection-motion"
 import { credentialImportView } from "./credential-import-view"
-import { Message } from "./model"
+import { Message, type Model } from "./model"
+import { connectionUsageView } from "./provider-usage-view"
 import { apiKeyInputId } from "./services"
 import { providerModelsVisible, sameRemoval, SettingsMessage, type SettingsModel } from "./settings-model"
 import { toggleSwitch } from "./toggle-switch"
@@ -158,7 +159,9 @@ const removeAction = (
   ])
 }
 
-const providerDetails = (provider: OpenCodeProvider, hasModels: boolean, model: SettingsModel, h: HtmlBuilder<Message>): Html[] => {
+const providerDetails = (
+  provider: OpenCodeProvider, hasModels: boolean, model: SettingsModel, usage: Model["providerUsage"], h: HtmlBuilder<Message>,
+): Html[] => {
   const methods = connectionMethods(provider)
   const dual = methods.length > 1
   const builtIn = provider.id === builtInOpenCodeProviderId
@@ -187,6 +190,7 @@ const providerDetails = (provider: OpenCodeProvider, hasModels: boolean, model: 
         ...(dual && status.removable ? [removeAction(model, target, "Disconnect", `Remove the saved ${label.toLowerCase()} credentials from OpenCode?`, h)] : []),
       ])
     })),
+    connectionUsageView(provider, hasModels, usage, h),
     ...(builtIn && removable ? [removeAction(model, { kind: "provider", id: provider.id }, "Disconnect Console",
       "Remove the saved OpenCode Console API keys?", h)] : []),
     ...(!builtIn && (removable || !isConnected(provider) && !hasModels) ? [
@@ -211,7 +215,9 @@ const availableDetails = (provider: OpenCodeProvider, model: SettingsModel, h: H
 
 type ConnectionGroup = "added" | "available"
 
-const connectionCard = (provider: OpenCodeProvider, group: ConnectionGroup, hasModels: boolean, model: SettingsModel, h: HtmlBuilder<Message>): Html => {
+const connectionCard = (
+  provider: OpenCodeProvider, group: ConnectionGroup, hasModels: boolean, model: SettingsModel, usage: Model["providerUsage"], h: HtmlBuilder<Message>,
+): Html => {
   const expanded = model.expandedConnection === provider.id
   const methods = connectionMethods(provider)
   const active = methods.find(({ status }) => status.active)
@@ -242,7 +248,7 @@ const connectionCard = (provider: OpenCodeProvider, group: ConnectionGroup, hasM
       ]),
     ]),
     ...(expanded ? [h.div([h.Id(detailsId), h.Class("connection-card__details")],
-      group === "available" ? availableDetails(provider, model, h) : providerDetails(provider, hasModels, model, h))] : []),
+      group === "available" ? availableDetails(provider, model, h) : providerDetails(provider, hasModels, model, usage, h))] : []),
   ])
 }
 
@@ -256,8 +262,9 @@ const search = (group: ConnectionGroup, model: SettingsModel, h: HtmlBuilder<Mes
 }
 
 const canvas = (
-  group: ConnectionGroup, model: SettingsModel, connections: readonly OpenCodeProvider[], modelProviders: ReadonlySet<string>, h: HtmlBuilder<Message>,
+  group: ConnectionGroup, app: Model, connections: readonly OpenCodeProvider[], modelProviders: ReadonlySet<string>, h: HtmlBuilder<Message>,
 ): Html => {
+  const model = app.settings
   const query = model.connectionFilters[group].trim().toLowerCase()
   const matches = group === "available" && query === ""
     ? connections.toSorted((left, right) => curatedRank(left.id) - curatedRank(right.id))
@@ -275,11 +282,12 @@ const canvas = (
   ], [matches.length === 0
     ? h.p([h.Class("connections__empty"), h.Role("status")], [empty])
     : h.ul([h.Class("connections__cards"), h.Role("list"), h.AriaLabel(`${group === "added" ? "Added" : "Available"} providers`)],
-      matches.map((connection) => connectionCard(connection, group, modelProviders.has(connection.id), model, h))),
+      matches.map((connection) => connectionCard(connection, group, modelProviders.has(connection.id), model, app.providerUsage, h))),
   ])
 }
 
-export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
+export const connectionsView = (app: Model, h: HtmlBuilder<Message>): Html => {
+  const model = app.settings
   const connections = model.data?.catalog.providers ?? []
   const modelProviders = new Set(model.data?.catalog.models.map(({ providerID }) => providerID))
   const isAdded = (provider: OpenCodeProvider) => provider.id === builtInOpenCodeProviderId || modelProviders.has(provider.id) || isConnected(provider)
@@ -299,7 +307,7 @@ export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): 
         h.OnClick(emit(SettingsMessage.OpenedConnectionPicker())),
       ], ["Add"]),
     ]),
-    canvas("added", model, added, modelProviders, h),
+    canvas("added", app, added, modelProviders, h),
     ...credentialImportView(model, h),
     ...(model.connectionPickerOpen ? [h.dialog([
       h.Class("panel connections connections--picker"), h.AriaLabelledBy("add-connection-title"),
@@ -314,7 +322,7 @@ export const connectionsView = (model: SettingsModel, h: HtmlBuilder<Message>): 
           h.OnClick(closePicker),
         ], ["×"]),
       ]),
-      canvas("available", model, connections.filter((provider) => !isAdded(provider)), modelProviders, h),
+      canvas("available", app, connections.filter((provider) => !isAdded(provider)), modelProviders, h),
     ])] : []),
   ])
 }

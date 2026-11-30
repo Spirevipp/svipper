@@ -379,23 +379,15 @@ export const OpenCodeSettings = Schema.Struct({
 })
 export type OpenCodeSettings = typeof OpenCodeSettings.Type
 
-const SubscriptionWindow = Schema.Struct({
-  percent: Schema.Finite, limited: Schema.Boolean, resetsAt: Schema.Finite,
-})
-export const OpenCodeGoUsage = Schema.Struct({
-  rolling: SubscriptionWindow, weekly: SubscriptionWindow, monthly: SubscriptionWindow,
-})
-export type OpenCodeGoUsage = typeof OpenCodeGoUsage.Type
-
-export const ApiTokenUsage = Schema.Array(Schema.Struct({
+export const TokenUsageKind = Schema.Literals(["api", "subscription", "unattributed"])
+export const ProviderTokenUsage = Schema.Array(Schema.Struct({
   providerId: OpenCodeId,
-  accountId: Schema.NullOr(OpenCodeId),
-  modelId: OpenCodeId,
-  tokens: ChatUsage.fields.tokens,
+  kind: TokenUsageKind,
+  last7Days: Schema.Finite,
   last30Days: Schema.Finite,
-  chats: Schema.Int,
+  allTime: Schema.Finite,
 }))
-export type ApiTokenUsage = typeof ApiTokenUsage.Type
+export type ProviderTokenUsage = typeof ProviderTokenUsage.Type
 
 export class InvalidOpenCodeSelection extends Schema.TaggedError<InvalidOpenCodeSelection>()(
   "InvalidOpenCodeSelection", {}, { httpApiStatus: 422 },
@@ -433,8 +425,8 @@ export const Api = HttpApi.make("Svipper").add(
     }),
   ),
   HttpApiGroup.make("chatUsage").add(
-    HttpApiEndpoint.get("apiTokens", "/api/usage/api-tokens", {
-      success: ApiTokenUsage, error: [Unavailable, HttpApiError.Forbidden],
+    HttpApiEndpoint.get("providerTokens", "/api/usage/tokens", {
+      success: ProviderTokenUsage, error: [Unavailable, HttpApiError.Forbidden],
     }),
     HttpApiEndpoint.get("read", "/api/tasks/:id/chats/:chatId/usage", {
       params: { ...TaskPath, chatId: TaskId }, success: Schema.NullOr(ChatUsage),
@@ -584,7 +576,6 @@ export const Api = HttpApi.make("Svipper").add(
   ),
   HttpApiGroup.make("settings").add(
     HttpApiEndpoint.get("read", "/api/settings", { success: OpenCodeSettings, error: SettingsErrors }),
-    HttpApiEndpoint.get("goUsage", "/api/settings/opencode-go/usage", { success: Schema.NullOr(OpenCodeGoUsage), error: SettingsErrors }),
     HttpApiEndpoint.put("save", "/api/settings", {
       headers: SettingsIntent,
       payload: OpenCodeDefaults,
