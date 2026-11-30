@@ -2,12 +2,12 @@ import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Render, Subscription } from "foldkit"
 
-import { ChatDelivery, ChatMode, ChatModel, ChatNotFound, ChatQueueChange, InvalidOpenCodeSelection, NewThread, ProjectError, ProjectName, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
+import { ChatDelivery, ChatMode, ChatModel, ChatNotFound, ChatQueueChange, InvalidOpenCodeSelection, NewThread, ProjectError, ProjectName, ProjectPath, TaskId, TaskNotFound, ThreadConflict, ThreadMessageInput, TitleChange } from "../api"
 import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
 
 export const emptyNewThread: Model["newThread"] = {
-  text: "", source: null, model: null, mode: "discussion", override: false, projectName: null, requestId: null, saving: false, error: null,
+  text: "", source: null, idea: null, model: null, mode: "discussion", override: false, projectName: null, requestId: null, saving: false, error: null,
 }
 const intent = { "x-svipper-intent": "chat" } as const
 
@@ -35,14 +35,15 @@ const threadError = (error: unknown, fallback: string) => {
 export const CreateThread = Command.define("CreateThread", {
   args: {
     text: Schema.String, requestId: Schema.NullOr(TaskId), source: NewThread.fields.source, model: ChatModel, projectName: Schema.NullOr(ProjectName),
-    mode: ChatMode, override: Schema.Boolean,
+    mode: ChatMode, override: Schema.Boolean, expectedProjectDirectory: Schema.NullOr(ProjectPath),
   },
   messages: [Message.CreatedThread, Message.FailedToCreateThread],
-  execute: ({ text, requestId, source, model, projectName, mode, override }) => Effect.gen(function*() {
+  execute: ({ text, requestId, source, model, projectName, mode, override, expectedProjectDirectory }) => Effect.gen(function*() {
     const id = requestId ?? (yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()))
     return yield* Effect.gen(function*() {
       const payload = yield* Schema.decodeUnknownEffect(NewThread)({
         text, requestId: id, source, model, mode, override, ...(projectName === null ? {} : { projectName }),
+        ...(expectedProjectDirectory === null ? {} : { expectedProjectDirectory }),
       })
       const client = yield* BrowserApi
       return Message.CreatedThread({ result: yield* client.tasks.createThread({ payload, headers: intent }) })

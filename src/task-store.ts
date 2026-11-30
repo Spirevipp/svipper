@@ -5,7 +5,7 @@ import { Clock, Effect, Layer } from "effect"
 import { SecureRandom } from "effect/crypto"
 
 import {
-  ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, ThreadConflict, type ChatMode, type ChatQueueChange, type ChatQueueResult, type ChatTurnState, type NewThread, type OpenCodeModel, type Task, type TaskInput,
+  ChatNotFound, InvalidPrerequisites, ProjectError, TaskConflict, TaskNotFound, ThreadConflict, type ChatMode, type ChatQueueChange, type ChatQueueResult, type ChatTurnState, type NewThread, type OpenCodeModel, type Task, type TaskInput,
   type ThreadMessage, type ThreadMessageInput, type TitleChange,
 } from "./api"
 import { activeChatTurnStates, chatTurnOverride, interruptTaskChatTurns, queueOrder, taskChatIsRunning, unmetChatPrerequisites } from "./chat-turn-store"
@@ -246,6 +246,7 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProj
     const message = yield* findMessage(tx, id, id)
     const chat = yield* tx.select({ mode: taskChats.mode }).from(taskChats).where(eq(taskChats.id, id)).get()
     if (message?.message.text !== input.text || (input.projectName !== undefined && previous.project?.name !== input.projectName)
+      || (input.expectedProjectDirectory !== undefined && previous.project?.directory !== input.expectedProjectDirectory)
       || (input.mode !== undefined && chat?.mode !== mode)
       || (input.override !== undefined && (message.override ?? false) !== input.override)) {
       return yield* new ThreadConflict({ reason: "request" })
@@ -263,6 +264,9 @@ const createThread = (db: EffectSQLiteBunDatabase, input: NewThread, resolveProj
   }
   const project = sourceTask !== null && input.projectName === undefined ? sourceTask.project ?? null
     : resolveProject === undefined ? null : yield* resolveProject(input.projectName)
+  if (input.expectedProjectDirectory !== undefined && input.expectedProjectDirectory !== project?.directory) {
+    return yield* new ProjectError({ message: "The Idea’s project folder changed. Return to Ideas and attach it again." })
+  }
   const now = yield* Clock.currentTimeMillis
   const task = yield* tx.insert(tasks).values({
     id, title: temporaryTitle(input.text, 80), sourceTaskId: sourceTask?.id ?? null, project, createdAt: now, updatedAt: now,

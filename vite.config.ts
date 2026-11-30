@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [foldkit({ devToolsMcpPort: false })],
   optimizeDeps: { entries: ["index.html"] },
   server: {
-    fs: { allow: ["index.html", "src/api.ts", "src/web", "prompts/onboarding", "node_modules"] },
+    fs: { allow: ["index.html", "src/api.ts", "src/ideas-contract.ts", "src/web", "prompts/onboarding", "node_modules"] },
     watch: { ignored: ["**/vendor/**", "**/.svipper/**"] },
   },
 })

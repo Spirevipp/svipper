@@ -6,6 +6,7 @@ import {
   ChatModel, ExecutionSettings, InvalidPrerequisites, OpenCodeModel, ProjectName, ProjectPath, TaskConflict, TaskId, TaskInput, TaskNotFound, ThreadTextLimit,
   type ChatQueueChange, type ImproveTaskChange, type Task, type TitleChange,
 } from "../api"
+import { isClosedIdea } from "../ideas-contract"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
 import { ChatPreferences, defaultChatPreferences, sameChatShortcut } from "./chat-preferences"
 import { executionSettingsDraft, FetchExecutionSettings, SaveExecutionSettings } from "./execution-settings"
@@ -15,6 +16,7 @@ import {
   ChangeImproveInput, ChangeImproveTask, ControlImprovement, CreateImproveChat, FetchImproveUsage, FetchImprovements, improveActiveChat,
   QueueImprovement, queuedImprovements, ReorderImprovements, RetryImprovement,
 } from "./improve"
+import { currentIdea, ideaPrompt, initialIdeas, loadIdeas, startIdeaEditor, submitIdea } from "./ideas"
 import { Draft, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
 import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
@@ -176,6 +178,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0, chatUsageVersion: 0,
     settings: initialSettings,
+    ideas: initialIdeas,
     settingsSection: "all",
     providerUsage: { data: null, loading: true, failed: false },
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
@@ -531,8 +534,74 @@ export const update = (model: Model, message: Message) =>
       if (model.execution.busy || model.execution.data === null || !Schema.is(ExecutionSettings)(candidate)) return { model }
       return { model: { ...model, execution: { ...model.execution, busy: true, error: null } }, commands: [SaveExecutionSettings(candidate)] }
     },
+    RefreshIdeas: () => model.projects.data === null ? refreshProjects(model) : loadIdeas(model),
+    SelectedIdeasProject: ({ name }) => model.ideas.editor !== null || model.ideas.saving
+      || !model.projects.data?.projects.some((project) => project.name === name) ? { model } : loadIdeas(model, name),
+    ReceivedIdeas: ({ data, version }) => {
+      if (version !== model.ideas.version) return { model }
+      const selected = data.ideas.some(({ id }) => id === model.ideas.selected) ? model.ideas.selected : null
+      return { model: { ...model, ideas: { ...model.ideas, data, selected, loading: false, error: null } } }
+    },
+    FailedIdeas: ({ error, version }) => version !== model.ideas.version ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, loading: false, saving: false, error } },
+    }),
+    ChangedIdeaSearch: ({ query }) => ({ model: { ...model, ideas: { ...model.ideas, query } } }),
+    SelectedIdea: ({ id }) => model.ideas.editor !== null || !model.ideas.data?.ideas.some((idea) => idea.id === id) ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, selected: id } },
+    }),
+    ClearedIdeaSelection: () => model.ideas.editor !== null ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, selected: null } },
+    }),
+    StartedIdea: () => startIdeaEditor(model, "create"),
+    EditedIdea: () => startIdeaEditor(model, "edit", currentIdea(model.ideas)),
+    ClosedIdea: () => startIdeaEditor(model, "close", currentIdea(model.ideas)),
+    RevisedIdea: () => {
+      const idea = currentIdea(model.ideas)
+      return idea !== undefined && isClosedIdea(idea.status) ? startIdeaEditor(model, "create", idea) : { model }
+    },
+    CancelledIdeaEdit: () => model.ideas.saving ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, editor: null, error: null } },
+    }),
+    ChangedIdeaField: ({ field, text }) => model.ideas.editor === null || model.ideas.saving ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, editor: { ...model.ideas.editor, [field]: text }, error: null } },
+    }),
+    ChangedIdeaOpenStatus: ({ status }) => model.ideas.editor?.action !== "edit" || model.ideas.saving ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, editor: { ...model.ideas.editor, openStatus: status } } },
+    }),
+    ChangedIdeaClosedStatus: ({ status }) => model.ideas.editor?.action !== "close" || model.ideas.saving ? { model } : ({
+      model: { ...model, ideas: { ...model.ideas, editor: { ...model.ideas.editor, closedStatus: status } } },
+    }),
+    SubmittedIdea: () => submitIdea(model),
+    SavedIdea: ({ idea, version }) => {
+      const { ideas } = model
+      if (version !== ideas.version || ideas.data === null) return { model }
+      return loadIdeas({ ...model, ideas: {
+        ...ideas, editor: null, saving: false, error: null, selected: idea.id, query: "",
+        data: { ...ideas.data, ideas: [idea, ...ideas.data.ideas.filter(({ id }) => id !== idea.id)].sort((a, b) => b.id - a.id) },
+      } })
+    },
+    StartedIdeaTask: () => {
+      if (!canLeaveTask(model)) return unsavedTask(model)
+      const { ideas, newThread } = model
+      const idea = currentIdea(ideas)
+      if (ideas.data === null || ideas.loading || ideas.editor !== null || idea === undefined) return { model }
+      return ensureSetupData({
+        ...navigateToPage(model, "new"), thread: null, draft: null, error: null,
+        newThread: { ...newThread, source: null, projectName: ideas.projectName, requestId: null, error: null,
+          idea: { id: idea.id, title: idea.title, file: idea.file, description: idea.description,
+            projectName: ideas.projectName, directory: ideas.data.project.directory },
+        },
+      })
+    },
+    DetachedIdea: () => model.newThread.saving ? { model } : ({
+      model: { ...model, newThread: { ...model.newThread, idea: null, requestId: null, error: null } },
+    }),
     RefreshProjectSettings: () => refreshProjects(model),
-    ReceivedProjects: ({ data }) => checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } }),
+    ReceivedProjects: ({ data }) => {
+      const next = checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } })
+      const board = loadIdeas(next.model)
+      return { model: board.model, commands: [...("commands" in next ? next.commands : []), ...board.commands] }
+    },
     FailedProjectSettings: ({ error }) => ({
       model: { ...model, projects: { ...model.projects, loading: false, saving: false, error } },
     }),
@@ -558,11 +627,11 @@ export const update = (model: Model, message: Message) =>
       model: { ...model, projects: { ...model.projects, saving: true, error: null } },
       commands: [SaveProject({ name, path: null })],
     },
-    SavedProjectSettings: ({ data }) => ({
-      model: { ...model, projects: { ...model.projects, data, saving: false, error: null, name: "", path: "" } },
+    SavedProjectSettings: ({ data }) => loadIdeas({
+      ...model, projects: { ...model.projects, data, saving: false, error: null, name: "", path: "" },
     }),
     SelectedThreadProject: ({ name }) => {
-      if (model.newThread.saving) return { model }
+      if (model.newThread.saving || model.newThread.idea !== null) return { model }
       const remember = name !== null && model.newThread.source === null
       return {
         model: {
@@ -615,6 +684,7 @@ export const update = (model: Model, message: Message) =>
       }
       if (page === "settings") return ensureSettingsPageData(next)
       if (page === "new") return ensureSetupData(next)
+      if (page === "ideas") return next.projects.data === null ? refreshProjects(next) : loadIdeas(next)
       if (page === "tasks") {
         const activity = next.taskList.loadState === "failed" ? refreshChatActivity(next) : { model: next, commands: [] }
         return next.loadState === "failed" ? {
@@ -1036,13 +1106,14 @@ export const update = (model: Model, message: Message) =>
     }),
     SubmittedNewThread: () => {
       const { newThread } = model
-      if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(newThread.text)
+      const text = ideaPrompt(newThread)
+      if (hasActiveTaskAction(model) || model.loadState === "loading" || model.settings.busy || !canSubmitText(text)
         || !composerModelAvailable(model.settings, "new", newThread.model) || !canStartInProject(model)) return { model }
-      const { text, source, requestId, mode, override } = newThread
+      const { source, idea, requestId, mode, override } = newThread
       return {
         model: { ...model, newThread: { ...newThread, saving: true, error: null } },
         commands: [CreateThread({
-          text, source, requestId, mode, override,
+          text, source, requestId, mode, override, expectedProjectDirectory: idea?.directory ?? null,
           model: effectiveComposerModel(model.settings, "new", newThread.model), projectName: selectedThreadProject(model),
         })],
       }

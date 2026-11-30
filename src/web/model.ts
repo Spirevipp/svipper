@@ -2,9 +2,10 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ProviderTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ProviderTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, IdeasBoard, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   ImproveInputAction, ImproveTask, ImproveTaskChange, ImproveWorkspace, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
+import { Idea, IdeaClosedStatus, IdeaId, IdeaOpenStatus } from "../ideas-contract"
 import { ChatPreferences, ChatShortcutRole } from "./chat-preferences"
 import { SettingsMessage, SettingsModel } from "./settings-model"
 
@@ -28,7 +29,7 @@ export const ThemePreferences = Schema.Struct({
   themes: Schema.Struct({ light: ThemeName, dark: ThemeName }),
 })
 export type ThemePreferences = typeof ThemePreferences.Type
-export const Page = Schema.Literals(["new", "tasks", "graph", "improve", "settings"])
+export const Page = Schema.Literals(["new", "ideas", "tasks", "graph", "improve", "settings"])
 export const SettingsSection = Schema.Literals(["all", "connections", "models", "execution", "keybinds", "appearance", "projects"])
 const LoadState = Schema.Literals(["loading", "ready", "failed"])
 const UsageState = Schema.Struct({ open: Schema.Boolean, data: Schema.NullOr(ChatUsage), loading: Schema.Boolean, failed: Schema.Boolean })
@@ -75,6 +76,28 @@ const ThreadState = Schema.Struct({
   error: Schema.NullOr(Schema.String),
 })
 
+const IdeaAttachment = Schema.Struct({
+  id: IdeaId, title: Schema.String, file: Schema.String, description: Schema.String,
+  projectName: Schema.NullOr(ProjectName), directory: ProjectTarget.fields.directory,
+})
+export type IdeaAttachment = typeof IdeaAttachment.Type
+
+export const IdeaEditor = Schema.Struct({
+  action: Schema.Literals(["create", "edit", "close"]),
+  original: Schema.NullOr(Idea),
+  title: Schema.String, description: Schema.String, assignee: Schema.String, related: Schema.String,
+  person: Schema.String, outcome: Schema.String, openStatus: IdeaOpenStatus, closedStatus: IdeaClosedStatus,
+})
+export type IdeaEditor = typeof IdeaEditor.Type
+const IdeaEditorTextField = Schema.Literals(["title", "description", "assignee", "related", "person", "outcome"])
+
+const IdeasState = Schema.Struct({
+  projectName: Schema.NullOr(ProjectName), data: Schema.NullOr(IdeasBoard),
+  selected: Schema.NullOr(IdeaId), query: Schema.String, editor: Schema.NullOr(IdeaEditor),
+  loading: Schema.Boolean, saving: Schema.Boolean, error: Schema.NullOr(Schema.String), version: Schema.Int,
+})
+export type IdeasState = typeof IdeasState.Type
+
 const NewThreadState = Schema.Struct({
   model: ChatModel,
   mode: ChatMode,
@@ -82,6 +105,7 @@ const NewThreadState = Schema.Struct({
   text: Schema.String,
   projectName: Schema.NullOr(ProjectName),
   source: NewThread.fields.source,
+  idea: Schema.NullOr(IdeaAttachment),
   requestId: Schema.NullOr(TaskId),
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
@@ -133,6 +157,7 @@ export const Model = Schema.Struct({
   page: Page,
   pageEntrance: Schema.Literals(["initial", "left", "right"]),
   improve: ImproveModel,
+  ideas: IdeasState,
   settings: SettingsModel,
   settingsSection: SettingsSection,
   providerUsage: Schema.Struct({
@@ -211,6 +236,25 @@ export const Message = defineMessageUnion({
   SelectedChatMode: { target: Schema.Literals(["new", "chat"]), mode: ChatMode },
   ToggledChatOverride: { target: Schema.Literals(["new", "chat"]) },
   SelectedPage: { page: Page },
+  RefreshIdeas: {},
+  SelectedIdeasProject: { name: ProjectName },
+  ReceivedIdeas: { data: IdeasBoard, version: Schema.Int },
+  FailedIdeas: { error: Schema.String, version: Schema.Int },
+  ChangedIdeaSearch: { query: Schema.String },
+  SelectedIdea: { id: IdeaId },
+  ClearedIdeaSelection: {},
+  StartedIdea: {},
+  EditedIdea: {},
+  ClosedIdea: {},
+  RevisedIdea: {},
+  CancelledIdeaEdit: {},
+  ChangedIdeaField: { field: IdeaEditorTextField, text: Schema.String },
+  ChangedIdeaOpenStatus: { status: IdeaOpenStatus },
+  ChangedIdeaClosedStatus: { status: IdeaClosedStatus },
+  SubmittedIdea: {},
+  SavedIdea: { idea: Idea, version: Schema.Int },
+  StartedIdeaTask: {},
+  DetachedIdea: {},
   RefreshProjectSettings: {},
   ReceivedProjects: { data: ProjectSettings },
   FailedProjectSettings: { error: Schema.String },

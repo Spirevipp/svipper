@@ -108,6 +108,7 @@ type Composer = {
   readonly onSubmit: Message
   readonly busy: boolean
   readonly inputDisabled?: boolean
+  readonly allowEmpty?: boolean
   readonly submitDisabled?: boolean
   readonly beforeInput?: readonly Html[]
   readonly feedback?: readonly Html[]
@@ -120,7 +121,7 @@ export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html 
   const alternateSubmit = delivery === undefined ? undefined
     : composer.onAlternateSubmit ?? Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })
   const disabled = composer.busy || composer.submitDisabled === true || composer.settings.busy
-    || composer.text.trim() === "" || composer.text.trim().length > ThreadTextLimit
+    || (composer.text.trim() === "" && !composer.allowEmpty) || composer.text.trim().length > ThreadTextLimit
     || !composerModelAvailable(composer.settings, composer.target, composer.selection)
   return h.form([
     h.Class(`chat-composer chat-composer--${composer.target}`), h.OnSubmit(composer.onSubmit),
@@ -129,7 +130,7 @@ export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html 
     h.textarea([
       h.Class("task-field__control task-field__control--multiline chat-composer__input"),
       h.AriaLabel(composer.label), h.Placeholder(composer.placeholder), h.Rows(composer.rows), h.Maxlength(ThreadTextLimit),
-      h.Value(composer.text), h.Required(true), h.Disabled(composer.busy || composer.inputDisabled === true), h.OnInput(composer.onInput),
+      h.Value(composer.text), h.Required(!composer.allowEmpty), h.Disabled(composer.busy || composer.inputDisabled === true), h.OnInput(composer.onInput),
       ...(delivery === undefined || alternateSubmit === undefined ? [] : [h.OnKeyDownPreventDefault((key, modifiers) => {
         if (disabled) return Option.none()
         const chord = shortcutFromKey(key, modifiers)
@@ -156,7 +157,7 @@ export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html 
 }
 
 type NewConversation = Pick<Composer, "settings" | "selection" | "text" | "busy" | "submitLabel" | "onInput" | "onSubmit"
-  | "submitDisabled" | "beforeInput" | "feedback"> & {
+  | "submitDisabled" | "beforeInput" | "feedback" | "allowEmpty"> & {
   readonly target: "new" | "improve"
   readonly title: string
   readonly error: string | null
@@ -167,7 +168,8 @@ export const newConversationForm = ({ title, error, feedback, ...composer }: New
   return h.section([h.Key(headingId), h.Class("panel new-conversation"), h.AriaLabelledBy(headingId)], [
     h.div([h.Class("panel__heading")], [h.h2([h.Id(headingId), h.Class("panel__title")], [title])]),
     chatComposer({
-      ...composer, label: "Prompt", placeholder: "What would you like to do?", rows: 7,
+      ...composer, label: composer.allowEmpty ? "Additional instructions" : "Prompt",
+      placeholder: composer.allowEmpty ? "Add instructions (optional)" : "What would you like to do?", rows: 7,
       submitLabel: composer.busy ? "Queuing…" : composer.submitLabel,
       feedback: [
         ...(feedback ?? []),

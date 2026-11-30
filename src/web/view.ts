@@ -5,6 +5,7 @@ import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./gra
 import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
+import { ideasView } from "./ideas-view"
 import { improveView } from "./improve-view"
 import { hoverDropdown } from "./hover-dropdown"
 import { Message, Page, type Draft, type Model } from "./model"
@@ -301,6 +302,10 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const pages = {
   new: { label: "New", icon: "M12 5v14M5 12h14" },
+  ideas: {
+    label: "Ideas",
+    icon: "M9 18h6m-5 3h4m-5-5c0-2-3-3-3-7a6 6 0 1 1 12 0c0 4-3 5-3 7M2 8h1m18 0h1",
+  },
   tasks: {
     label: "Tasks",
     icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 8h18m-9 0v12m-5-8h1m-1 4h1m8-4h1",
@@ -323,6 +328,7 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
     case "graph": return taskGraphView(model, h)
     case "new": return newThreadView(model, h)
+    case "ideas": return ideasView(model, h)
     case "tasks": return tasksView(model, model.draft === null ? null : taskEditor(model, model.draft, h), h)
     case "improve": return improveView(model, h)
     case "settings": return settingsView(model, h)

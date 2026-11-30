@@ -77,6 +77,32 @@ Choose a project in **New**. With one configured folder, Svipper selects it auto
 
 On first run, or from **Settings → Start setup**, connect an OpenCode provider, choose model defaults, and add project folders. Finish setup to start a task. To integrate Svipper into your project, describe the layout you want and use **Draft Improve request** to review an editable request in Improve before queueing it. The draft shows the attached project directory. Queueing the request runs Improve from the Svipper source and grants the OpenCode session access to that project folder.
 
+### Ideas
+
+Use **Ideas** to track proposals, assign work, and record outcomes for a project. The board uses the same project folders as **New**. When no project is configured, Svipper uses its source folder. Each board consists of Markdown files in that project's `ideas/` directory. Commit those files with the project to share them with others.
+
+Svipper creates numbered files such as `ideas/0042.md`. Each has YAML front matter containing a title, status, creator, UTC creation and update timestamps, optional assignee, and references. The rest of the file is the Markdown description. For example:
+
+```markdown
+---
+title: "Resume interrupted imports"
+status: in_progress
+createdBy: "Maya"
+assignee: "Noah"
+createdAt: "2026-11-30T13:00:00.000Z"
+updatedAt: "2026-11-30T14:00:00.000Z"
+related: [17]
+---
+
+Record a checkpoint before each batch so an interrupted import can resume.
+```
+
+Open status values are `proposed` and `in_progress`. Closing uses `implemented`, `rejected`, or `superseded`, adds `closedAt` and `closedBy`, and can include an `outcome` note. When editing files by hand, preserve closed files and update `updatedAt` on open edits. Keep Ideas in the folder after closing so their numbers and references stay valid. To change a closed Idea, use **Create revision** to start a new proposal with a `revises` reference. The board shows backlinks automatically. **Refresh** picks up changes from an editor or Git.
+
+Each project allocates the next number from its own files. Two branches can allocate the same number. Before merging, renumber one of the new files and update incoming references to it. A separate checkout gives a test instance its own board when it points to that checkout. The local `ideas-index.sqlite` file is a rebuildable cache under Svipper's state directory. If an interrupted save leaves `ideas/.svipper-write-lock` behind, remove that directory after stopping instances using that project.
+
+**Create Task** opens **New** with the Idea's project selected and a snapshot of the description and file path attached. Review the attachment and add instructions before queueing. The task and its agent chats stay local.
+
 ### Add a project tab
 
 1. Add a page ID to `Page` in `src/web/model.ts`. Its position in the list determines the tab order.

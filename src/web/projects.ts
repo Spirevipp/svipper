@@ -38,7 +38,8 @@ export const SaveProject = Command.define("SaveProject", {
 
 export const selectedThreadProject = (model: Model) => {
   const projects = model.projects.data?.projects ?? []
-  const { projectName, source } = model.newThread
+  const { projectName, source, idea } = model.newThread
+  if (idea !== null) return idea.projectName
   if (projectName !== null && projects.some(({ name }) => name === projectName)) return projectName
   if (source !== null) return null
   const preferred = projects.find(({ name, available }) => available && name === model.projects.preferred)
@@ -47,7 +48,11 @@ export const selectedThreadProject = (model: Model) => {
 
 export const canStartInProject = (model: Model) => {
   if (model.projects.data === null) return false
-  const { projects } = model.projects.data
+  const { projects, sourceDir } = model.projects.data
+  const { idea } = model.newThread
+  if (idea !== null) return idea.projectName === null
+    ? projects.length === 0 && sourceDir === idea.directory
+    : projects.some(({ name, directory, available }) => name === idea.projectName && directory === idea.directory && available)
   const selected = selectedThreadProject(model)
   return selected === null ? model.newThread.source !== null || projects.length === 0
     : projects.some(({ name, available }) => name === selected && available)

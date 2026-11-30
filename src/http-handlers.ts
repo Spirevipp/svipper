@@ -1,12 +1,15 @@
 import { Effect, Layer } from "effect"
+import { join } from "node:path"
 import { HttpServerRequest } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
-import { Api, InvalidOpenCodeSelection, type OpenCodeModel } from "./api"
+import { Api, InvalidOpenCodeSelection, ProjectError, type OpenCodeModel } from "./api"
 import { ChatUsageReader } from "./chat-usage"
 import { TokenUsageStore } from "./token-usage"
 import { Database, mapStorageError } from "./db"
 import { readExecutionSettings, saveExecutionSettings } from "./execution-settings"
+import { ideaFiles } from "./ideas"
+import { IdeaError } from "./ideas-contract"
 import { Projects } from "./projects"
 import {
   AgentQueue, ImprovementStore, OpenCodeDefaultsStore, OpenCodeSettingsService, ProviderSettingsStore, StorageStatus, TaskStore, type StorageError,
@@ -241,5 +244,28 @@ const ProjectHandlers = HttpApiBuilder.group(Api, "projects", (handlers) =>
       .handle("save", ({ payload }) => requireLocalRequest.pipe(Effect.andThen(projects.save(payload))))
   }),
 )
+
+const ideaOperation = <A>(operation: () => Promise<A>) => Effect.tryPromise({
+  try: operation,
+  catch: (error) => error,
+}).pipe(Effect.catch((error): Effect.Effect<never, IdeaError | HttpApiError.ServiceUnavailable> =>
+  error instanceof IdeaError ? Effect.fail(error) : storageUnavailable("Ideas file operation failed", error)))
+
+export const ideaHandlers = (stateDir: string) =>
+  HttpApiBuilder.group(Api, "ideas", (handlers) => Effect.gen(function*() {
+    const projects = yield* Projects
+    const files = ideaFiles(join(stateDir, "ideas-index.sqlite"))
+    return handlers
+      .handle("list", ({ query }) => requireLocalRequest.pipe(Effect.andThen(Effect.gen(function*() {
+        const project = yield* projects.resolve(query.projectName)
+        const { ideas, issues } = yield* ideaOperation(() => files.scan(project.directory))
+        return { project, ideas, issues }
+      }))))
+      .handle("change", ({ query, payload }) => requireLocalRequest.pipe(Effect.andThen(Effect.gen(function*() {
+        const project = yield* projects.resolve(query.projectName)
+        if (project.directory !== payload.directory) return yield* new ProjectError({ message: "The project folder changed. Refresh the Ideas board." })
+        return yield* ideaOperation(() => files.change(project.directory, payload.change))
+      }))))
+  }))
 
 export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers, ProjectHandlers, ExecutionHandlers, ChatUsageHandlers)

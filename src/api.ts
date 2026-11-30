@@ -1,6 +1,8 @@
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiError, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 
+import { Idea, IdeaChange, IdeaError, IdeaIssue } from "./ideas-contract"
+
 export const DatabaseStatus = Schema.Struct({ version: Schema.String })
 
 export const TaskId = Schema.String.check(Schema.isUUID(4))
@@ -24,6 +26,11 @@ export type ProjectSettings = typeof ProjectSettings.Type
 export const ProjectEdit = Schema.Struct({ name: ProjectName, path: Schema.NullOr(ProjectPath) })
 export type ProjectEdit = typeof ProjectEdit.Type
 export class ProjectError extends Schema.TaggedError<ProjectError>()("ProjectError", { message: Schema.String }, { httpApiStatus: 422 }) {}
+
+export const IdeasBoard = Schema.Struct({
+  project: ProjectTarget, ideas: Schema.Array(Idea), issues: Schema.Array(IdeaIssue),
+})
+export type IdeasBoard = typeof IdeasBoard.Type
 
 export const Title = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(160))
 export const SavedTaskSummary = Schema.Struct({
@@ -94,6 +101,7 @@ export const NewThread = Schema.Struct({
   ...ThreadMessageInput.fields,
   model: Schema.optionalKey(ChatModel),
   projectName: Schema.optionalKey(ProjectName),
+  expectedProjectDirectory: Schema.optionalKey(ProjectPath),
   source: Schema.NullOr(Schema.Struct({ id: TaskId, relation: ThreadRelation })),
 })
 export type NewThread = typeof NewThread.Type
@@ -457,6 +465,18 @@ export const Api = HttpApi.make("Svipper").add(
     HttpApiEndpoint.get("read", "/api/projects", { success: ProjectSettings, error: [...SettingsErrors, ProjectError] }),
     HttpApiEndpoint.put("save", "/api/projects", {
       headers: SettingsIntent, payload: ProjectEdit, success: ProjectSettings, error: [...SettingsErrors, ProjectError],
+    }),
+  ),
+  HttpApiGroup.make("ideas").add(
+    HttpApiEndpoint.get("list", "/api/ideas", {
+      query: { projectName: Schema.optionalKey(ProjectName) },
+      success: IdeasBoard, error: [...SettingsErrors, ProjectError, IdeaError],
+    }),
+    HttpApiEndpoint.post("change", "/api/ideas", {
+      query: { projectName: Schema.optionalKey(ProjectName) },
+      headers: { "x-svipper-intent": Schema.Literal("ideas") },
+      payload: Schema.Struct({ directory: ProjectPath, change: IdeaChange }),
+      success: Idea, error: [...SettingsErrors, ProjectError, IdeaError],
     }),
   ),
   HttpApiGroup.make("chatUsage").add(

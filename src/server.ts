@@ -10,7 +10,7 @@ import { chatTurnStoreLayer } from "./chat-turn-store"
 import { chatUsageLayer } from "./chat-usage"
 import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
-import { httpHandlers } from "./http-handlers"
+import { httpHandlers, ideaHandlers } from "./http-handlers"
 import { improvementStoreLayer } from "./improvements"
 import { readInstanceConfig } from "./instance-config"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
@@ -50,7 +50,7 @@ const program = Effect.gen(function*() {
     Effect.forkScoped(runChatWorker(root, stateDir)), Effect.forkScoped(runMetadataWorker(root, "tasks")),
   ])).pipe(Layer.provide([stores, openCode]))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
-    Layer.provide(httpHandlers),
+    Layer.provide([httpHandlers, ideaHandlers(stateDir)]),
     Layer.provide([stores, settings, chatUsage, chats, projectsLayer(root)]),
   )
   const routes = development ? api : Layer.merge(api, HttpStaticServer.layer({ root: dist }))

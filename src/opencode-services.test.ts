@@ -644,7 +644,8 @@ test("task chats keep their project directory after config changes and follow-up
       const tasks = yield* TaskStore
       const projects = yield* Projects
       const { task } = yield* tasks.createThread({
-        requestId: crypto.randomUUID(), text: "Inspect the project", source: null, projectName: "Product",
+        requestId: crypto.randomUUID(), text: "Idea #0001: Inspect the project", source: null,
+        projectName: "Product", expectedProjectDirectory: originalPath,
       }, projects.resolve)
       assert.deepEqual(task.project, { name: "Product", directory: originalPath })
       yield* processNextMetadata(appRoot, "tasks")
@@ -652,6 +653,13 @@ test("task chats keep their project directory after config changes and follow-up
 
       yield* fs.writeFileString(config, '{"projects":{"Product":"replacement"}}')
       assert.equal((yield* projects.resolve("Product")).directory, yield* fs.realPath(replacement))
+      const mismatchedId = crypto.randomUUID()
+      const mismatch = yield* Effect.flip(tasks.createThread({
+        requestId: mismatchedId, text: "Follow up on Idea #0001", source: null,
+        projectName: "Product", expectedProjectDirectory: originalPath,
+      }, projects.resolve))
+      assert.equal(mismatch._tag, "ProjectError")
+      assert.ok(!(yield* tasks.list).some(({ id }) => id === mismatchedId))
       yield* tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text: "Continue in the same location" })
       yield* processNextChatTurn(appRoot)
       assert.deepEqual(opens, [appRoot, originalPath, originalPath])

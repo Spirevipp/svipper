@@ -1,11 +1,13 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import { ChatMode, ThreadRelation, type Task, type TaskChat } from "../api"
+import { ChatMode, ThreadRelation, ThreadTextLimit, type Task, type TaskChat } from "../api"
+import { ideaNumber } from "../ideas-contract"
 import { chatComposer, effectiveComposerModel, newConversationForm } from "./chat-composer"
 import { chatDeliveryLabels } from "./chat-preferences"
 import { chatQueueView } from "./chat-queue-view"
 import { chatHistory, chatTabs } from "./chat-thread"
 import { chatUsageView } from "./chat-usage-view"
+import { ideaPrompt } from "./ideas"
 import { Message, type Model } from "./model"
 import { canStartInProject, selectedThreadProject } from "./projects"
 import { searchSelect } from "./search-select"
@@ -46,7 +48,8 @@ export const chatLabel = (chat: TaskChat, index: number, task: Task) =>
   chat.title ?? (chat.id === task.id ? task.title : `Chat ${index + 1}`)
 
 export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const { text, source, saving, error } = model.newThread
+  const { text, source, saving, error, idea } = model.newThread
+  const tooLong = idea !== null && ideaPrompt(model.newThread).length > ThreadTextLimit
   const sourceTask = source === null ? undefined : model.tasks.find(({ id }) => id === source.id)
   const projects = model.projects.data?.projects ?? []
   const projectName = selectedThreadProject(model)
@@ -57,7 +60,8 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
     newConversationForm({
       target: "new", title: source === null ? "New task" : "New follow-up",
       settings: model.settings, selection: model.newThread.model, text, busy: saving, error,
-      submitDisabled: model.loadState === "loading" || !canStartInProject(model),
+      submitDisabled: model.loadState === "loading" || tooLong || !canStartInProject(model),
+      allowEmpty: idea !== null,
       submitLabel: source === null ? "Queue chat" : "Queue follow-up",
       onInput: (text) => Message.ChangedThreadPrompt({ text }), onSubmit: Message.SubmittedNewThread(),
       beforeInput: [
@@ -66,7 +70,7 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.div([h.Class("task-field")], [
             h.span([], ["Project"]),
             searchSelect({
-              id: "new-thread-project", label: "Project", value: projectName ?? "", disabled: saving,
+              id: "new-thread-project", label: "Project", value: projectName ?? "", disabled: saving || idea !== null,
               options: [
                 ...(source === null ? [{ value: "", label: "Choose a project", disabled: true }] : [
                   { value: "", label: `Inherit · ${sourceTask?.project?.name ?? "Svipper"}` },
@@ -77,6 +81,16 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
             }, h),
           ]),
         ]),
+        ...(idea === null ? [] : [h.details([h.Class("new-thread__idea")], [
+          h.summary([], [`Idea #${ideaNumber(idea.id)} · ${idea.title}`]),
+          h.div([h.Class("new-thread__idea-body")], [
+            h.code([], [idea.file]),
+            h.button([
+              h.Class("button button--compact"), h.Type("button"), h.Disabled(saving), h.OnClick(Message.DetachedIdea()),
+            ], ["Remove Idea"]),
+            ...(idea.description === "" ? [] : [h.pre([], [idea.description])]),
+          ]),
+        ])]),
         ...(source === null ? [] : [
         h.div([h.Class("new-thread__source")], [
           h.p([h.Class("new-thread__source-title")], [h.strong([], ["Follow-up to "]), sourceTask?.title ?? "Unavailable task"]),
@@ -98,6 +112,12 @@ export const newThreadView = (model: Model, h: HtmlBuilder<Message>): Html => {
         ]),
       ],
       feedback: [
+        ...(tooLong ? [h.p([h.Class("workspace__error"), h.Role("alert")], [
+          `The Idea and instructions together must fit in ${ThreadTextLimit.toLocaleString()} characters.`,
+        ])] : []),
+        ...(idea !== null && model.projects.data !== null && !canStartInProject(model) ? [h.p([h.Class("workspace__error"), h.Role("alert")], [
+          "This Idea’s project folder has changed or is unavailable. Return to Ideas and attach it again.",
+        ])] : []),
         ...(model.projects.data === null && model.projects.error !== null ? [
           h.div([h.Class("workspace__error"), h.Role("alert")], [
             h.span([], [model.projects.error]),
