@@ -7,6 +7,7 @@ import {
   type ChatDelivery, type ChatGptAuthorization, type ChatGptStatus, type ChatUsage, type CredentialImportResult,
   type ModelContextLimits, type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
+import { chatGptAccountEmails } from "./chatgpt-account"
 import type { ImportableCredential } from "./opencode-credential-import"
 import { projectPermissionResource } from "./projects"
 import type { UsageConnection } from "./schema"
@@ -113,6 +114,7 @@ const splitConnections = ({ id, connections }: SdkIntegration) => {
 
 const connectionStatus = (
   connections: SdkIntegration["connections"], active: SdkIntegration["connections"][number] | undefined,
+  emails?: ReadonlyMap<string, string>,
 ): OpenCodeProvider["connection"] => ({
   connected: connections.some((connection) => connection.status === undefined),
   needsAuth: connections.some((connection) => connection.status !== undefined),
@@ -121,6 +123,7 @@ const connectionStatus = (
   ...(active === undefined || !connections.includes(active) ? {} : { activeMethod: active.type === "env" ? "env" as const : active.method }),
   accounts: connections.flatMap((connection) => connection.type === "credential" ? [{
     id: connection.id, label: connection.label, active: connection === active, needsAuth: connection.status !== undefined, method: connection.method,
+    ...(emails?.has(connection.id) ? { email: emails.get(connection.id) } : {}),
   }] : []),
 })
 
@@ -310,7 +313,7 @@ const chatSession = (client: OpenCode.Interface, sessionID: string, trackUsage: 
 
 })
 
-const locationClient = (client: OpenCode.Interface, directory: string, trackUsage: TrackUsage): OpenCodeLocation => {
+const locationClient = (client: OpenCode.Interface, directory: string, databasePath: string, trackUsage: TrackUsage): OpenCodeLocation => {
   const location = { directory }
   const integrations = sdk((signal) => client.integration.list({ location }, { signal }))
   const ready = Effect.gen(function*() {
@@ -387,7 +390,8 @@ const locationClient = (client: OpenCode.Interface, directory: string, trackUsag
           acceptsKey: methods.some((method) => method.type === "key" && Object.keys(method.form ?? {}).length === 0),
           connection: connectionStatus(provider, active),
           subscription: subscriptionAvailable || subscriptions.length > 0
-            ? { available: subscriptionAvailable, ...connectionStatus(subscriptions, active) } : null,
+            ? { available: subscriptionAvailable, ...connectionStatus(subscriptions, active,
+              subscriptions.length ? chatGptAccountEmails(databasePath) : undefined) } : null,
         }
       })),
     ),
@@ -523,9 +527,9 @@ export const openCodeHostLayer = (stateDir: string, recoverUsage = false) => Lay
             ),
           ).pipe(Effect.provideService(Scope.Scope, runScope))
         }).pipe(Effect.catch(() => Effect.logWarning("Could not start recording OpenCode token usage")))
-        return locationClient(client, directory, trackUsage)
+        return locationClient(client, directory, database.path, trackUsage)
       }),
-      shared: (directory) => shared.pipe(Effect.map((client) => locationClient(client, directory, () => Effect.void))),
+      shared: (directory) => shared.pipe(Effect.map((client) => locationClient(client, directory, database.path, () => Effect.void))),
     })
   }),
 )

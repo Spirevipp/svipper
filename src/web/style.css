@@ -1314,6 +1314,7 @@
 .connection-card__error, .connection-card__hint { margin: 0; font-size: 0.8rem; }
 .connection-card__error { color: var(--error-text); }
 .connection-card__hint { color: var(--muted); }
+.connection-card__identity { overflow-wrap: anywhere; }
 .connection-card__description { margin: 0; font-size: 0.85rem; }
 
 .connections--picker {

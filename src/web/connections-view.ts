@@ -75,7 +75,13 @@ const methodSwitch = (methods: readonly ConnectionMethod[], model: SettingsModel
 
 const accountChoice = ({ target, status }: ConnectionMethod, model: SettingsModel, h: HtmlBuilder<Message>): Html[] => {
   const { accounts } = status
-  if (accounts.length < 2) return []
+  if (accounts.length < 2) {
+    const account = accounts[0]
+    if (target.kind !== "subscription" || !account) return []
+    return [h.p([h.Class("connection-card__hint connection-card__identity")], [
+      account.email ? `ChatGPT account · ${account.email}` : "Account email unavailable",
+    ])]
+  }
   const active = accounts.find((account) => account.active)?.id ?? ""
   return [h.label([h.Class("task-field")], [
     h.span([], [target.kind === "subscription" ? "Subscription account" : "Account to use"]),
@@ -86,7 +92,7 @@ const accountChoice = ({ target, status }: ConnectionMethod, model: SettingsMode
       ...(active === "" ? [h.option([h.Value(""), h.Disabled(true), h.Selected(true)], ["Choose an account"])] : []),
       ...accounts.map((account) => h.option([
         h.Key(account.id), h.Value(account.id), h.Selected(account.active), h.Disabled(account.needsAuth),
-      ], [account.needsAuth ? `${account.label} (needs authentication)` : account.label])),
+      ], [`${account.email ?? account.label}${account.needsAuth ? " (needs authentication)" : ""}`])),
     ]),
   ])]
 }

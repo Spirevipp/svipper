@@ -326,6 +326,7 @@ const CredentialMethod = Schema.Literals(["key", "oauth", "external"])
 export const OpenCodeConnectionAccount = Schema.Struct({
   id: OpenCodeId,
   label: Schema.String,
+  email: Schema.optionalKey(Schema.String),
   active: Schema.Boolean,
   needsAuth: Schema.Boolean,
   method: Schema.optionalKey(CredentialMethod),
