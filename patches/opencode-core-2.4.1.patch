@@ -1,0 +1,69 @@
+diff --git a/dist/chunks/model-resolver-xf4kmdga.js b/dist/chunks/model-resolver-xf4kmdga.js
+--- a/dist/chunks/model-resolver-xf4kmdga.js
++++ b/dist/chunks/model-resolver-xf4kmdga.js
+@@ -106,6 +106,7 @@
+ var decodeMetadata = Schema.decodeUnknownOption(Schema.Struct({
+   clientID: Schema.String,
+   scopes: Schema.optional(Schema.Array(Schema.String)),
++  email: Schema.optional(Schema.String),
+   models: Schema.optional(Schema.Array(RemoteModel))
+ }));
+ var signIn = (app, savedClientID, storage) => ({
+@@ -173,8 +174,9 @@
+             return yield* Effect.fail(new Error("ChatGPT sign-in finished without token sharing. Sign in again and allow token sharing, or connect OpenAI with an API key."));
+           if (!tokens.id_token)
+             return yield* Effect.fail(new Error("ChatGPT sign-in did not return an ID token."));
+-          yield* verifyIDToken2(tokens.id_token, clientID, nonce);
+-          return credential(tokens, clientID);
++          const claims = yield* verifiedIdentityClaims(tokens.id_token, clientID, nonce);
++          const email = typeof claims.email === "string" && claims.email_verified !== false ? claims.email : undefined;
++          return credential(tokens, clientID, undefined, email);
+         }).pipe(Effect.tap(() => respond()), Effect.tapError((error) => respond(error instanceof Error ? error.message : "ChatGPT sign-in failed")), Effect.onInterrupt(() => Effect.sync(() => result.response?.destroy())));
+       }),
+       submit: submit2({
+@@ -325,7 +327,7 @@
+         resource
+       }).toString()
+     }, "This ChatGPT sign-in has expired or was revoked. Connect again.");
+-    return credential(tokens, metadata.clientID, metadata.scopes);
++    return credential(tokens, metadata.clientID, metadata.scopes, metadata.email);
+   });
+ }
+ function revoke2(value, app, url = revokeURL) {
+@@ -390,7 +392,10 @@
+     limit: { context: remote.context_window, output: previous.limit.output }
+   };
+ }
+-function verifyIDToken2(token, clientID, nonce, jwksURL = new URL(`${issuer}/.well-known/jwks.json`)) {
++function verifyIDToken2(token, clientID, nonce, jwksURL) {
++  return verifiedIdentityClaims(token, clientID, nonce, jwksURL).pipe(Effect.asVoid);
++}
++function verifiedIdentityClaims(token, clientID, nonce, jwksURL = new URL(`${issuer}/.well-known/jwks.json`)) {
+   return Effect.tryPromise({
+     try: async () => {
+       const { createRemoteJWKSet, jwtVerify } = await import("jose");
+@@ -404,6 +409,7 @@
+         throw new Error("ID token subject is missing");
+       if (payload.nonce !== nonce)
+         throw new Error("ID token nonce does not match this sign-in attempt");
++      return payload;
+     },
+     catch: (cause) => new Error("ChatGPT sign-in returned an invalid ID token.", { cause })
+   });
+@@ -421,14 +427,14 @@
+     catch: (cause) => cause
+   });
+ }
+-function credential(tokens, clientID, scopes) {
++function credential(tokens, clientID, scopes, email) {
+   return OAuth3.make({
+     type: "oauth",
+     methodID,
+     refresh: tokens.refresh_token,
+     access: tokens.access_token,
+     expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+-    metadata: { clientID, scopes: tokens.scope?.split(" ").filter(Boolean) ?? scopes ?? [] }
++    metadata: { clientID, scopes: tokens.scope?.split(" ").filter(Boolean) ?? scopes ?? [], ...email ? { email } : {} }
+   });
+ }
+ async function generatePKCE() {

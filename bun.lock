@@ -22,6 +22,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@opencode/core@2.4.1": "patches/opencode-core-2.4.1.patch",
+  },
   "packages": {
     "@ai-sdk/provider": ["@ai-sdk/provider@3.0.19", "", { "dependencies": { "json-schema": "^0.4.0" } }, "sha512-5lWq7zSfRaU5ylDESn3sDQjgGl2AI1vjZKO/6JY3aFW70ct4zcP1kN+ZUYOuTXr28fVsYbyu2YFhddLdIgQFZQ=="],
 

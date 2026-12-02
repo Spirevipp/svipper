@@ -20,7 +20,13 @@ test("returns only display email addresses for the matching ChatGPT sign-ins", a
     insert.run("invalid", "openai", JSON.stringify({ type: "oauth", access: access({ email: { private: true } }) }))
     insert.run("key", "openai", JSON.stringify({ type: "key", access: access(profile) }))
     insert.run("other", "another-provider", JSON.stringify({ type: "oauth", access: access(profile) }))
-    expect([...chatGptAccountEmails(path)]).toEqual([["first", "first@example.org"], ["second", "second@example.org"]])
+    const sharing = { type: "oauth", methodID: "chatgpt-token-sharing", access: access(profile) }
+    insert.run("browser", "openai", JSON.stringify({ ...sharing, metadata: { email: "browser@example.org" } }))
+    insert.run("prior-browser", "openai", JSON.stringify(sharing))
+    insert.run("invalid-browser", "openai", JSON.stringify({ ...sharing, metadata: { email: "invalid" } }))
+    expect(Object.fromEntries(chatGptAccountEmails(path))).toEqual({
+      first: "first@example.org", second: "second@example.org", browser: "browser@example.org",
+    })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

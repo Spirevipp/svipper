@@ -27,5 +27,8 @@
     "drizzle-kit": "1.0.0-rc.6",
     "typescript": "6.0.3",
     "vite": "8.3.8"
+  },
+  "patchedDependencies": {
+    "@opencode/core@2.4.1": "patches/opencode-core-2.4.1.patch"
   }
 }
