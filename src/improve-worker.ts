@@ -2,6 +2,7 @@ import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { Effect, Layer, Path } from "effect"
 import { SecureRandom } from "effect/crypto"
 
+import { CompletionNotification, notifyCompletion } from "./completion-notification"
 import { configuredDatabaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
 import { readInstanceConfig } from "./instance-config"
@@ -18,7 +19,11 @@ const program = Effect.gen(function*() {
   const root = path.resolve(import.meta.dir, "..")
   const { stateDir } = yield* readInstanceConfig(root)
   const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer, tokenUsageStoreLayer)
-    .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
+    .pipe(
+      Layer.provideMerge(configuredDatabaseLayer(root, stateDir)),
+      Layer.provide(Layer.succeed(CompletionNotification, notifyCompletion)),
+      Layer.provide(SecureRandom.layerWebCrypto),
+    )
   const args = Bun.argv.slice(2)
   const host = openCodeHostLayer(stateDir).pipe(Layer.provide(stores))
   const worker = improvementRunnerLayer(root).pipe(

@@ -9,6 +9,7 @@ import {
   ImprovementControlConflict, ImprovementOrderConflict, ImproveTaskConflict, ChatNotFound, TaskNotFound, ProjectError, cancelledImprovementDetail,
   type Improvement, type ImprovementAction, type ImprovementInput, type ImprovementOrder, type ImprovementOutcome, type ImproveTaskChange, type ImproveInputAction,
 } from "./api"
+import { CompletionNotification } from "./completion-notification"
 import { agentRuns, improveChats, improveTasks, improvements, metadataJobs } from "./schema"
 import { Database, mapStorageError } from "./db"
 import { queueMetadata, temporaryTitle } from "./metadata-store"
@@ -61,7 +62,7 @@ const changeTask = (db: EffectSQLiteBunDatabase, id: string, change: ImproveTask
       yield* tx.update(improveTasks).set({ complete: change.value }).where(eq(improveTasks.id, id))
     } else if (change.action === "new_chat") {
       const owned = yield* readChatTask(tx, change.chatId)
-      if (owned?.task.id === id) return yield* workspace(tx)
+      if (owned?.task.id === id) return { workspace: yield* workspace(tx), completed: false }
       if (owned !== undefined || task.complete) return yield* new ImproveTaskConflict({})
       const summaries = yield* tx.select({ chatId: improveChats.id, summary: improvements.detail })
         .from(improvements).innerJoin(improveChats, eq(improveChats.id, improvements.chatId))
@@ -80,7 +81,7 @@ const changeTask = (db: EffectSQLiteBunDatabase, id: string, change: ImproveTask
       if (owned?.task.id !== id) return yield* new ChatNotFound({ chatId })
       yield* tx.update(improveChats).set(change.action === "rename" ? { title: change.title } : { model: change.model }).where(eq(improveChats.id, chatId))
     }
-    return yield* workspace(tx)
+    return { workspace: yield* workspace(tx), completed: change.action === "complete" && change.value && !task.complete }
   }))
 
 const insertImprovement = Effect.fn("insertImprovement")(function*(
@@ -277,7 +278,7 @@ const finishImprovement = (
 ) => db.transaction((tx) => Effect.gen(function*() {
   const finishedAt = yield* Clock.currentTimeMillis
   const request = yield* readImprovements(tx).where(eq(improvements.id, id)).get()
-  if (request?.status !== "running") return false
+  if (request?.status !== "running") return null
   const result = outcome === "stopped" && request.control === "cancel"
     ? { outcome: "cancelled", detail: cancelledImprovementDetail } as const
     : { outcome, detail }
@@ -294,17 +295,21 @@ const finishImprovement = (
   }
   yield* tx.update(agentRuns).set({ status: "done" })
     .where(and(eq(agentRuns.id, id), eq(agentRuns.status, "running")))
-  return true
+  return result.outcome
 }))
 
 export const improvementStoreLayer = Layer.effect(ImprovementStore, Effect.gen(function*() {
   const db = yield* Database
+  const notify = yield* CompletionNotification
   const random = yield* SecureRandom.SecureRandom
   const newId = random.uuidV4()
   return ImprovementStore.of({
     list: mapStorageError(listImprovements(db)),
     workspace: mapStorageError(db.transaction(workspace)),
-    changeTask: (id, change) => mapStorageError(changeTask(db, id, change)),
+    changeTask: (id, change) => mapStorageError(changeTask(db, id, change)).pipe(
+      Effect.tap(({ completed }) => completed ? notify("An Improve task was marked complete.") : Effect.void),
+      Effect.map(({ workspace }) => workspace),
+    ),
     enqueue: (input, resolveProject) => mapStorageError(enqueueImprovement(db, input, resolveProject)),
     retry: (id) => mapStorageError(retryImprovement(db, id, newId)),
     control: (id, action) => mapStorageError(controlImprovement(db, id, action)),
@@ -314,6 +319,15 @@ export const improvementStoreLayer = Layer.effect(ImprovementStore, Effect.gen(f
     reorder: (order) => mapStorageError(reorderImprovements(db, order)),
     claim: mapStorageError(claimImprovement(db)),
     recordSession: (id, sessionId) => mapStorageError(recordImprovementSession(db, id, sessionId)),
-    finish: (id, outcome, detail, steered) => mapStorageError(finishImprovement(db, id, outcome, detail, steered)),
+    finish: (id, outcome, detail, steered) => mapStorageError(finishImprovement(db, id, outcome, detail, steered)).pipe(
+      Effect.tap((savedOutcome) => {
+        switch (savedOutcome) {
+          case "succeeded": return notify("An Improve reply is ready.")
+          case "failed": return notify("An Improve run needs attention.")
+          default: return Effect.void
+        }
+      }),
+      Effect.map((savedOutcome) => savedOutcome !== null),
+    ),
   })
 }))

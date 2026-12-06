@@ -9,6 +9,7 @@ import {
   type ThreadMessage, type ThreadMessageInput, type TitleChange,
 } from "./api"
 import { activeChatTurnStates, chatTurnOverride, interruptTaskChatTurns, queueOrder, taskChatIsRunning, unmetChatPrerequisites } from "./chat-turn-store"
+import { CompletionNotification } from "./completion-notification"
 import {
   keepManualTaskTitle, latestTaskMessage, openingMessage, pendingHandoffs, pendingMetadata, queueMetadata, readHandoffs, temporaryTitle,
 } from "./metadata-store"
@@ -394,11 +395,12 @@ const saveTask = (
     if (cycle !== undefined) return yield* new TaskConflict({ reason: "cycle" })
   }
 
+  const completed = edit !== undefined && beforeEdit?.status !== "done" && input.status === "done"
   if (edit === undefined) {
     yield* insertInitialChat(tx, row)
   } else {
     if (beforeEdit?.title !== input.title) yield* keepManualTaskTitle(tx, id)
-    if (input.status === "done" && beforeEdit?.status !== "done") {
+    if (completed) {
       yield* queueMetadata(tx, { kind: "task_summary", taskId: id }, true)
     }
     yield* tx.delete(taskTags).where(eq(taskTags.taskId, id))
@@ -412,7 +414,7 @@ const saveTask = (
   if (prerequisites.length > 0) {
     yield* tx.insert(taskDependencies).values(prerequisites.map((prerequisiteId) => ({ taskId: id, prerequisiteId })))
   }
-  return yield* requireTask(tx, id)
+  return { task: yield* requireTask(tx, id), completed }
 }))
 
 const removeTask = (db: EffectSQLiteBunDatabase, id: string, revision: number) =>
@@ -433,14 +435,20 @@ const removeTask = (db: EffectSQLiteBunDatabase, id: string, revision: number) =
 
 export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
   const db = yield* Database
+  const notify = yield* CompletionNotification
   const random = yield* SecureRandom.SecureRandom
   const newId = random.uuidV4()
   return TaskStore.of({
     list: mapStorageError(listTasks(db)),
     chatActivity: mapStorageError(readChatActivity(db)),
     get: (id) => mapStorageError(db.transaction((tx) => requireTask(tx, id))),
-    create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(Effect.catchTag("TaskNotFound", Effect.die)),
-    update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)),
+    create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(
+      Effect.catchTag("TaskNotFound", Effect.die), Effect.map(({ task }) => task),
+    ),
+    update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)).pipe(
+      Effect.tap(({ completed }) => completed ? notify("A task was marked complete.") : Effect.void),
+      Effect.map(({ task }) => task),
+    ),
     remove: (id, revision) => mapStorageError(removeTask(db, id, revision)),
     createThread: (input, resolveProject) => mapStorageError(createThread(db, input, resolveProject)),
     threadMessages: (id) => mapStorageError(db.transaction((tx) =>

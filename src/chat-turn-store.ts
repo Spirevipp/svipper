@@ -4,6 +4,7 @@ import { alias, type AnySQLiteColumn } from "drizzle-orm/sqlite-core"
 import { Clock, Context, Effect, Layer } from "effect"
 
 import { defaultExecutionSettings, ThreadTextLimit, type ChatContext, type ChatDelivery, type ChatMode, type ChatTurnState, type OpenCodeModel, type ProjectTarget, type TaskHandoff, type ThreadMessage } from "./api"
+import { CompletionNotification } from "./completion-notification"
 import { Database, mapStorageError } from "./db"
 import { pendingHandoffs, pendingMetadata, readHandoffs } from "./metadata-store"
 import { executionSettings, metadataJobs, taskChats, taskDependencies, tasks, threadMessages } from "./schema"
@@ -198,10 +199,12 @@ const finishTurn = (db: EffectSQLiteBunDatabase, turn: ChatTurn, result: ChatTur
     if (state !== "interrupted") yield* writeReply(tx, turn.chatId, id, result.steeredReplies?.get(id) ?? "", now)
   }
   yield* pauseIfIdle(tx, [turn.taskId], now)
+  return updated.state
 }))
 
 export const chatTurnStoreLayer = Layer.effect(ChatTurnStore, Effect.gen(function*() {
   const db = yield* Database
+  const notify = yield* CompletionNotification
   return ChatTurnStore.of({
     claim: mapStorageError(claimTurn(db)),
     takeSteer: (turn) => mapStorageError(takeSteer(db, turn)),
@@ -226,6 +229,17 @@ export const chatTurnStoreLayer = Layer.effect(ChatTurnStore, Effect.gen(functio
     abandonedInputs: (chatId) => mapStorageError(db.select({ id: threadMessages.id }).from(threadMessages).where(and(
       eq(threadMessages.chatId, chatId), isNotNull(threadMessages.agentDispatchOrder), inArray(threadMessages.agentState, ["interrupted", "failed"]),
     ))).pipe(Effect.map((rows) => rows.map(({ id }) => id))),
-    finish: (turn, result) => mapStorageError(finishTurn(db, turn, result)),
+    finish: (turn, result) => mapStorageError(finishTurn(db, turn, result)).pipe(
+      Effect.flatMap((state) => {
+        switch (state) {
+          case "answered": return notify("A task chat reply is ready.")
+          case "failed":
+          case "model_unavailable":
+          case "project_unavailable":
+          case "worktree_unavailable": return notify("A task chat needs attention.")
+          default: return Effect.void
+        }
+      }),
+    ),
   })
 }))

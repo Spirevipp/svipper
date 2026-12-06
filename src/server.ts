@@ -8,6 +8,7 @@ import { agentQueueLayer } from "./agent-queue"
 import { Api } from "./api"
 import { chatTurnStoreLayer } from "./chat-turn-store"
 import { chatUsageLayer } from "./chat-usage"
+import { CompletionNotification, notifyCompletion } from "./completion-notification"
 import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
 import { httpHandlers, ideaHandlers } from "./http-handlers"
@@ -42,7 +43,11 @@ const program = Effect.gen(function*() {
     storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer,
     chatTurnStoreLayer, tokenUsageStoreLayer,
   )
-    .pipe(Layer.provideMerge(configuredDatabaseLayer(root, stateDir)), Layer.provide(SecureRandom.layerWebCrypto))
+    .pipe(
+      Layer.provideMerge(configuredDatabaseLayer(root, stateDir)),
+      Layer.provide(Layer.succeed(CompletionNotification, notifyCompletion)),
+      Layer.provide(SecureRandom.layerWebCrypto),
+    )
   const openCode = openCodeHostLayer(stateDir, true).pipe(Layer.provide(stores))
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
   const chatUsage = chatUsageLayer(root).pipe(Layer.provide([stores, openCode]))

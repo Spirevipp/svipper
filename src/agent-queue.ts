@@ -3,6 +3,7 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun"
 import { Effect, Layer } from "effect"
 
 import { AgentRunManagedByImprove, AgentRunNotFound, AgentRunNotRunning, type AgentRunKind } from "./api"
+import { CompletionNotification } from "./completion-notification"
 import { pendingMetadata } from "./metadata-store"
 import { agentRuns, improvements, metadataJobs } from "./schema"
 import { Database, mapStorageError } from "./db"
@@ -50,21 +51,25 @@ const completeAgentRun = (db: EffectSQLiteBunDatabase, id: number) =>
     const run = yield* tx.select(runFields).from(agentRuns).where(eq(agentRuns.id, id)).get()
     if (run === undefined) return yield* new AgentRunNotFound({ id })
     if (run.status === "queued") return yield* new AgentRunNotRunning({ id })
-    if (run.status === "done") return run
+    if (run.status === "done") return { run, completed: false }
     const improvement = yield* tx.select({ id: improvements.id }).from(improvements)
       .where(eq(improvements.id, id)).get()
     if (improvement !== undefined) return yield* new AgentRunManagedByImprove({ id })
 
     yield* tx.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, id))
-    return { ...run, status: "done" as const }
+    return { run: { ...run, status: "done" as const }, completed: true }
   }))
 
 export const agentQueueLayer = Layer.effect(AgentQueue, Effect.gen(function*() {
   const db = yield* Database
+  const notify = yield* CompletionNotification
   return AgentQueue.of({
     list: mapStorageError(listAgentRuns(db)),
     enqueue: (kind) => mapStorageError(enqueueAgentRun(db, kind)),
     claim: (kind) => mapStorageError(claimAgentRun(db, kind)),
-    complete: (id) => mapStorageError(completeAgentRun(db, id)),
+    complete: (id) => mapStorageError(completeAgentRun(db, id)).pipe(
+      Effect.tap(({ run, completed }) => completed ? notify(`Agent run #${run.id} finished.`) : Effect.void),
+      Effect.map(({ run }) => run),
+    ),
   })
 }))

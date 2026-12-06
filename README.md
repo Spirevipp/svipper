@@ -40,6 +40,12 @@ Set `PORT` to override the public port in either mode. Bun skips dependency life
 
 Both commands launch the web server and Improve worker. Development reloads restart the web server while the worker continues processing its current run.
 
+### macOS completion notifications
+
+When Svipper runs in your macOS login session, it posts Notification Center alerts for finished chat and Improve replies, runs that need attention, tasks marked complete, and completed external agent runs. Keep Svipper running to receive alerts with the browser closed. macOS controls whether banners appear in **System Settings → Notifications**.
+
+Set `SVIPPER_MACOS_NOTIFICATIONS=0` when starting Svipper to turn off these alerts.
+
 ## Local state and configuration
 
 Svipper keeps `svipper.sqlite` and `opencode.sqlite` in the gitignored `.svipper/` directory beside its source by default.
