@@ -160,14 +160,18 @@ const ideaForm = (h: HtmlBuilder<Message>, draft: IdeaEditor, busy: boolean, loa
       ]),
     ])
   const textarea = (label: string, field: "description" | "outcome", maxLength: number, rows: number) =>
-    h.label([h.Class("task-field")], [
+    h.label([h.Class(field === "description" ? "task-field ideas__description" : "task-field")], [
       h.span([], [label]),
       h.textarea([
         h.Class("task-field__control task-field__control--multiline"), h.Value(draft[field]), h.Rows(rows),
         h.Disabled(busy), h.Maxlength(maxLength), h.OnInput((text) => Message.ChangedIdeaField({ field, text })),
       ]),
     ])
-  return h.form([h.Key(`${action}-${original?.id ?? "new"}`), h.Class("panel ideas__detail"), h.OnSubmit(Message.SubmittedIdea())], [
+  return h.form([
+    h.Key(`${action}-${original?.id ?? "new"}`),
+    h.Class(action === "close" ? "panel ideas__detail" : "panel ideas__detail ideas__detail--draft"),
+    h.OnSubmit(Message.SubmittedIdea()),
+  ], [
     h.div([h.Class("ideas__detail-body ideas__detail-body--form")], [
       h.h2([h.Class("ideas__title")], [heading]),
       ...(action === "close" ? [
@@ -195,7 +199,7 @@ const ideaForm = (h: HtmlBuilder<Message>, draft: IdeaEditor, busy: boolean, loa
           ])]),
           input("Assignee", "assignee", 100),
         ]),
-        textarea("Description (Markdown)", "description", IdeaDescriptionLimit, 8),
+        textarea("Description (Markdown)", "description", IdeaDescriptionLimit, 4),
         input("Related Idea numbers", "related", 1800, false, "#0003, #0012"),
       ]),
     ]),

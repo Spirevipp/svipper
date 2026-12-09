@@ -1767,7 +1767,11 @@
 .ideas__row-title strong { font-size: 0.9rem; }
 .ideas__assignee { color: var(--muted); font-size: 0.76rem; }
 .ideas__detail { min-width: 0; }
+.ideas__detail--draft { display: flex; flex-direction: column; min-height: 100%; }
 .ideas__detail-body--form { gap: 0.8rem; }
+.ideas__detail--draft .ideas__detail-body { display: flex; flex: auto; flex-direction: column; }
+.ideas__description { flex: auto; grid-template-rows: auto 1fr; }
+.ideas__description .task-field__control { align-self: stretch; resize: none; }
 .ideas__title { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
 .ideas__file code { color: var(--muted); overflow-wrap: anywhere; }
 .ideas__facts {
