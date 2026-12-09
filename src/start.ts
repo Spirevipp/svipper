@@ -35,8 +35,12 @@ const program = Effect.gen(function*() {
   }).pipe(Effect.timeout("30 seconds"))
   yield* Effect.raceFirst(waitForWeb, exited("web server", web))
 
-  const worker = yield* spawner.spawn(ChildProcess.make(process.execPath, ["src/improve-worker.ts"], childOptions))
-  yield* Effect.raceFirst(exited("web server", web), exited("Improve worker", worker))
+  yield* spawner.spawn(ChildProcess.make(process.execPath, ["src/improve-worker.ts"], childOptions)).pipe(
+    Effect.flatMap((worker) => exited("Improve worker", worker)),
+    Effect.catch((error) => Effect.logError("Restart Svipper to start the Improve worker again.", error)),
+    Effect.forkScoped,
+  )
+  yield* exited("web server", web)
 }).pipe(Effect.scoped, Effect.provide(BunServices.layer))
 
 BunRuntime.runMain(program)

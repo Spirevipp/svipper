@@ -206,7 +206,7 @@ In **Improve queue**, drag a queued request by its grip or use the up and down b
 
 Use **Stop** to pause a running message. **Resume** queues that message again and continues its saved session. **Cancel** removes a queued or stopped request from the queue and keeps its record in the chat. Stop and Cancel preserve edits already made in the working tree.
 
-The web server can restart while work continues. If the worker crashes and an Improve run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again.
+The web server can restart while work continues. If the Improve worker crashes, the web server stays available. If a run remains **Running**, confirm the worker has stopped and run `bun run improve:worker --recover <run-id>` to mark the run interrupted and release the slot. Review the working tree before submitting the task again. Restart Svipper to resume processing queued Improve requests.
 
 Use **Retry** beside a failed run in the chat to queue the same prompt again. The original failure stays in the conversation. Each failed run can create one retry.
 

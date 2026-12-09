@@ -35,7 +35,8 @@ const generate = (root: string, { kind, data }: MetadataInput) => Effect.gen(fun
   const defaults = yield* OpenCodeDefaultsStore
   const providers = yield* ProviderSettingsStore
   const host = yield* OpenCodeHost
-  const client = yield* host.open(root)
+  // OpenCode starts background services on first use. Keep the host alive between metadata jobs.
+  const client = yield* host.shared(root)
   yield* client.ready
   const { defaults: saved, pipelineModels } = yield* defaults.modelSettings
   const selection = pipelineModels.find(({ job }) => job === kind)?.model
@@ -51,7 +52,7 @@ const generate = (root: string, { kind, data }: MetadataInput) => Effect.gen(fun
   return yield* Schema.decodeUnknownEffect(
     Schema.fromJsonString(formats[kind] as Schema.Codec<MetadataOutput, unknown>),
   )(json)
-}).pipe(Effect.scoped, Effect.timeout("18 seconds"))
+}).pipe(Effect.timeout("18 seconds"))
 
 export const processNextMetadata = (root: string, scope: "tasks" | "improve") => Effect.uninterruptibleMask((restore) => Effect.gen(function*() {
   const db = yield* Database

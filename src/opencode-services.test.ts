@@ -172,11 +172,12 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
     const opens: { id: string; create: boolean; model: OpenCodeModel }[] = []
     const snapshots: string[] = []
     const prompts: string[] = []
+    const models = Effect.succeed([
+      { providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] },
+      { ...alternate, name: "Writer", enabled: true, variants: [] },
+    ])
     const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
-      models: Effect.succeed([
-        { providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] },
-        { ...alternate, name: "Writer", enabled: true, variants: [] },
-      ]),
+      models,
       chatSession: ({ id, create, model }) => Effect.gen(function*() {
         opens.push({ id, create, model })
         const prompted = yield* Deferred.make<void>()
@@ -195,7 +196,7 @@ test("chat turns seed their own OpenCode sessions and reopen the saved ID after 
           wait: Effect.void, interrupt: Effect.void, summary: Effect.succeed(""),
         }
       }),
-    })) })
+    })), shared: () => Effect.succeed(location({ models })) })
     const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, providerSettingsStoreLayer, openCodeDefaultsStoreLayer).pipe(
       Layer.provideMerge(databaseLayer(join(directory, "tasks.sqlite"), join(import.meta.dir, "..", "drizzle"))),
       Layer.provide([BunServices.layer, SecureRandom.layerWebCrypto]),
@@ -445,7 +446,7 @@ test("metadata prepares new requests, preserves manual titles, and carries task 
     const titleModel = { providerID: "title-provider", id: "metadata", variant: "low" }
     const summaryModel = { providerID: "summary-provider", id: "metadata", variant: "medium" }
     const pipelineModel = { providerID: "pipeline-provider", id: "metadata", variant: null }
-    const host = Layer.mock(OpenCodeHost, { open: () => Effect.succeed(location({
+    const host = Layer.mock(OpenCodeHost, { shared: () => Effect.succeed(location({
       models: Effect.succeed([
         { ...model, name: "Default model", enabled: true, variants: ["high"] },
         { ...titleModel, name: "Title model", enabled: true, variants: ["low"] },
@@ -614,11 +615,11 @@ test("task chats keep their project directory after config changes and follow-up
     const originalPath = yield* fs.realPath(original)
     const appRoot = join(import.meta.dir, "..")
     const opens: string[] = []
+    const metadataRoots: string[] = []
     const chatSessions: { id: string; create: boolean }[] = []
     const host = Layer.mock(OpenCodeHost, { open: (directory) => Effect.sync(() => {
       opens.push(directory)
       return location({
-        generateText: () => Effect.succeed('{"title":"Project task","description":"Work in the selected project."}'),
         chatSession: ({ id, create }) => Effect.gen(function*() {
           chatSessions.push({ id, create })
           const prompted = yield* Deferred.make<void>()
@@ -636,6 +637,9 @@ test("task chats keep their project directory after config changes and follow-up
           }
         }),
       })
+    }), shared: (directory) => Effect.sync(() => {
+      metadataRoots.push(directory)
+      return location({ generateText: () => Effect.succeed('{"title":"Project task","description":"Work in the selected project."}') })
     }) })
     const stores = Layer.mergeAll(taskStoreLayer, chatTurnStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer)
       .pipe(Layer.provideMerge(databaseLayer(":memory:", join(appRoot, "drizzle"))), Layer.provide(SecureRandom.layerWebCrypto))
@@ -662,7 +666,8 @@ test("task chats keep their project directory after config changes and follow-up
       assert.ok(!(yield* tasks.list).some(({ id }) => id === mismatchedId))
       yield* tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text: "Continue in the same location" })
       yield* processNextChatTurn(appRoot)
-      assert.deepEqual(opens, [appRoot, originalPath, originalPath])
+      assert.deepEqual(opens, [originalPath, originalPath])
+      assert.deepEqual(metadataRoots, [appRoot])
       assert.deepEqual(chatSessions, [
         { id: `ses_svipper_${task.id}`, create: true }, { id: `ses_svipper_${task.id}`, create: false },
       ])
@@ -671,7 +676,7 @@ test("task chats keep their project directory after config changes and follow-up
       yield* tasks.sendThreadMessage(task.id, { requestId: crypto.randomUUID(), text: "Check again" })
       yield* processNextChatTurn(appRoot)
       assert.equal((yield* tasks.taskChat(task.id)).turnState, "project_unavailable")
-      assert.deepEqual(opens, [appRoot, originalPath, originalPath])
+      assert.deepEqual(opens, [originalPath, originalPath])
 
       const child = yield* tasks.createThread({
         requestId: crypto.randomUUID(), text: "Follow up", source: { id: task.id, relation: "follow_up" },
