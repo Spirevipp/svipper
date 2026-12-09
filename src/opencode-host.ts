@@ -5,10 +5,11 @@ import { isDeepStrictEqual } from "node:util"
 import {
   InvalidOpenCodeSelection, openAiProviderId, openCodeGoProviderId,
   type ChatDelivery, type ChatGptAuthorization, type ChatGptStatus, type ChatUsage, type CredentialImportResult,
-  type ModelContextLimits, type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
+  type ChatKind, type ChatTranscript, type ModelContextLimits, type OpenCodeAccountSelection, type OpenCodeModel, type OpenCodeProvider, type OpenCodeRemovalTarget,
 } from "./api"
 import { chatGptAccountEmails } from "./chatgpt-account"
 import type { ImportableCredential } from "./opencode-credential-import"
+import { readChatTranscript, readFinalReply } from "./opencode-transcript"
 import { projectPermissionResource } from "./projects"
 import type { UsageConnection } from "./schema"
 import { OpenCodeError } from "./services"
@@ -52,6 +53,7 @@ export interface OpenCodeLocation {
   readonly models: Effect.Effect<readonly OpenCodeModelInfo[], OpenCodeError>
   readonly defaultModel: Effect.Effect<OpenCodeModel | null, OpenCodeError>
   readonly chatUsage: (sessionID: string) => Effect.Effect<ChatUsage, OpenCodeError>
+  readonly chatTranscript: (sessionID: string, kind: ChatKind, chatId: string, from?: string) => Effect.Effect<ChatTranscript, OpenCodeError>
   readonly generateText: (prompt: string, model: OpenCodeModel) => Effect.Effect<string, OpenCodeError>
   readonly providers: Effect.Effect<readonly { readonly id: string; readonly name: string }[], OpenCodeError>
   readonly integrations: Effect.Effect<readonly OpenCodeProvider[], OpenCodeError>
@@ -275,24 +277,7 @@ const session = (client: OpenCode.Interface, sessionID: string, trackUsage: Trac
     setContext: (text) => sdk((signal) => client.experimental.session.instructions.entry.put({
       sessionID, key: "svipper-task-context", value: text,
     }, { signal })),
-    replyTo: (messageId) => sdk(async (signal) => {
-      const reply: string[] = []
-      let cursor: string | undefined
-      // Follow the durable transcript so compaction or an older reply cannot satisfy this turn.
-      do {
-        const page = await client.message.list({ sessionID, order: "desc", limit: 50, cursor }, { signal })
-        for (const message of page.data) {
-          if (message.id === messageId) return reply.reverse().join("\n\n").trim()
-          if (message.type === "user") reply.length = 0
-          if (message.type === "assistant") {
-            const text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n\n").trim()
-            if (text !== "") reply.push(text)
-          }
-        }
-        cursor = page.cursor.next ?? undefined
-      } while (cursor !== undefined)
-      return ""
-    }),
+    replyTo: (messageId) => sdk((signal) => readFinalReply(client, sessionID, messageId, signal)),
     summary: sdk((signal) => client.sessions.context({ sessionID }, { signal })).pipe(
       Effect.map((messages) => {
         const lastText = messages.findLast((message) => message.type === "assistant"
@@ -355,6 +340,7 @@ const locationClient = (client: OpenCode.Interface, directory: string, databaseP
   return {
     ready,
     models,
+    chatTranscript: (sessionID, kind, chatId, from) => sdk((signal) => readChatTranscript(client, sessionID, kind, chatId, from, signal)),
     chatUsage: (sessionID) => Effect.gen(function*() {
       const info = yield* sdk((signal) => client.sessions.get({ sessionID }, { signal }))
       const [latest, catalog] = yield* Effect.all([

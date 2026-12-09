@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
 import {
-  ProviderTokenUsage, ChatContext, ChatDelivery, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, IdeasBoard, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
+  ProviderTokenUsage, ChatContext, ChatDelivery, ChatKind, ChatMode, ChatModel, ChatQueueChange, ChatQueueResult, ChatTranscript, ChatUsage, CreatedThread, ExecutionSettings, Improvement, ImprovementAction, IdeasBoard, NewThread, Task, TaskChatActivity, TaskConversation, TaskId, TaskPriority,
   ImproveInputAction, ImproveTask, ImproveTaskChange, ImproveWorkspace, ProjectName, ProjectSettings, ProjectTarget, TaskStatus, ThreadMessage, ThreadRelation, TitleChange,
 } from "../api"
 import { Idea, IdeaClosedStatus, IdeaId, IdeaOpenStatus, IdeaStatus } from "../ideas-contract"
@@ -222,6 +222,10 @@ export const Model = Schema.Struct({
   thread: Schema.NullOr(ThreadState),
   threadVersion: Schema.Int,
   chatUsageVersion: Schema.Int,
+  chatTranscript: Schema.Struct({
+    kind: Schema.NullOr(ChatKind), chatId: Schema.NullOr(TaskId),
+    data: ChatTranscript, version: Schema.Int, loading: Schema.Boolean, failed: Schema.Boolean,
+  }),
   draft: Schema.NullOr(Draft),
   dirty: Schema.Boolean,
   taskAction: Schema.Literals(["idle", "saving", "confirmingRemoval", "removing"]),
@@ -404,6 +408,8 @@ export const Message = defineMessageUnion({
   RefreshChatUsage: {},
   ReceivedChatUsage: { chatId: TaskId, version: Schema.Int, data: Schema.NullOr(ChatUsage) },
   FailedChatUsage: { chatId: TaskId, version: Schema.Int },
+  RefreshChatTranscript: { force: Schema.Boolean },
+  ReceivedChatTranscript: { version: Schema.Int, data: Schema.NullOr(ChatTranscript) },
   SavedTaskChatModel: { model: ChatModel, version: Schema.Int },
   FailedToSaveTaskChatModel: { error: Schema.String, version: Schema.Int },
   ChangedThreadReply: { text: Schema.String },

@@ -5,6 +5,7 @@ import { chatComposer, effectiveComposerModel, newConversationForm } from "./cha
 import { alternateChatDelivery, chatDeliveryLabels } from "./chat-preferences"
 import { queuedMessageList } from "./chat-queue-view"
 import { chatHistory, chatTabs, type ChatHistoryMessage } from "./chat-thread"
+import { visibleChatTranscript } from "./chat-transcript"
 import { chatGroup, chatListFilter, chatOverview, chatSections, chatWorkspace } from "./chat-workspace"
 import { chatUsageView } from "./chat-usage-view"
 import { improveActiveChat, improveTaskStatus, queuedImprovements } from "./improve"
@@ -38,7 +39,7 @@ const runModel = (run: Improvement, models: ReturnType<typeof modelNames>) => {
   return [models.get(modelKey(providerID, id)) ?? `${providerID}/${id}`, variant ?? "Default reasoning"].join(" · ")
 }
 
-const runHistory = (runs: readonly Improvement[], task: ImproveTask, model: Model, h: HtmlBuilder<Message>): ChatHistoryMessage[] => {
+const runHistory = (runs: readonly Improvement[], task: ImproveTask, transcript: Model["chatTranscript"] | null, model: Model, h: HtmlBuilder<Message>): ChatHistoryMessage[] => {
   const allRetried = new Set(model.improve.requests.map(({ retryOf }) => retryOf))
   const names = modelNames(model)
   const { improve } = model
@@ -49,14 +50,17 @@ const runHistory = (runs: readonly Improvement[], task: ImproveTask, model: Mode
       ...(task.complete ? [] : [control(run, "start", "Resume", improve.queueMutation, h)]),
       control(run, "cancel", "Cancel", improve.queueMutation, h),
     ] : []
+    const outputs = run.outcome === "succeeded" ? transcript?.data.findLast(({ turnId }) => turnId === run.id)?.outputs : undefined
+    const final = outputs?.flatMap((part) => part.type === "text" && part.final ? [part.text] : []).join("\n\n").trim()
     return [
       { id: `prompt-${run.id}`, role: "user", text: run.prompt,
+        activity: { turnId: run.id, running: run.status === "running", answered: run.outcome === "succeeded" },
         ...(annotation === "" ? {} : { annotation }),
         ...(run.control !== null ? {} : { turnState: run.status !== "done" ? "running" : run.outcome === "interrupted" ? "interrupted" : null }),
         ...(actions.length === 0 ? {} : { actions }),
       },
       ...(run.detail === null ? [] : [{
-        id: `reply-${run.id}`, role: "assistant" as const, text: run.detail,
+        id: `reply-${run.id}`, role: "assistant" as const, text: final || run.detail,
         ...(run.outcome !== "failed" || task.complete || allRetried.has(run.id) ? {} : { actions: [h.button([
           h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.retrying !== null || improve.queueMutation),
           h.OnClick(Message.ClickedRetryImprovement({ id: run.id })),
@@ -127,6 +131,7 @@ const improvementThread = (
   model: Model, task: ImproveTask, chat: ImproveTask["chats"][number], taskRuns: readonly Improvement[], selected: Selected, h: HtmlBuilder<Message>,
 ): Html => {
   const { improve, settings } = model
+  const transcript = visibleChatTranscript(model, "improve", chat.id)
   const runs = taskRuns.filter(({ chatId }) => chatId === chat.id)
   const waiting = queuedImprovements(runs)
   const names = modelNames(model)
@@ -192,7 +197,7 @@ const improvementThread = (
         ])]),
       ]),
     ]),
-    chatHistory(chat.id, "ready", runHistory(runs, task, model, h), Message.RefreshImprove(), h),
+    chatHistory(chat.id, "ready", runHistory(runs, task, transcript, model, h), transcript, Message.RefreshImprove(), h),
     chatComposer({
       target: "improve-chat", settings, selection: chat.model, text: selected.reply, rows: 3, label: "Message",
       placeholder: task.complete ? "Reopen this improvement to send a message." : "Write a message…",

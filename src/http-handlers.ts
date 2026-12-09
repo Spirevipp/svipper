@@ -126,6 +126,19 @@ const ChatUsageHandlers = HttpApiBuilder.group(Api, "chatUsage", (handlers) => E
   )))
 }))
 
+const ChatTranscriptHandlers = HttpApiBuilder.group(Api, "chatTranscript", (handlers) => Effect.gen(function*() {
+  const reader = yield* ChatUsageReader
+  return handlers.handle("read", ({ params, query }) => requireLocalRequest.pipe(Effect.andThen(
+    reader.transcript(params.kind, params.chatId, query.from).pipe(
+      handleStorage("Chat transcript lookup failed"), Effect.timeout("8 seconds"),
+      Effect.catchTags({
+        OpenCodeError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+        TimeoutError: () => Effect.fail(new HttpApiError.ServiceUnavailable({})),
+      }),
+    ),
+  )))
+}))
+
 const ExecutionHandlers = HttpApiBuilder.group(Api, "execution", (handlers) => Effect.gen(function*() {
   const db = yield* Database
   const handle = handleStorage("Execution settings storage failed")
@@ -269,4 +282,4 @@ export const ideaHandlers = (stateDir: string) =>
       }))))
   }))
 
-export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers, ProjectHandlers, ExecutionHandlers, ChatUsageHandlers)
+export const httpHandlers = Layer.mergeAll(StatusHandlers, TaskHandlers, AgentRunHandlers, ImproveHandlers, SettingsHandlers, ProjectHandlers, ExecutionHandlers, ChatUsageHandlers, ChatTranscriptHandlers)

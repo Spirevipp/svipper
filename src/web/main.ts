@@ -9,6 +9,7 @@ import {
 import { isClosedIdea } from "../ideas-contract"
 import { changeComposerModel, composerModelAvailable, effectiveComposerModel } from "./chat-composer"
 import { ChatPreferences, defaultChatPreferences, sameChatShortcut } from "./chat-preferences"
+import { receiveChatTranscript, refreshChatTranscript } from "./chat-transcript"
 import { executionSettingsDraft, FetchExecutionSettings, SaveExecutionSettings } from "./execution-settings"
 import { graphRootForTask, graphRoots, layoutGraph } from "./graph"
 import { MeasureGraphChatOrigin } from "./graph-chat-transition"
@@ -187,6 +188,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     graphPreview: null,
     dirty: false, taskAction: "idle", error: null,
     newThread: emptyNewThread, thread: null, threadVersion: 0, chatUsageVersion: 0,
+    chatTranscript: { kind: null, chatId: null, data: [], version: 0, loading: false, failed: false },
     settings: initialSettings,
     ideas: { ...initialIdeas, preferences: ideasPreferences },
     settingsSection: "all",
@@ -591,6 +593,8 @@ const updateModel = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, BrowserResources>>(message, {
     ChangedRoute: ({ path, position }) => changeRoute(model, path, position),
     UpdatedRouteHistory: () => ({ model }),
+    RefreshChatTranscript: ({ force }) => refreshChatTranscript(model, force),
+    ReceivedChatTranscript: (response) => receiveChatTranscript(model, response),
     SettingsEvent: ({ event }) => {
       const next = updateSettings(model.settings, event)
       return { ...next, model: { ...model, settings: next.model } }

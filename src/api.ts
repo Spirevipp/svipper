@@ -160,6 +160,22 @@ export const ChatUsage = Schema.Struct({
   }),
 })
 export type ChatUsage = typeof ChatUsage.Type
+export const ChatKind = Schema.Literals(["task", "improve"])
+export type ChatKind = typeof ChatKind.Type
+export const ChatOutput = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("reasoning"), id: Schema.String, text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("text"), id: Schema.String, text: Schema.String, final: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("tool"), id: Schema.String, name: Schema.String,
+    status: Schema.Literals(["streaming", "running", "completed", "error"]),
+    input: Schema.String, output: Schema.Array(Schema.String), error: Schema.NullOr(Schema.String),
+  }),
+])
+export type ChatOutput = typeof ChatOutput.Type
+export const ChatTranscript = Schema.Array(Schema.Struct({
+  inputId: Schema.String, turnId: Schema.Int, outputs: Schema.Array(ChatOutput),
+}))
+export type ChatTranscript = typeof ChatTranscript.Type
 export const TaskConversation = Schema.Struct({
   task: Task,
   chats: Schema.Array(TaskChat),
@@ -487,6 +503,12 @@ export const Api = HttpApi.make("Svipper").add(
     HttpApiEndpoint.get("read", "/api/tasks/:id/chats/:chatId/usage", {
       params: { ...TaskPath, chatId: TaskId }, success: Schema.NullOr(ChatUsage),
       error: [ChatNotFound, Unavailable, HttpApiError.Forbidden],
+    }),
+  ),
+  HttpApiGroup.make("chatTranscript").add(
+    HttpApiEndpoint.get("read", "/api/chat-transcript/:kind/:chatId", {
+      params: { kind: ChatKind, chatId: TaskId }, query: { from: Schema.optionalKey(OpenCodeId) },
+      success: ChatTranscript, error: [ChatNotFound, Unavailable, HttpApiError.Forbidden],
     }),
   ),
   HttpApiGroup.make("tasks").add(

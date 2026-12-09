@@ -2,6 +2,7 @@ import { BrowserKeyValueStore } from "@effect/platform-browser"
 import { Effect } from "effect"
 import { Runtime, Subscription } from "foldkit"
 
+import { chatTranscriptSubscriptions } from "./chat-transcript"
 import { graphSubscriptions } from "./graph-preview"
 import { improveSubscriptions } from "./improve"
 import { Flags, flags, init, Message, Model, update, view } from "./main"
@@ -19,7 +20,7 @@ const application = Runtime.makeApplication({
   init,
   update,
   view,
-  subscriptions: Subscription.aggregate(navigationSubscriptions, graphSubscriptions, improveSubscriptions, settingsSubscriptions, chatSubscriptions, themeSubscriptions, providerUsageSubscriptions),
+  subscriptions: Subscription.aggregate(navigationSubscriptions, graphSubscriptions, improveSubscriptions, settingsSubscriptions, chatSubscriptions, chatTranscriptSubscriptions, themeSubscriptions, providerUsageSubscriptions),
   resources: browserResources,
   container: document.getElementById("root"),
   devTools: { Message },

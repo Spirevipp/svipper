@@ -35,6 +35,7 @@ const location = (overrides: Partial<OpenCodeLocation>): OpenCodeLocation => ({
   models: Effect.succeed([{ providerID: "test", id: "coder", name: "Coder", enabled: true, variants: ["high"] }]),
   defaultModel: Effect.succeed(model),
   chatUsage: () => Effect.die("Unexpected usage lookup"),
+  chatTranscript: () => Effect.die("Unexpected transcript lookup"),
   generateText: () => Effect.succeed('{"title":"Accessibility check"}'),
   providers: Effect.succeed([{ id: "test", name: "Test Models" }]),
   integrations: Effect.succeed([{

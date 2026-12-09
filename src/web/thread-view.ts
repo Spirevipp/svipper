@@ -6,6 +6,7 @@ import { chatComposer, effectiveComposerModel, newConversationForm } from "./cha
 import { chatDeliveryLabels } from "./chat-preferences"
 import { chatQueueView } from "./chat-queue-view"
 import { chatHistory, chatTabs } from "./chat-thread"
+import { visibleChatTranscript } from "./chat-transcript"
 import { chatUsageView } from "./chat-usage-view"
 import { ideaPrompt } from "./ideas"
 import { Message, type Model } from "./model"
@@ -301,7 +302,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
     ]),
-    chatHistory(thread.chatId, thread.loadState, history, Message.RetryTaskChat(), h),
+    chatHistory(thread.chatId, thread.loadState, history, visibleChatTranscript(model, "task", thread.chatId), Message.RetryTaskChat(), h),
     chatComposer({
       target: "chat", settings: model.settings, selection: thread.model, text: thread.reply, rows: 3, label: "Message",
       placeholder: status === "done" ? "Reopen this task to send a message."

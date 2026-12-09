@@ -990,6 +990,17 @@
 .thread__sender { display: block; margin-bottom: 0.28rem; color: var(--muted); font-size: 0.75rem; }
 .thread__message-state { display: block; margin-top: 0.25rem; color: var(--muted); font-size: 0.72rem; }
 .thread__text { margin: 0; font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread__activity { align-self: flex-start; width: min(90%, 40rem); min-width: 0; font-size: 0.85rem; }
+.thread__activity-toggle, .thread__tool-toggle { cursor: pointer; padding: 0.35rem 0; }
+.thread__activity-toggle, .thread__output-label { color: var(--muted); }
+.thread__activity-body { display: grid; gap: 0.55rem; border-inline-start: 1px solid var(--line); padding: 0.25rem 0 0.25rem 0.75rem; }
+.thread__activity-text { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread__output-label { display: block; font-size: 0.75rem; margin-bottom: 0.2rem; }
+.thread__tool { min-width: 0; border: 1px solid var(--line); border-radius: 0.4rem; background: var(--surface); padding: 0 0.55rem; }
+.thread__tool-toggle { overflow-wrap: anywhere; }
+.thread__tool-body { padding: 0.25rem 0 0.55rem; }
+.thread__tool-text { margin: 0 0 0.45rem; padding: 0.4rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--inset); }
+.thread__tool-text:last-child { margin-block-end: 0; }
 .thread__empty { display: flex; align-items: center; gap: 0.7rem; padding: 0 1rem; color: var(--muted); font-size: 0.85rem; }
 .chat-composer--chat {
   flex: none;
