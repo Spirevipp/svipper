@@ -1,5 +1,5 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun"
-import { Effect, FileSystem, Path } from "effect"
+import { Cause, Effect, Exit, FileSystem, Path, Runtime } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 const exited = (name: string, child: ChildProcessSpawner.ChildProcessHandle) => child.exitCode.pipe(
@@ -26,7 +26,8 @@ const program = Effect.gen(function*() {
   const web = yield* spawner.spawn(ChildProcess.make(
     process.execPath,
     dev ? ["--watch", "src/server.ts", "--dev"] : ["src/server.ts"],
-    { ...childOptions, env: { SVIPPER_WEB_READY_FILE: readyFile } },
+    // Vite handles SIGTERM itself and can exit before the web server's Effect scope closes.
+    { ...childOptions, killSignal: "SIGINT", env: { SVIPPER_WEB_READY_FILE: readyFile } },
   ))
 
   // Only start the worker once this web process has bound its port and migrated SQLite.
@@ -38,9 +39,16 @@ const program = Effect.gen(function*() {
   yield* spawner.spawn(ChildProcess.make(process.execPath, ["src/improve-worker.ts"], childOptions)).pipe(
     Effect.flatMap((worker) => exited("Improve worker", worker)),
     Effect.catch((error) => Effect.logError("Restart Svipper to start the Improve worker again.", error)),
+    // Interrupt the worker monitor before its scope sends the shutdown signal to the child.
+    Effect.scoped,
     Effect.forkScoped,
   )
   yield* exited("web server", web)
 }).pipe(Effect.scoped, Effect.provide(BunServices.layer))
 
-BunRuntime.runMain(program)
+BunRuntime.runMain(program, {
+  teardown: (exit, onExit) => {
+    if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) return onExit(0)
+    Runtime.defaultTeardown(exit, onExit)
+  },
+})
