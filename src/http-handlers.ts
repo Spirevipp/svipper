@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect"
 import { join } from "node:path"
-import { HttpServerRequest } from "effect/http"
+import { HttpMiddleware, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 
 import { Api, InvalidOpenCodeSelection, ProjectError, type OpenCodeModel } from "./api"
@@ -115,6 +115,7 @@ const ChatUsageHandlers = HttpApiBuilder.group(Api, "chatUsage", (handlers) => E
   const tokenUsage = yield* TokenUsageStore
   return handlers.handle("providerTokens", () => requireLocalRequest.pipe(
     Effect.andThen(tokenUsage.totals.pipe(handleStorage("Provider token totals lookup failed"))),
+    Effect.tap(() => HttpMiddleware.withLoggerDisabled(Effect.void)),
   )).handle("read", ({ params }) => requireLocalRequest.pipe(Effect.andThen(
     usage.read(params.id, params.chatId).pipe(
       handleStorage("Chat usage lookup failed"), Effect.timeout("8 seconds"),

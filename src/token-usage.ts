@@ -74,10 +74,18 @@ export const tokenUsageStoreLayer = Layer.effect(TokenUsageStore, Effect.gen(fun
     collect,
     recover: (read) => Effect.gen(function*() {
       const now = yield* Clock.currentTimeMillis
-      const pending = yield* db.select({ id: tokenUsageRuns.id }).from(tokenUsageRuns)
+      const pending = yield* db.select({ id: tokenUsageRuns.id, sessionId: tokenUsageRuns.sessionId }).from(tokenUsageRuns)
         .where(lte(tokenUsageRuns.retryAt, now)).orderBy(asc(tokenUsageRuns.retryAt)).limit(16).all()
-      yield* Effect.forEach(pending, ({ id }) => collect(id, read).pipe(
-        Effect.timeout("10 seconds"), Effect.catch(() => Effect.logWarning("Could not reconcile OpenCode token usage")),
+      yield* Effect.forEach(pending, ({ id, sessionId }) => collect(id, read).pipe(
+        Effect.timeout("10 seconds"),
+        Effect.catch((error) => {
+          const cause = error._tag === "OpenCodeError" ? error.cause : undefined
+          const reason = typeof cause === "object" && cause !== null && "_tag" in cause && typeof cause._tag === "string"
+            ? cause._tag : error._tag
+          return Effect.logWarning("Could not reconcile OpenCode token usage").pipe(
+            Effect.annotateLogs({ sessionId, reason }),
+          )
+        }),
       ), { discard: true, concurrency: 2 })
     }).pipe(mapStorageError),
     totals,

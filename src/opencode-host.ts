@@ -9,6 +9,7 @@ import {
 } from "./api"
 import { chatGptAccountEmails } from "./chatgpt-account"
 import type { ImportableCredential } from "./opencode-credential-import"
+import { messagePagesNewestFirst } from "./opencode-messages"
 import { readChatTranscript, readFinalReply } from "./opencode-transcript"
 import { projectPermissionResource } from "./projects"
 import type { UsageConnection } from "./schema"
@@ -177,10 +178,8 @@ const readUsageMessages = (client: OpenCode.Interface): ReadUsageMessages => (ro
     Stream.fromAsyncIterable((async function*() {
       // A child can use a different model or provider from the chat that started it.
       async function* messages(sessionId: string): AsyncGenerator<readonly UsageMessage[]> {
-        let cursor: string | undefined
-        do {
-          const page = await client.message.list({ sessionID: sessionId, order: "desc", limit: 50, cursor }, { signal: controller.signal })
-          const rows = page.data.flatMap((message) => {
+        for await (const page of messagePagesNewestFirst(client, sessionId, 50, controller.signal)) {
+          const rows = page.flatMap((message) => {
             if (message.time.created < from || message.time.created >= until
               || (message.type !== "assistant" && (message.type !== "compaction" || message.status !== "completed"))
               || message.model === undefined || message.tokens === undefined) return []
@@ -193,10 +192,9 @@ const readUsageMessages = (client: OpenCode.Interface): ReadUsageMessages => (ro
             }]
           })
           if (rows.length > 0) yield rows
-          if (page.data.some((message) => message.time.created < from)) break
-          cursor = page.cursor.next ?? undefined
-        } while (cursor !== undefined)
-        cursor = undefined
+          if (page.some((message) => message.time.created < from)) break
+        }
+        let cursor: string | undefined
         do {
           const page = await client.sessions.list({ parentID: sessionId, limit: 50, cursor }, { signal: controller.signal })
           for (const child of page.data) {
@@ -214,10 +212,8 @@ const sdkModel = ({ id, providerID, variant }: OpenCodeModel) => ({ id, provider
 const positiveLimit = (value: number | undefined) => value !== undefined && value > 0 ? value : null
 
 const lastContextInput = (client: OpenCode.Interface, sessionID: string) => sdk(async (signal) => {
-  let cursor: string | undefined
-  do {
-    const page = await client.message.list({ sessionID, order: "desc", limit: 20, cursor }, { signal })
-    for (const message of page.data) {
+  for await (const page of messagePagesNewestFirst(client, sessionID, 20, signal)) {
+    for (const message of page) {
       // Compaction usage describes the compaction request, not the resulting context.
       if (message.type === "compaction" && message.status === "completed") return null
       if (message.type !== "assistant" || message.error !== undefined || message.tokens === undefined) continue
@@ -225,8 +221,7 @@ const lastContextInput = (client: OpenCode.Interface, sessionID: string) => sdk(
       const lastInput = input + cache.read + cache.write
       if (lastInput > 0) return { lastInput, model: message.model }
     }
-    cursor = page.cursor.next ?? undefined
-  } while (cursor !== undefined)
+  }
   return null
 })
 

@@ -1,20 +1,14 @@
 import type { OpenCode } from "@opencode/sdk"
 
 import type { ChatKind, ChatOutput, ChatTranscript } from "./api"
+import { messagePagesNewestFirst } from "./opencode-messages"
 
 type Message = Awaited<ReturnType<OpenCode.Interface["message"]["list"]>>["data"][number]
 type Assistant = Extract<Message, { type: "assistant" }>
 type TranscriptClient = Pick<OpenCode.Interface, "message">
 
 async function* history(client: TranscriptClient, sessionID: string, signal: AbortSignal) {
-  let cursor: string | undefined
-  do {
-    const page = await client.message.list({
-      sessionID, limit: 50, ...(cursor === undefined ? { order: "desc" as const } : { cursor }),
-    }, { signal })
-    yield* page.data
-    cursor = page.cursor.next ?? undefined
-  } while (cursor !== undefined)
+  for await (const page of messagePagesNewestFirst(client, sessionID, 50, signal)) yield* page
 }
 
 const finalStep = (newestFirst: readonly Assistant[]) => {
