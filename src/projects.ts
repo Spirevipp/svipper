@@ -91,8 +91,11 @@ export const projectsLayer = (sourceDir: string) => Layer.effect(Projects, Effec
       }
       return { project, ideasDirectory }
     }),
-    save: ({ name, path: folder }) => lock.withPermit(Effect.gen(function*() {
+    save: ({ name, path: folder, createOnly }) => lock.withPermit(Effect.gen(function*() {
       const instance = yield* config
+      if (createOnly && projectEntries(instance).has(name)) {
+        return yield* new ProjectError({ message: `A project named “${name}” already exists. Choose another name.` })
+      }
       if (Object.hasOwn(instance.environmentProjects, name)) {
         return yield* new ProjectError({ message: "Change this project in SVIPPER_PROJECTS." })
       }

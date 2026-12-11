@@ -1,5 +1,5 @@
-import { Effect } from "effect"
-import { Command } from "foldkit"
+import { Effect, Schema } from "effect"
+import { Command, Render } from "foldkit"
 
 import { ProjectEdit, ProjectError } from "../api"
 import { Message, type Model } from "./model"
@@ -34,6 +34,15 @@ export const SaveProject = Command.define("SaveProject", {
       error: projectError(error, "Could not save the project folder. Try again."),
     }))),
   ),
+})
+
+export const FocusProjectControl = Command.define("FocusProjectControl", {
+  args: { control: Schema.Literals(["add", "name", "path"]) },
+  messages: [Message.FocusedProjectControl],
+  execute: ({ control }) => Render.afterCommit.pipe(Effect.andThen(Effect.sync(() => {
+    document.getElementById(`projects-${control}`)?.focus()
+    return Message.FocusedProjectControl()
+  }))),
 })
 
 export const selectedThreadProject = (model: Model) => {

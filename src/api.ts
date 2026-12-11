@@ -23,7 +23,9 @@ export const ProjectSettings = Schema.Struct({
   sourceDir: ProjectPath, configFile: ProjectPath, overrideFile: ProjectPath, projects: Schema.Array(ProjectFolder),
 })
 export type ProjectSettings = typeof ProjectSettings.Type
-export const ProjectEdit = Schema.Struct({ name: ProjectName, path: Schema.NullOr(ProjectPath) })
+export const ProjectEdit = Schema.Struct({
+  name: ProjectName, path: Schema.NullOr(ProjectPath), createOnly: Schema.optionalKey(Schema.Literal(true)),
+})
 export type ProjectEdit = typeof ProjectEdit.Type
 export class ProjectError extends Schema.TaggedError<ProjectError>()("ProjectError", { message: Schema.String }, { httpApiStatus: 422 }) {}
 

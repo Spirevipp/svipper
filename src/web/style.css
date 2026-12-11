@@ -1099,7 +1099,7 @@
 .settings__execution-limit { width: 6rem; }
 .settings__themes { display: grid; gap: 0.75rem; }
 .projects { container-type: inline-size; }
-.projects__heading { justify-content: space-between; }
+.projects__heading { flex-wrap: wrap; justify-content: space-between; }
 .projects__body { display: grid; gap: 0.9rem; }
 .projects__list { display: grid; gap: 0.65rem; margin: 0; padding: 0; list-style: none; }
 .projects__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
@@ -1108,7 +1108,7 @@
 .projects__form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 0.65rem; }
 @container (max-width: 29rem) {
   .projects__form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
-  .projects__form > .button { grid-column: 1 / -1; justify-self: start; }
+  .projects__form-actions { grid-column: 1 / -1; }
 }
 @container (max-width: 21rem) {
   .projects__form { grid-template-columns: minmax(0, 1fr); }

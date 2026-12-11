@@ -25,7 +25,7 @@ import {
 import { Draft, IdeasPreferences, Message, Model, Page, taskDraft, Theme, ThemePreferences } from "./model"
 import { readLocation, RestoreLocation, routeForModel, WriteLocation } from "./navigation"
 import { parseRoute, routePath } from "./routes"
-import { canStartInProject, FetchProjects, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
+import { canStartInProject, FetchProjects, FocusProjectControl, integrationPrompt, SaveProject, selectedSetupProject, selectedThreadProject } from "./projects"
 import { refreshSettings, updateSettings } from "./settings"
 import { initialSettings, sameModel } from "./settings-model"
 import { BrowserApi, type BrowserResources } from "./services"
@@ -195,7 +195,7 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     providerUsage: { data: null, loading: true, failed: false },
     chatPreferences, editingChatShortcut: null, chatShortcutError: null,
     execution: { data: null, parallelLimit: "", overrideIgnoresLimit: false, busy: false, error: null },
-    projects: { data: null, loading: false, saving: false, error: null, name: "", path: "", preferred: preferredProject },
+    projects: { data: null, loading: false, saving: false, error: null, draft: null, preferred: preferredProject },
     setup: { step: null, dismissed: setupDismissed, layout: "", projectName: null, error: null },
     improve: {
       model: improveModel,
@@ -775,31 +775,47 @@ const updateModel = (model: Model, message: Message) =>
     FailedProjectSettings: ({ error }) => ({
       model: { ...model, projects: { ...model.projects, loading: false, saving: false, error } },
     }),
-    ChangedProjectDraft: ({ field, value }) => ({
-      model: { ...model, projects: { ...model.projects, [field]: value, error: null } },
+    StartedProject: () => model.projects.data === null || model.projects.loading || model.projects.saving ? { model } : ({
+      model: { ...model, projects: { ...model.projects, draft: { name: "", path: "", editing: false }, error: null } },
+      commands: [FocusProjectControl({ control: "name" })],
     }),
+    ChangedProjectDraft: ({ field, value }) => {
+      const { draft, loading, saving } = model.projects
+      if (draft === null || loading || saving || (draft.editing && field === "name")) return { model }
+      return { model: { ...model, projects: { ...model.projects, draft: { ...draft, [field]: value }, error: null } } }
+    },
     EditedProject: ({ name }) => {
-      const project = model.projects.data?.projects.find((entry) => entry.name === name)
-      return project === undefined ? { model } : {
-        model: { ...model, projects: { ...model.projects, name, path: project.path, error: null } },
+      const { data, loading, saving } = model.projects
+      const project = data?.projects.find((entry) => entry.name === name)
+      return loading || saving || project === undefined || project.source === "environment" ? { model } : {
+        model: { ...model, projects: { ...model.projects, draft: { name, path: project.path, editing: true }, error: null } },
+        commands: [FocusProjectControl({ control: "path" })],
       }
     },
+    CancelledProjectDraft: () => model.projects.loading || model.projects.saving ? { model } : ({
+      model: { ...model, projects: { ...model.projects, draft: null, error: null } },
+      commands: [FocusProjectControl({ control: "add" })],
+    }),
+    FocusedProjectControl: () => ({ model }),
     SubmittedProject: () => {
-      const { name, path, saving, loading } = model.projects
-      const candidate = { name: name.trim(), path: path.trim() }
-      if (saving || loading || !Schema.is(ProjectName)(candidate.name) || !Schema.is(ProjectPath)(candidate.path)) return { model }
+      const { draft, saving, loading } = model.projects
+      if (draft === null || saving || loading) return { model }
+      const name = draft.editing ? draft.name : draft.name.trim()
+      const path = draft.path.trim()
+      if (!Schema.is(ProjectName)(name) || !Schema.is(ProjectPath)(path)) return { model }
       return {
         model: { ...model, projects: { ...model.projects, saving: true, error: null } },
-        commands: [SaveProject(candidate)],
+        commands: [SaveProject(draft.editing ? { name, path } : { name, path, createOnly: true })],
       }
     },
     RemovedProjectOverride: ({ name }) => model.projects.loading || model.projects.saving ? { model } : {
       model: { ...model, projects: { ...model.projects, saving: true, error: null } },
       commands: [SaveProject({ name, path: null })],
     },
-    SavedProjectSettings: ({ data }) => loadIdeas({
-      ...model, projects: { ...model.projects, data, saving: false, error: null, name: "", path: "" },
-    }),
+    SavedProjectSettings: ({ data }) => {
+      const next = loadIdeas({ ...model, projects: { ...model.projects, data, saving: false, error: null, draft: null } })
+      return model.projects.draft === null ? next : { ...next, commands: [...next.commands, FocusProjectControl({ control: "add" })] }
+    },
     SelectedThreadProject: ({ name }) => {
       if (model.newThread.saving || model.newThread.idea !== null) return { model }
       const remember = name !== null && model.newThread.source === null

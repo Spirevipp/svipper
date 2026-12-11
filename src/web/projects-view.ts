@@ -7,19 +7,57 @@ import { searchSelect } from "./search-select"
 import { selectedSetupProject } from "./projects"
 
 export const projectsView = (state: Model["projects"], h: HtmlBuilder<Message>): Html => {
-  const { data, loading, saving, error, name, path } = state
+  const { data, loading, saving, error, draft } = state
   const busy = loading || saving
-  const canSave = !busy && data !== null && Schema.is(ProjectName)(name.trim()) && Schema.is(ProjectPath)(path.trim())
+  const canSave = !busy && draft !== null && Schema.is(ProjectName)(draft.name.trim()) && Schema.is(ProjectPath)(draft.path.trim())
   return h.section([h.Class("panel projects"), h.AriaLabelledBy("projects-heading")], [
     h.div([h.Class("panel__heading projects__heading")], [
       h.h2([h.Class("panel__title"), h.Id("projects-heading")], ["Projects"]),
-      h.button([
-        h.Class("button button--compact"), h.Type("button"), h.Disabled(busy), h.OnClick(Message.RefreshProjectSettings()),
-      ], ["Refresh projects"]),
+      h.div([h.Class("settings__actions")], [
+        h.button([
+          h.Class("button button--compact button--primary"), h.Type("button"), h.Id("projects-add"),
+          h.Disabled(busy || data === null || draft?.editing === false), h.OnClick(Message.StartedProject()),
+        ], ["Add project"]),
+        h.button([
+          h.Class("button button--compact"), h.Type("button"), h.Disabled(busy), h.OnClick(Message.RefreshProjectSettings()),
+        ], ["Refresh projects"]),
+      ]),
     ]),
     h.div([h.Class("settings__body projects__body")], [
       ...(error === null ? [] : [h.p([h.Class("workspace__error"), h.Role("alert")], [error])]),
       ...(data === null ? (loading ? [h.p([h.Role("status")], ["Loading projects…"])] : []) : [
+        ...(draft === null ? [] : [
+          h.form([h.Class("projects__form"), h.OnSubmit(Message.SubmittedProject())], [
+            h.label([h.Class("task-field")], [
+              h.span([], ["Project name"]),
+              h.input([
+                h.Class("task-field__control"), h.Id("projects-name"), h.Value(draft.name), h.Placeholder("Product"),
+                h.Maxlength(100), h.Required(true), h.Readonly(draft.editing), h.Disabled(busy),
+                h.OnInput((value) => Message.ChangedProjectDraft({ field: "name", value })),
+              ]),
+            ]),
+            h.label([h.Class("task-field")], [
+              h.span([], ["Folder path"]),
+              h.input([
+                h.Class("task-field__control"), h.Id("projects-path"), h.Value(draft.path), h.Placeholder("../"),
+                h.Maxlength(4096), h.Required(true), h.Disabled(busy),
+                h.OnInput((value) => Message.ChangedProjectDraft({ field: "path", value })),
+              ]),
+            ]),
+            h.div([h.Class("projects__form-actions settings__actions")], [
+              h.button([
+                h.Class("button button--primary"), h.Type("submit"), h.Disabled(!canSave),
+              ], [saving ? "Saving…" : draft.editing ? "Save changes" : "Add project"]),
+              h.button([
+                h.Class("button"), h.Type("button"), h.Disabled(busy), h.OnClick(Message.CancelledProjectDraft()),
+              ], ["Cancel"]),
+            ]),
+          ]),
+          h.p([h.Class("projects__hint"), h.Title(data.overrideFile)], [
+            "Local entries are saved in ", h.code([], ["svipper-override.json"]), ". Use a path relative to the config folder or an absolute path.",
+          ]),
+        ]),
+        ...(draft === null && data.projects.length === 0 ? [h.p([h.Class("projects__hint")], ["No project folders configured."])] : []),
         ...(data.projects.length === 0 ? [] : [
           h.ul([h.Class("projects__list")], data.projects.map((project) => h.li([
             h.Key(project.name), h.Class("projects__row"),
@@ -41,28 +79,6 @@ export const projectsView = (state: Model["projects"], h: HtmlBuilder<Message>):
               ], ["Remove local entry"])] : []),
             ]),
           ]))),
-        ]),
-        h.form([h.Class("projects__form"), h.OnSubmit(Message.SubmittedProject())], [
-          h.label([h.Class("task-field")], [
-            h.span([], ["Project name"]),
-            h.input([
-              h.Class("task-field__control"), h.Value(name), h.Placeholder("Product"), h.Maxlength(100), h.Required(true), h.Disabled(busy),
-              h.OnInput((value) => Message.ChangedProjectDraft({ field: "name", value })),
-            ]),
-          ]),
-          h.label([h.Class("task-field")], [
-            h.span([], ["Folder path"]),
-            h.input([
-              h.Class("task-field__control"), h.Value(path), h.Placeholder("../"), h.Maxlength(4096), h.Required(true), h.Disabled(busy),
-              h.OnInput((value) => Message.ChangedProjectDraft({ field: "path", value })),
-            ]),
-          ]),
-          h.button([
-            h.Class("button button--primary"), h.Type("submit"), h.Disabled(!canSave),
-          ], [saving ? "Saving…" : "Save local project"]),
-        ]),
-        h.p([h.Class("projects__hint"), h.Title(data.overrideFile)], [
-          "Local entries are saved in ", h.code([], ["svipper-override.json"]), ". Use a path relative to the config folder or an absolute path.",
         ]),
       ]),
     ]),

@@ -74,7 +74,9 @@ test("named projects merge per key and UI saves preserve unrelated override sett
       expect(projectPermissionResource(path.join(root, "personal"))).toBe(`${path.join(root, "personal").split(path.sep).join("/")}/*`)
       expect(projectPermissionResource(path.join(root, "wide*"))).toBeNull()
       expect(projectPermissionResource(path.parse(root).root)).toBeNull()
-      yield* projects.save({ name: "Tools", path: "hardware" })
+      yield* projects.save({ name: "Tools", path: "hardware", createOnly: true })
+      expect((yield* Effect.flip(projects.save({ name: "Missing", path: "hardware", createOnly: true }))).message).toContain("already exists")
+      expect((yield* Effect.flip(projects.save({ name: "Tools", path: "personal", createOnly: true }))).message).toContain("already exists")
       yield* projects.save({ name: "Product", path: null })
       expect((yield* projects.resolve("Product")).directory).toBe(yield* fs.realPath(path.join(root, "product")))
       expect(JSON.parse(yield* fs.readFileString(override))).toEqual({
