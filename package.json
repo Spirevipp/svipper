@@ -16,7 +16,7 @@
     "@effect/platform-browser": "4.1.7",
     "@effect/platform-bun": "4.1.7",
     "@effect/sql-sqlite-bun": "4.1.7",
-    "@opencode/sdk": "2.4.1",
+    "@opencode/sdk": "2.6.3",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",
     "foldkit": "0.171.1"
@@ -27,8 +27,5 @@
     "drizzle-kit": "1.0.0-rc.6",
     "typescript": "6.0.3",
     "vite": "8.4.4"
-  },
-  "patchedDependencies": {
-    "@opencode/core@2.4.1": "patches/opencode-core-2.4.1.patch"
   }
 }
