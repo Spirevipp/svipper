@@ -42,6 +42,10 @@ Both commands launch the web server and Improve worker. Development reloads rest
 
 Use **?** in the header for help with the current page, Settings section or setup step. Press **Escape** to close the panel.
 
+### Foldkit inspection
+
+Run `SVIPPER_DEVTOOLS=1 bun run dev` to enable Foldkit’s authenticated loopback relay for that instance. Open Svipper in a browser and use Codex from the Svipper checkout with Node.js 22.19 or later on PATH. The [project configuration](.codex/config.toml) enables nine inspection tools, including `foldkit_list_runtimes`. Model snapshots and message history can contain task and chat content. Restart without the flag to disable the relay.
+
 ### macOS completion notifications
 
 When Svipper runs in your macOS login session, it posts Notification Center alerts for finished chat and Improve replies, runs that need attention, tasks marked complete, and completed external agent runs. Keep Svipper running to receive alerts with the browser closed. macOS controls whether banners appear in **System Settings → Notifications**.

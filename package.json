@@ -22,6 +22,7 @@
     "foldkit": "0.171.1"
   },
   "devDependencies": {
+    "@foldkit/devtools-mcp": "0.26.0",
     "@foldkit/vite-plugin": "0.29.1",
     "@types/bun": "1.4.5",
     "drizzle-kit": "1.0.0-rc.6",

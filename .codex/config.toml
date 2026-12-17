@@ -1,0 +1,15 @@
+[mcp_servers.foldkit-devtools]
+command = "node"
+args = ["node_modules/@foldkit/devtools-mcp/dist/server.js"]
+cwd = "."
+enabled_tools = [
+    "foldkit_count_messages_by_tag",
+    "foldkit_diff_models",
+    "foldkit_get_init",
+    "foldkit_get_message",
+    "foldkit_get_model",
+    "foldkit_get_model_at",
+    "foldkit_get_runtime_state",
+    "foldkit_list_messages",
+    "foldkit_list_runtimes",
+]
