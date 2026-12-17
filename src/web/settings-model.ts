@@ -91,9 +91,9 @@ export const sameImportSelection = (left: CredentialImportSelection, right: Cred
 
 export const modelKey = (providerID: string, id: string) => JSON.stringify([providerID, id])
 
-export const providerModelsVisible = (model: SettingsModel, id: string) => !model.data?.disabledProviders.includes(id)
+export const providerModelsVisible = (model: Pick<SettingsModel, "data">, id: string) => !model.data?.disabledProviders.includes(id)
 
-export const selectableModels = (model: SettingsModel) => (model.data?.catalog.models ?? [])
+export const selectableModels = (model: Pick<SettingsModel, "data">) => (model.data?.catalog.models ?? [])
   .filter(({ providerID }) => providerModelsVisible(model, providerID))
 
 export const modelSearchOptions = (models: ReturnType<typeof selectableModels>) =>
