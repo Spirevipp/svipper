@@ -6,7 +6,10 @@ import { Message } from "./model"
 const trackTabIndicator = (nav: HTMLElement) => {
   const align = () => {
     const selected = nav.querySelector('.app__tab[aria-pressed="true"]')
-    if (selected === null) return
+    if (selected === null) {
+      nav.removeAttribute("data-tab-indicator")
+      return
+    }
 
     const tab = selected.getBoundingClientRect()
     const bounds = nav.getBoundingClientRect()
@@ -14,10 +17,10 @@ const trackTabIndicator = (nav: HTMLElement) => {
     nav.style.setProperty("--tab-indicator-bottom", `${tab.bottom - bounds.top}px`)
     nav.style.setProperty("--tab-indicator-width", `${tab.width}px`)
     nav.style.setProperty("--tab-indicator-height", `${tab.height}px`)
+    nav.setAttribute("data-tab-indicator", "")
   }
 
   align()
-  nav.setAttribute("data-tab-indicator", "")
 
   const selection = new MutationObserver(align)
   selection.observe(nav, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] })
