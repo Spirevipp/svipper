@@ -13,20 +13,20 @@
     "db:check": "bun --bun drizzle-kit check"
   },
   "dependencies": {
-    "@effect/platform-browser": "4.1.5",
-    "@effect/platform-bun": "4.1.5",
-    "@effect/sql-sqlite-bun": "4.1.5",
+    "@effect/platform-browser": "4.1.7",
+    "@effect/platform-bun": "4.1.7",
+    "@effect/sql-sqlite-bun": "4.1.7",
     "@opencode/sdk": "2.4.1",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "4.1.5",
-    "foldkit": "0.171.0"
+    "effect": "4.1.7",
+    "foldkit": "0.171.1"
   },
   "devDependencies": {
     "@foldkit/vite-plugin": "0.29.1",
     "@types/bun": "1.4.5",
     "drizzle-kit": "1.0.0-rc.6",
     "typescript": "6.0.3",
-    "vite": "8.3.8"
+    "vite": "8.4.4"
   },
   "patchedDependencies": {
     "@opencode/core@2.4.1": "patches/opencode-core-2.4.1.patch"
