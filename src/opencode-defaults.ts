@@ -18,14 +18,13 @@ const columns = ({ id, providerID, variant }: OpenCodeModel) => ({ modelID: id, 
 export const readOpenCodeDefaults = (db: Reader) => Effect.gen(function*() {
   const overall = yield* db.select().from(opencodeSettings).get()
   const scopes = yield* db.select().from(scopedModelDefaults)
-  const chat = scopes.find(({ scope }) => scope === "chatModel")
-  const improve = scopes.find(({ scope }) => scope === "improveModel")
-  const pipeline = scopes.find(({ scope }) => scope === "pipelineModel")
+  const scoped: Partial<Record<typeof ScopedModelDefault.Type, OpenCodeModel>> = {}
+  for (const row of scopes) {
+    if (ScopedModelDefault.literals.includes(row.scope)) scoped[row.scope] = selection(row)
+  }
   return {
     model: overall === undefined ? null : selection(overall),
-    ...(chat === undefined ? {} : { chatModel: selection(chat) }),
-    ...(improve === undefined ? {} : { improveModel: selection(improve) }),
-    ...(pipeline === undefined ? {} : { pipelineModel: selection(pipeline) }),
+    ...scoped,
   } satisfies OpenCodeDefaults
 })
 
