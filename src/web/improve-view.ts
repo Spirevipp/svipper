@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Improvement, ImprovementAction, ImproveTask } from "../api"
+import { agentQueueView } from "./agent-queue-view"
 import { chatComposer, effectiveComposerModel, newConversationForm } from "./chat-composer"
 import { alternateChatDelivery, chatDeliveryLabels } from "./chat-preferences"
 import { queuedMessageList } from "./chat-queue-view"
@@ -93,38 +94,20 @@ const queue = (
   if (rows.length === 0) return null
   const { improve } = model
   const names = modelNames(model)
-  return h.section([h.Key("improve-queue"), h.Class("panel tasks__group"), h.AriaLabelledBy("improve-queue-heading")], [
-    h.div([h.Class("panel__heading tasks__heading")], [h.h2([h.Id("improve-queue-heading"), h.Class("panel__title")], ["Improve queue"])]),
-    h.ul([h.Class("tasks__list"), h.Role("list")], rows.map((run, index) => {
-      const task = run.chatId == null ? undefined : tasksByChat.get(run.chatId)
-      const title = task?.title ?? run.title ?? run.prompt
-      const move = (label: string, glyph: string, target: number | undefined) => h.button([
-        h.Class("button button--compact"), h.Type("button"), h.AriaLabel(`Move ${title} ${label}`),
-        h.Disabled(target === undefined || improve.queueMutation), h.OnClick(Message.MovedImprovement({ id: run.id, target: target ?? run.id })),
-      ], [glyph])
-      return h.li([
-        h.Key(String(run.id)), h.Class(`tasks__task tasks__queue-row improve__queue-row${improve.dropTarget === run.id ? " improve__queue-row--target" : ""}`),
-        ...(rows.length < 2 ? [] : [
-          h.AllowDrop(), h.OnDragEnter(Message.EnteredImprovementDropTarget({ id: run.id })),
-          h.OnDragLeave(Message.LeftImprovementDropTarget({ id: run.id })), h.OnDrop(Message.DroppedImprovement({ target: run.id })),
-        ]),
-      ], [
-        ...(rows.length < 2 ? [] : [h.span([
-          h.Class("improve__queue-grip"), h.Draggable(!improve.queueMutation), h.AriaHidden(true),
-          h.OnDragStart(Message.DraggedImprovement({ id: run.id })), h.OnDragEnd(Message.EndedImprovementDrag()),
-        ], ["⠿"])]),
-        h.button([
-          h.Class("tasks__task-button"), h.Type("button"), h.Disabled(task === undefined),
-          h.OnClick(Message.OpenedImprove({ id: task?.id ?? "", ...(run.chatId == null ? {} : { chatId: run.chatId }) })),
-        ], [
-          h.span([h.Class("tasks__task-title"), h.Title(run.prompt)], [run.title ?? run.prompt]),
-          h.span([h.Class("tasks__queue-state")], [runModel(run, names) ?? "Queued"]),
-        ]),
-        ...(rows.length < 2 ? [] : [move("up", "↑", rows[index - 1]?.id), move("down", "↓", rows[index + 1]?.id)]),
-        control(run, "cancel", "Cancel", improve.queueMutation, h),
-      ])
-    })),
-  ])
+  return agentQueueView<Message>(rows.map(run => {
+    const task = run.chatId == null ? undefined : tasksByChat.get(run.chatId)
+    return {
+      id: run.id, name: task?.title ?? run.title ?? run.prompt, title: run.title ?? run.prompt,
+      prompt: run.prompt, status: runModel(run, names) ?? "Queued",
+      open: task && Message.OpenedImprove({ id: task.id, ...(run.chatId == null ? {} : { chatId: run.chatId }) }),
+      cancel: Message.ClickedImprovementControl({ id: run.id, action: "cancel" }),
+    }
+  }), {
+    id: "improve-queue", heading: "Improve queue", busy: improve.queueMutation, target: improve.dropTarget,
+    drag: id => Message.DraggedImprovement({ id }), end: Message.EndedImprovementDrag(),
+    enter: id => Message.EnteredImprovementDropTarget({ id }), leave: id => Message.LeftImprovementDropTarget({ id }),
+    drop: target => Message.DroppedImprovement({ target }), move: (id, target) => Message.MovedImprovement({ id, target }),
+  }, h)
 }
 
 const improvementThread = (

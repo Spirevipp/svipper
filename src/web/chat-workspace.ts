@@ -1,7 +1,5 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
-import type { Message } from "./model"
-
 export const chatSections = [
   { id: "waiting", label: "Waiting on User" },
   { id: "active", label: "Active / working" },
@@ -10,27 +8,29 @@ export const chatSections = [
   { id: "complete", label: "Complete" },
 ] as const
 
-type Workspace = {
-  readonly id: "tasks" | "improve"
+type Workspace<M> = {
+  readonly id: string
+  readonly embedded?: boolean
   readonly title: string
   readonly listLabel: string
   readonly groups: readonly Html[]
   readonly intake?: Html
   readonly query: string
   readonly searchLabel: string
-  readonly onSearch: (query: string) => Message
+  readonly onSearch: (query: string) => M
   readonly conversation?: readonly Html[]
   readonly listOpen?: boolean
   readonly slide?: boolean
   readonly expanding?: boolean
   readonly withDetails?: boolean
-  readonly onToggleList: Message
+  readonly onToggleList: M
 }
 
-export const chatWorkspace = (workspace: Workspace, h: HtmlBuilder<Message>): Html => {
+export const chatWorkspace = <M>(workspace: Workspace<M>, h: HtmlBuilder<M>): Html => {
   const open = workspace.conversation !== undefined
   const layout = open ? workspace.listOpen ? " tasks--open tasks--list-open" : " tasks--open" : ""
-  return h.main([
+  const container = workspace.embedded ? h.section : h.main
+  return container([
     h.Key(workspace.id), h.Class(`app__page workspace tasks${layout}${workspace.expanding ? " tasks--expanding" : ""}`),
     h.AriaLabel(workspace.title),
   ], [
@@ -56,8 +56,8 @@ export const chatWorkspace = (workspace: Workspace, h: HtmlBuilder<Message>): Ht
   ])
 }
 
-export const chatGroup = (
-  id: string, label: string, rows: readonly Html[], countLabel: string, h: HtmlBuilder<Message>,
+export const chatGroup = <M>(
+  id: string, label: string, rows: readonly Html[], countLabel: string, h: HtmlBuilder<M>,
 ) => h.section([
   h.Key(id), h.Class(`panel tasks__group${rows.length === 0 ? " tasks__group--empty" : ""}`), h.AriaLabelledBy(id),
 ], [
@@ -68,19 +68,19 @@ export const chatGroup = (
   ...(rows.length === 0 ? [] : [h.ul([h.Class("tasks__list"), h.Role("list")], rows)]),
 ])
 
-type ChatOverview = {
+type ChatOverview<M> = {
   readonly id: string
   readonly title: string
   readonly activeLabel: string
-  readonly chats: readonly { readonly id: string; readonly label: string; readonly active: boolean; readonly onOpen: Message }[]
+  readonly chats: readonly { readonly id: string; readonly label: string; readonly active: boolean; readonly onOpen: M }[]
   readonly active: boolean
   readonly expanded: boolean
   readonly status: Html
-  readonly onToggle: Message
-  readonly onOpen: Message
+  readonly onToggle: M
+  readonly onOpen: M
 }
 
-export const chatOverview = (row: ChatOverview, h: HtmlBuilder<Message>): Html => {
+export const chatOverview = <M>(row: ChatOverview<M>, h: HtmlBuilder<M>): Html => {
   const subChatsId = `task-chats-${row.id}`
   return h.li([h.Key(row.id), h.Class("tasks__task")], [
     h.div([h.Class("tasks__task-row")], [
