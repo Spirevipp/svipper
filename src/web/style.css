@@ -1424,6 +1424,9 @@
 .search-select__trigger:enabled:hover { border-color: var(--control-hover); }
 .search-select__trigger:disabled { opacity: 0.55; }
 .search-select__trigger[aria-expanded="true"] { border-color: var(--selection); }
+.search-select__trigger--compact { width: 2.35rem; justify-content: center; padding-inline: 0; }
+.search-select__trigger--compact .search-select__chevron { margin-inline-end: 0; }
+.search-select__trigger--compact + .search-select__popup { box-sizing: border-box; }
 .search-select__value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-select__chevron {
   flex: none;

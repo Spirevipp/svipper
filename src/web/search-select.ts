@@ -1,9 +1,12 @@
 import { Effect } from "effect"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
+import { defineMessageUnion } from "foldkit/message"
 
 import { trackDropdownPosition } from "./dropdown-position"
-import { Message } from "./model"
+
+const Message = defineMessageUnion({ MountedSearchSelect: {} })
+export type SearchSelectMessage = typeof Message.Type
 
 type SearchOption = {
   readonly value: string
@@ -12,14 +15,15 @@ type SearchOption = {
   readonly disabled?: boolean
 }
 
-type SearchSelect = {
+type SearchSelect<M> = {
   readonly id: string
   readonly label: string
   readonly value: string
   readonly options: readonly SearchOption[]
   readonly disabled?: boolean
+  readonly compact?: boolean
   readonly className?: string
-  readonly onChange: (value: string) => Message
+  readonly onChange: (value: string) => M
 }
 
 const normalize = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase()
@@ -79,7 +83,8 @@ const mountSearchSelect = (root: Element) => {
     }
 
     input.value = ""
-    stopPositioning = trackDropdownPosition(trigger, popup, { minWidth: 176, preferredHeight: 280 })
+    const minWidth = trigger.classList.contains("search-select__trigger--compact") ? 360 : 176
+    stopPositioning = trackDropdownPosition(trigger, popup, { minWidth, preferredHeight: 280 })
     filter(true)
   }, { signal })
 
@@ -151,7 +156,7 @@ const mountSearchSelect = (root: Element) => {
   }
 }
 
-const MountSearchSelect = Mount.define("MountSearchSelect", {
+export const MountSearchSelect = Mount.define("MountSearchSelect", {
   messages: [Message.MountedSearchSelect],
   execute: ({ element }) => Effect.acquireRelease(
     Effect.sync(() => mountSearchSelect(element)),
@@ -159,19 +164,21 @@ const MountSearchSelect = Mount.define("MountSearchSelect", {
   ).pipe(Effect.as(Message.MountedSearchSelect())),
 })
 
-export const searchSelect = (select: SearchSelect, h: HtmlBuilder<Message>): Html => {
-  const { id, label, value, options, disabled = false } = select
+export const searchSelect = <M>(select: SearchSelect<M>, h: HtmlBuilder<M | SearchSelectMessage>): Html => {
+  const { id, label, value, options, disabled = false, compact = false } = select
   const popupId = `${id}-popup`
   const listId = `${id}-options`
   const valueId = `${id}-value`
   const selected = options.find((option) => option.value === value)
+  const triggerLabel = compact ? `Search ${label.toLocaleLowerCase()}` : label
   return h.div([h.Key(id), h.Class("search-select"), h.OnMount(MountSearchSelect())], [
     h.button([
-      h.Class(`task-field__control search-select__trigger${select.className ? ` ${select.className}` : ""}`),
+      h.Class(["task-field__control", "search-select__trigger", compact && "search-select__trigger--compact", select.className].filter(Boolean).join(" ")),
       h.Type("button"), h.Disabled(disabled), h.Popovertarget(popupId),
-      h.AriaLabel(label), h.AriaDescribedBy(valueId), h.AriaHasPopup("listbox"), h.AriaExpanded(false), h.AriaControls(listId),
+      h.AriaLabel(triggerLabel), ...(compact ? [h.Title(triggerLabel)] : []),
+      h.AriaDescribedBy(valueId), h.AriaHasPopup("listbox"), h.AriaExpanded(false), h.AriaControls(listId),
     ], [
-      h.span([h.Class("search-select__value"), h.Id(valueId)], [selected?.label ?? "Choose an option"]),
+      h.span([h.Class("search-select__value"), h.Id(valueId), h.Hidden(compact)], [selected?.label ?? "Choose an option"]),
       h.span([h.Class("search-select__chevron"), h.AriaHidden(true)], []),
     ]),
     h.div([h.Class("search-select__popup"), h.Id(popupId), h.Popover("auto")], [
