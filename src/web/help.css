@@ -1,0 +1,66 @@
+.page-help__trigger, .page-help__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.page-help__trigger span {
+  display: grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  line-height: 1;
+  font-weight: 700;
+}
+.page-help__trigger:hover, .page-help__close:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.page-help__trigger:focus-visible, .page-help__close:focus-visible { outline: 2px solid var(--selection); }
+.app:has(.page-help:popover-open) .page-help__trigger { color: var(--selection); }
+.page-help {
+  position: fixed;
+  inset: 3.5rem max(0.75rem, (100vw - 90rem) / 2) auto auto;
+  box-sizing: border-box;
+  width: min(26rem, 100% - 1.5rem);
+  max-height: calc(100dvh - 4.25rem);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control-border);
+  border-radius: 0.65rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0.75rem 2rem var(--dropdown-shadow);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.page-help__header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.65rem 0.6rem 1.1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.page-help__close { font-size: 1.35rem; }
+.page-help__title { margin: 0; font-size: 1.05rem; }
+.page-help__body { display: grid; gap: 0.9rem; padding: 1rem 1.1rem 1.2rem; }
+.page-help__heading { margin: 0 0 0.15rem; font-size: inherit; font-weight: 650; }
+.page-help__summary { margin: 0; }
+.page-help__text { margin: 0; color: var(--muted); }

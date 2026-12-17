@@ -40,6 +40,8 @@ Set `PORT` to override the public port in either mode. Bun skips dependency life
 
 Both commands launch the web server and Improve worker. Development reloads restart the web server while the worker continues processing its current run.
 
+Use **?** in the header for help with the current page, Settings section or setup step. Press **Escape** to close the panel.
+
 ### macOS completion notifications
 
 When Svipper runs in your macOS login session, it posts Notification Center alerts for finished chat and Improve replies, runs that need attention, tasks marked complete, and completed external agent runs. Keep Svipper running to receive alerts with the browser closed. macOS controls whether banners appear in **System Settings → Notifications**.

@@ -6,6 +6,8 @@ import { graphRoots, graphTree, layoutGraph, nodeHeight, nodeWidth } from "./gra
 import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
+import { helpButton, helpPanel } from "./help"
+import { pageHelp } from "./page-help"
 import { ideasView } from "./ideas-view"
 import { improveView } from "./improve-view"
 import { hoverDropdown } from "./hover-dropdown"
@@ -414,6 +416,8 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                 h.span([h.Class("app__tab-label")], [pages[page].label]),
               ]),
             ])),
+            helpButton("page-help", pages[model.page].label, h),
+            helpPanel("page-help", pageHelp(model), h),
             themeToggle(model, h),
           ]),
         ]),

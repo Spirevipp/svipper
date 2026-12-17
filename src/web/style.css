@@ -1579,7 +1579,9 @@
   }
 }
 
-@media (max-width: 56rem) {
+@media (max-width: 64rem) {
+  .app__header-inner { padding-inline: 1rem; column-gap: 0.75rem; }
+  .app__tab { padding-inline: 0.3rem; }
   .usage-tracker--header > button .usage-tracker__reading { display: none; }
 }
 
