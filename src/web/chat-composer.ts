@@ -1,3 +1,4 @@
+import { modes } from "./access"
 import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
@@ -31,6 +32,14 @@ type Composer = {
 }
 
 export const chatComposer = (composer: Composer, h: HtmlBuilder<Message>): Html => {
+  const feature = composer.target === "improve" || composer.target === "improve-chat" ? "improve" : "tasks"
+  if (!modes.agents || modes[feature] !== true) {
+    const reason = modes[feature] === "readonly" ? "This workspace is read-only." : "Agents are disabled on this instance."
+    return h.div([h.Class("chat-composer")], [
+      h.textarea([h.Class("task-field__control chat-composer__input"), h.AriaLabel(composer.label),
+        h.Rows(2), h.Disabled(true), h.Placeholder(reason)]),
+    ])
+  }
   const { delivery } = composer
   const alternateSubmit = delivery === undefined ? undefined
     : composer.onAlternateSubmit ?? Message.SubmittedThreadReply({ delivery: alternateChatDelivery(delivery.delivery) })

@@ -1,3 +1,4 @@
+import { landingPage, modes, pageEnabled, routeEnabled, sectionEnabled, setupEnabled, taskAgents } from "./access"
 import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, Render, type Runtime, type Update } from "foldkit"
@@ -181,7 +182,7 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences, ideasPreferences, location }) => {
   const model: Model = {
-    theme, systemTheme, page: "graph", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
+    theme, systemTheme, page: landingPage(), pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     navigation: { path: location.path, position: location.position ?? 0, pending: null, error: null },
     taskList: { query: "", activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
@@ -207,14 +208,14 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     },
   }
   const settings = ensureSettingsPageData(model)
-  const activity = refreshChatActivity(settings.model)
-  const improve = refreshImprovements(activity.model)
+  const activity = modes.tasks ? refreshChatActivity(settings.model) : settings
+  const improve = modes.improve ? refreshImprovements(activity.model) : activity
   const initial = activateRoute(improve.model, location.path, location.position ?? 0)
   return {
     model: { ...initial.model, pageEntrance: "initial" },
     commands: [
-      ...(location.position === null ? [WriteLocation({ path: location.path, position: 0, replace: true })] : []),
-      FetchTasks({ background: false }), FetchProviderUsage(),
+      ...(location.position === null && initial.model.navigation.path === location.path ? [WriteLocation({ path: location.path, position: 0, replace: true })] : []),
+      ...(modes.tasks ? [FetchTasks({ background: false })] : []), ...(modes.agents ? [FetchProviderUsage()] : []),
       ...settings.commands, ...activity.commands, ...(improve.commands ?? []), ...(initial.commands ?? []),
     ],
   }
@@ -289,6 +290,7 @@ const emptyChat = {
 } as const
 
 const refreshChatUsage = (model: Model, supersede = false) => {
+  if (!modes.agents) return { model, commands: [] }
   const { thread } = model
   if (thread === null || thread.chatId === null || thread.loadState !== "ready"
     || (thread.usage.loading && !supersede)) return { model, commands: [] }
@@ -299,7 +301,7 @@ const refreshChatUsage = (model: Model, supersede = false) => {
   }
 }
 
-const refreshProviderUsage = (model: Model) => model.providerUsage.loading ? { model, commands: [] } : {
+const refreshProviderUsage = (model: Model) => !modes.agents || model.providerUsage.loading ? { model, commands: [] } : {
   model: { ...model, providerUsage: { ...model.providerUsage, loading: true, failed: false } },
   commands: [FetchProviderUsage()],
 }
@@ -332,13 +334,14 @@ const saveChatPreferences = (model: Model, preferences: ChatPreferences) => ({
 })
 
 const refreshModelCatalog = (model: Model) => {
+  if (!modes.agents) return { model, commands: [] }
   const settings = refreshSettings(model.settings)
   return { ...settings, model: { ...model, settings: settings.model } }
 }
 
 const ensureModelCatalog = (model: Model) => model.settings.data === null ? refreshModelCatalog(model) : { model, commands: [] }
 
-const refreshProjects = (model: Model) => model.projects.loading || model.projects.saving
+const refreshProjects = (model: Model) => (!modes["settings.projects"] && !modes.ideas && !modes["tasks.new"]) || model.projects.loading || model.projects.saving
   ? { model, commands: [] }
   : { model: { ...model, projects: { ...model.projects, loading: true, error: null } }, commands: [FetchProjects()] }
 
@@ -355,7 +358,7 @@ const refreshExecutionSettings = (model: Model) => model.execution.busy ? { mode
 
 const ensureSettingsPageData = (model: Model) => {
   const setup = ensureSetupData(model)
-  if (setup.model.execution.data !== null) return setup
+  if (!modes.agents || setup.model.execution.data !== null) return setup
   const execution = refreshExecutionSettings(setup.model)
   return { model: execution.model, commands: [...setup.commands, ...execution.commands] }
 }
@@ -365,7 +368,7 @@ const openSetup = (model: Model) => ensureSettingsPageData({
 })
 
 const checkFirstRun = (model: Model) =>
-  model.navigation.path === "/" && model.page === "graph" && model.pageEntrance === "initial" && model.loadState === "ready" &&
+  setupEnabled() && model.navigation.path === "/" && model.page === "graph" && model.pageEntrance === "initial" && model.loadState === "ready" &&
     model.tasks.length === 0 && model.projects.data !== null && !model.setup.dismissed
     ? openSetup(model) : { model }
 
@@ -460,6 +463,7 @@ const moveImprovement = (model: Model, id: number | null, target: number, within
 const emptyImproveUsage = { open: false, data: null, loading: false, failed: false }
 
 const refreshImproveUsage = (model: Model, supersede = false) => {
+  if (!modes.agents) return { model, commands: [] }
   const { selected, usageVersion } = model.improve
   if (selected === null || selected.usage.loading && !supersede) return { model, commands: [] }
   const version = usageVersion + 1
@@ -556,8 +560,13 @@ const resolveRoute = (model: Model): NavigationUpdate => {
 
 const activateRoute = (model: Model, path: string, position: number): NavigationUpdate => {
   const route = parseRoute(path)
+  if (route !== null && !routeEnabled(route)) {
+    const fallback = route.page === "settings" ? "/settings" : "/" + landingPage()
+    const next = activateRoute(model, fallback, position)
+    return { model: next.model, commands: [...(next.commands ?? []), WriteLocation({ path: fallback, position, replace: true })] }
+  }
   const navigation = { path, position, pending: route, error: null }
-  if (route === null) return { model: { ...model, navigation: { ...navigation, error: "This page could not be found." } } }
+  if (route === null) return { model: { ...navigateToPage(model, landingPage()), navigation: { ...navigation, error: "This page could not be found." } } }
   const next: Model = {
     ...navigateToPage(clearIdeaDrag(model), route.page), navigation, draft: null, error: null,
     thread: route.page === "tasks" && route.taskId !== null ? model.thread : null,
@@ -602,7 +611,7 @@ const updateModel = (model: Model, message: Message) =>
     RefreshProviderUsage: () => refreshProviderUsage(model),
     ReceivedProviderUsage: ({ data }) => ({ model: { ...model, providerUsage: { data, loading: false, failed: false } } }),
     FailedProviderUsage: () => ({ model: { ...model, providerUsage: { ...model.providerUsage, loading: false, failed: true } } }),
-    SelectedSettingsSection: ({ section }) => section === model.settingsSection ? { model } : {
+    SelectedSettingsSection: ({ section }) => !sectionEnabled(section) || section === model.settingsSection ? { model } : {
       model: { ...model, settingsSection: section, editingChatShortcut: null, chatShortcutError: null },
       commands: [RevealSettingsSection()],
     },
@@ -859,6 +868,7 @@ const updateModel = (model: Model, message: Message) =>
       return { ...queue, commands: [...(queue.commands ?? []), StoreSetupPreference()] }
     },
     SelectedPage: ({ page }) => {
+      if (!pageEnabled(page)) return { model }
       if (page === "graph" && model.page === "graph" && model.navigation.error === null && model.navigation.pending === null) return { model }
       if (!canLeaveTask(model)) return unsavedTask(model)
       const next = {
@@ -1565,7 +1575,7 @@ const updateModel = (model: Model, message: Message) =>
       const tasks = mergeTasks(model.tasks, task)
       return { model: {
         ...withTasks(model, tasks), draft: keepEditor ? taskDraft(task) : null, dirty: false, taskAction: "idle", error: null,
-        thread: task.status === "done" && model.thread?.taskId === task.id ? { ...model.thread, metadataPending: true } : model.thread,
+        thread: taskAgents() && task.status === "done" && model.thread?.taskId === task.id ? { ...model.thread, metadataPending: true } : model.thread,
       } }
     },
     RemovedTask: ({ id }) => {

@@ -46,10 +46,10 @@ type ChatTabs = {
 }
 
 export const chatTabs = ({ id, options, busy, canCreate, creating, label, onCreate, onSelect }: ChatTabs, h: HtmlBuilder<Message>): Html[] => [
-  h.button([
+  ...(canCreate ? [h.button([
     h.Class("button button--compact thread__new-chat"), h.Type("button"),
     h.Disabled(busy || !canCreate), h.OnClick(onCreate),
-  ], [creating ? "Opening…" : "New chat"]),
+  ], [creating ? "Opening…" : "New chat"])] : []),
   ...(options.length > 1 ? [h.div([h.Class("button button--compact thread__chat-menu")], [
     h.span([h.Class("thread__chat-menu-fallback"), h.AriaHidden(true)], ["▾"]),
     h.select([

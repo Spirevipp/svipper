@@ -1,3 +1,4 @@
+import { modes, taskAgents } from "./access"
 import { Option } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
@@ -136,11 +137,11 @@ const ideaDetail = (h: HtmlBuilder<Message>, idea: Idea, all: readonly Idea[], l
       ...referenceGroup(h, "Referenced by", linked.map(({ id }) => id), all),
     ]),
     h.div([h.Class("ideas__actions")], [
-      ...(closed ? [button(h, "Create revision", Message.RevisedIdea(), loading, true)] : [
+      ...(modes.ideas !== true ? [] : closed ? [button(h, "Create revision", Message.RevisedIdea(), loading, true)] : [
         button(h, "Edit", Message.EditedIdea(), loading),
         button(h, "Close Idea", Message.ClosedIdea(), loading),
       ]),
-      button(h, "Create Task", Message.StartedIdeaTask(), loading, !closed),
+      taskAgents() && modes["tasks.new"] ? button(h, "Create Task", Message.StartedIdeaTask(), loading, !closed) : null,
     ]),
   ])
 }
@@ -239,7 +240,7 @@ const kanbanBoard = (h: HtmlBuilder<Message>, ideas: IdeasState, shown: readonly
         h.h2([h.Id(columnId), h.Class("ideas__group-title")], [
           label, h.span([h.Class("ideas__count")], [String(column.length)]),
         ]),
-        ...(status === "proposed" ? [h.button([
+        ...(modes.ideas === true && status === "proposed" ? [h.button([
           h.Class("button button--compact ideas-kanban__add"), h.Type("button"), h.AriaLabel("Add proposed Idea"),
           h.Title("Add proposed Idea"), h.Disabled(!enabled), h.OnClick(Message.StartedIdea()),
         ], ["+"])] : []),
@@ -329,7 +330,7 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
           onChange: (name) => Message.SelectedIdeasProject({ name }),
         }, h),
         button(h, "Refresh", Message.RefreshIdeas(), editing || ideas.loading || model.projects.loading),
-        button(h, "New Idea", Message.StartedIdea(), editing || ideas.data === null || ideas.loading, true),
+        modes.ideas === true ? button(h, "New Idea", Message.StartedIdea(), editing || ideas.data === null || ideas.loading, true) : null,
       ]),
     ]),
     ...([ideas.error, model.projects.error].filter((message): message is string => message !== null)

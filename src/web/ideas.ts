@@ -1,3 +1,4 @@
+import { modes } from "./access"
 import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command } from "foldkit"
@@ -70,7 +71,7 @@ export const defaultIdeasProject = (model: Model) => {
 
 export const loadIdeas = (model: Model, name = defaultIdeasProject(model)) => {
   const { ideas } = model
-  if (model.projects.data === null || ideas.saving || (ideas.loading && name === ideas.projectName)) return { model, commands: [] }
+  if (!modes.ideas || model.projects.data === null || ideas.saving || (ideas.loading && name === ideas.projectName)) return { model, commands: [] }
   const directory = name === null ? model.projects.data.sourceDir
     : model.projects.data.projects.find((project) => project.name === name)?.directory
   const changed = name !== ideas.projectName || (ideas.data !== null && directory !== ideas.data.project.directory)
@@ -166,7 +167,7 @@ export const canDropIdea = (idea: Idea, status: IdeaDropTarget["status"]) =>
   idea.status === status || !isClosedIdea(idea.status)
 
 export const canDragIdeas = (ideas: IdeasState) =>
-  ideas.preferences.view === "kanban" && ideas.data !== null && !ideas.loading && !ideas.saving && ideas.editor === null
+  modes.ideas === true && ideas.preferences.view === "kanban" && ideas.data !== null && !ideas.loading && !ideas.saving && ideas.editor === null
 
 const commitPlacement = (model: Model, idea: Idea, target: IdeaDropTarget) => {
   const { data, preferences } = model.ideas

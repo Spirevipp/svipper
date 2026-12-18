@@ -15,6 +15,7 @@ type Actions<M> = {
   id: string
   heading: string
   busy: boolean
+  readOnly?: boolean
   target: number | null
   drag: (id: number) => M
   end: M
@@ -36,11 +37,11 @@ export function agentQueueView<M>(rows: readonly QueueRow<M>[], actions: Actions
       ], [glyph])
       return h.li([
         h.Key(String(row.id)), h.Class(`tasks__task tasks__queue-row improve__queue-row${actions.target === row.id ? " improve__queue-row--target" : ""}`),
-        ...(rows.length < 2 ? [] : [
+        ...(actions.readOnly || rows.length < 2 ? [] : [
           h.AllowDrop(), h.OnDragEnter(actions.enter(row.id)), h.OnDragLeave(actions.leave(row.id)), h.OnDrop(actions.drop(row.id)),
         ]),
       ], [
-        ...(rows.length < 2 ? [] : [h.span([
+        ...(actions.readOnly || rows.length < 2 ? [] : [h.span([
           h.Class("improve__queue-grip"), h.Draggable(!actions.busy), h.AriaHidden(true),
           h.OnDragStart(actions.drag(row.id)), h.OnDragEnd(actions.end),
         ], ["⠿"])]),
@@ -52,8 +53,8 @@ export function agentQueueView<M>(rows: readonly QueueRow<M>[], actions: Actions
           h.span([h.Class("tasks__task-title"), h.Title(row.prompt)], [row.title]),
           h.span([h.Class("tasks__queue-state")], [row.status]),
         ]),
-        ...(rows.length < 2 ? [] : [move("up", "↑", rows[index - 1]?.id), move("down", "↓", rows[index + 1]?.id)]),
-        h.button([h.Class("button button--compact"), h.Type("button"), h.Disabled(actions.busy), h.OnClick(row.cancel)], ["Cancel"]),
+        ...(actions.readOnly || rows.length < 2 ? [] : [move("up", "↑", rows[index - 1]?.id), move("down", "↓", rows[index + 1]?.id)]),
+        actions.readOnly ? null : h.button([h.Class("button button--compact"), h.Type("button"), h.Disabled(actions.busy), h.OnClick(row.cancel)], ["Cancel"]),
       ])
     })),
   ])

@@ -1,3 +1,4 @@
+import { modes } from "./access"
 import { Effect, Stream } from "effect"
 import { Command, Subscription } from "foldkit"
 
@@ -15,6 +16,6 @@ export const FetchProviderUsage = Command.define("FetchProviderUsage", {
 export const providerUsageSubscriptions = Subscription.make<Model, Message>()((entry) => ({
   providerUsage: entry({}, {
     modelToDependencies: () => ({}),
-    dependenciesToStream: () => Stream.tick("30 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshProviderUsage)),
+    dependenciesToStream: () => !modes.agents ? Stream.empty : Stream.tick("30 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshProviderUsage)),
   }),
 }))

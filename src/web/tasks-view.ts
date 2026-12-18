@@ -1,3 +1,4 @@
+import { taskAgents } from "./access"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task, TaskChatActivity } from "../api"
@@ -97,7 +98,7 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
               `${chatModeLabels[chat.mode ?? "build"]} · ${status}${chat.queueOverride ? " · Override on" : ""}`,
             ]),
           ]),
-          ...(messageId == null || chat.mode === "discussion" || chat.queueOverride ? [] : [h.button([
+          ...(!taskAgents() || messageId == null || chat.mode === "discussion" || chat.queueOverride ? [] : [h.button([
             h.Class("button button--compact tasks__queue-action"), h.Type("button"),
             h.AriaLabel(`Override ${label}`), h.Title("Allow the next queued message to run alongside other builds"), h.Disabled(saving),
             h.OnClick(Message.ClickedQueueOverride({ taskId: task.id, chatId: chat.id, messageId })),

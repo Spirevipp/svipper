@@ -1,3 +1,4 @@
+import { modes } from "./access"
 import { Schema } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
@@ -14,7 +15,7 @@ export const projectsView = (state: Model["projects"], h: HtmlBuilder<Message>):
     h.div([h.Class("panel__heading projects__heading")], [
       h.h2([h.Class("panel__title"), h.Id("projects-heading")], ["Projects"]),
       h.div([h.Class("settings__actions")], [
-        h.button([
+        modes["settings.projects"] !== true ? null : h.button([
           h.Class("button button--compact button--primary"), h.Type("button"), h.Id("projects-add"),
           h.Disabled(busy || data === null || draft?.editing === false), h.OnClick(Message.StartedProject()),
         ], ["Add project"]),
@@ -65,15 +66,15 @@ export const projectsView = (state: Model["projects"], h: HtmlBuilder<Message>):
             h.div([h.Class("projects__target")], [
               h.strong([], [project.name]),
               h.code([h.Title(project.directory)], [project.path]),
-              ...(project.source === "environment" ? [h.span([h.Class("projects__hint")], ["From environment"])] : []),
+              ...(modes["settings.projects"] !== true || project.source === "environment" ? [h.span([h.Class("projects__hint")], ["From environment"])] : []),
               ...(project.available ? [] : [h.span([h.Class("projects__hint")], ["Folder unavailable"])]),
             ]),
             h.div([h.Class("settings__actions")], [
-              ...(project.source === "environment" ? [] : [h.button([
+              ...(modes["settings.projects"] !== true || project.source === "environment" ? [] : [h.button([
                 h.Class("button button--compact"), h.Type("button"), h.Disabled(busy), h.AriaLabel(`Edit ${project.name}`),
                 h.OnClick(Message.EditedProject({ name: project.name })),
               ], ["Edit"])]),
-              ...(project.source === "local" ? [h.button([
+              ...(modes["settings.projects"] === true && project.source === "local" ? [h.button([
                 h.Class("button button--compact"), h.Type("button"), h.Disabled(busy), h.AriaLabel(`Remove local entry for ${project.name}`),
                 h.OnClick(Message.RemovedProjectOverride({ name: project.name })),
               ], ["Remove local entry"])] : []),

@@ -1,3 +1,4 @@
+import { improveAgents, modes } from "./access"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Improvement, ImprovementAction, ImproveTask } from "../api"
@@ -47,7 +48,7 @@ const runHistory = (runs: readonly Improvement[], task: ImproveTask, transcript:
   return runs.filter(({ status, steeringOf }) => status !== "queued" || steeringOf != null).toReversed().flatMap((run): ChatHistoryMessage[] => {
     const annotation = [runModel(run, names), run.control === "stop" ? "Stopping…" : run.control === "cancel" ? "Cancelling…"
       : run.outcome === "stopped" ? "Stopped" : run.outcome === "cancelled" ? "Cancelled" : undefined].filter(Boolean).join(" · ")
-    const actions = run.outcome === "stopped" ? [
+    const actions = improveAgents() && run.outcome === "stopped" ? [
       ...(task.complete ? [] : [control(run, "start", "Resume", improve.queueMutation, h)]),
       control(run, "cancel", "Cancel", improve.queueMutation, h),
     ] : []
@@ -62,7 +63,7 @@ const runHistory = (runs: readonly Improvement[], task: ImproveTask, transcript:
       },
       ...(run.detail === null ? [] : [{
         id: `reply-${run.id}`, role: "assistant" as const, text: final || run.detail,
-        ...(run.outcome !== "failed" || task.complete || allRetried.has(run.id) ? {} : { actions: [h.button([
+        ...(!improveAgents() || run.outcome !== "failed" || task.complete || allRetried.has(run.id) ? {} : { actions: [h.button([
           h.Class("button button--compact"), h.Type("button"), h.Disabled(improve.retrying !== null || improve.queueMutation),
           h.OnClick(Message.ClickedRetryImprovement({ id: run.id })),
         ], [improve.retrying === run.id ? "Queuing…" : "Retry"])] }),
@@ -103,7 +104,7 @@ const queue = (
       cancel: Message.ClickedImprovementControl({ id: run.id, action: "cancel" }),
     }
   }), {
-    id: "improve-queue", heading: "Improve queue", busy: improve.queueMutation, target: improve.dropTarget,
+    id: "improve-queue", readOnly: !improveAgents(), heading: "Improve queue", busy: improve.queueMutation, target: improve.dropTarget,
     drag: id => Message.DraggedImprovement({ id }), end: Message.EndedImprovementDrag(),
     enter: id => Message.EnteredImprovementDropTarget({ id }), leave: id => Message.LeftImprovementDropTarget({ id }),
     drop: target => Message.DroppedImprovement({ target }), move: (id, target) => Message.MovedImprovement({ id, target }),
@@ -137,13 +138,13 @@ const improvementThread = (
             h.AriaControls("improve-list"), h.OnClick(Message.ToggledImproveList()),
           ], ["Improve"]),
         ]),
-        rename("task", task.title),
+        improveAgents() ? rename("task", task.title) : null,
       ]),
       h.h1([h.Class("thread__title"), h.Id("improve-thread-title")], [task.title]),
       ...(task.project === null ? [] : [h.p([h.Class("thread__project"), h.Title(task.project.directory)], [`Project · ${task.project.name}`])]),
       h.div([h.Class("thread__toolbar")], [
         taskStatusTag(status, h, true),
-        h.div([h.Class("thread__actions")], [
+        !improveAgents() ? null : h.div([h.Class("thread__actions")], [
           ...(running === undefined ? [] : [control(running, "stop", "Stop", busy || running.control !== null, h)]),
           h.button([
             h.Type("button"), h.Class("button button--compact"), h.Disabled(busy || !task.complete && active),
@@ -153,10 +154,10 @@ const improvementThread = (
       ]),
       h.div([h.Class("thread__chat-controls")], [
         ...chatTabs({
-          id: chat.id, options: tabs, busy, canCreate: !task.complete, creating: false, label: "Improve chats",
+          id: chat.id, options: tabs, busy, canCreate: improveAgents() && !task.complete, creating: false, label: "Improve chats",
           onCreate: Message.ClickedNewImproveChat(), onSelect: (chatId) => Message.OpenedImprove({ id: task.id, chatId }),
         }, h),
-        rename("chat", chatName(task, chat)),
+        improveAgents() ? rename("chat", chatName(task, chat)) : null,
         ...(selected.titleEditor === null ? [] : [
           h.form([h.Class("thread__title-editor"), h.OnSubmit(Message.SubmittedImproveTitle())], [
             h.input([
@@ -203,7 +204,7 @@ const improvementThread = (
         h.p([h.Class("workspace__error"), h.Role("alert")], [error]),
       ]),
     }, h),
-    h.div([h.Class("thread__usage-bar")], [
+    !modes.agents ? null : h.div([h.Class("thread__usage-bar")], [
       chatUsageView({ chatId: chat.id, model: chat.model, usage: selected.usage, loadState: "ready" }, settings, h, "improve-chat"),
       providerUsageView(model, "chat", effectiveComposerModel(settings, "improve-chat", chat.model), h),
     ]),

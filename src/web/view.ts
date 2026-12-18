@@ -1,3 +1,4 @@
+import { modes, pageEnabled } from "./access"
 import type { Document, Html, HtmlBuilder } from "foldkit/html"
 
 import { TaskPriority } from "../api"
@@ -392,10 +393,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         h.div([h.Class("app__header-inner")], [
           h.div([h.Class("app__identity")], [
             h.span([h.Class("app__brand")], ["Svipper"]),
-            providerUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h),
+            modes.agents ? providerUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h) : null,
           ]),
           h.div([h.Class("app__header-controls")], [
-            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.flatMap((page) => [
+            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.filter(pageEnabled).flatMap((page) => [
               ...(navSectionStarts.has(page) ? [h.span([
                 h.Key(`separator-${page}`), h.Class("app__nav-separator"), h.AriaHidden(true),
               ], [])] : []),

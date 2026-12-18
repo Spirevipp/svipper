@@ -1,3 +1,4 @@
+import { modes, taskAgents } from "./access"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ChatMode, ThreadRelation, ThreadTextLimit, type Task, type TaskChat } from "../api"
@@ -155,7 +156,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       h.AriaExpanded(thread.listOpen), h.AriaControls("tasks-list"),
       h.OnClick(Message.ToggledTaskList()),
     ], ["Tasks"]),
-    h.button([
+    !modes["tasks.graph"] ? null : h.button([
       h.Class("button button--compact"), h.Type("button"),
       h.Disabled(busy || task === undefined), h.OnClick(Message.ViewedThreadGraph()),
     ], ["View Graph"]),
@@ -200,12 +201,12 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       h.div([h.Class("thread__toolbar")], [
         navigation,
         h.div([h.Class("thread__actions")], [
-          titleButton("task", task.title),
-          h.button([
+          taskAgents() ? titleButton("task", task.title) : null,
+          modes.tasks !== true ? null : h.button([
             h.Class("button button--compact"), h.Type("button"), h.Disabled(busy || model.draft !== null),
             h.OnClick(Message.ClickedThreadDetails({ id: task.id })),
           ], ["Task details"]),
-          h.button([
+          !taskAgents() || !modes["tasks.new"] ? null : h.button([
             h.Class("button button--compact"), h.Type("button"), h.Disabled(busy),
             h.OnClick(Message.StartedFollowUp({ id: task.id })),
           ], ["New follow-up"]),
@@ -220,8 +221,8 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       ]),
       h.div([h.Class("thread__toolbar")], [
         taskStatusTag(status, h, true),
-        ...(thread.metadataPending && !turnActive ? [h.span([h.Class("thread__metadata-status"), h.Role("status")], ["Preparing metadata…"])] : []),
-        h.div([h.Class("thread__actions")], [
+        ...(taskAgents() && thread.metadataPending && !turnActive ? [h.span([h.Class("thread__metadata-status"), h.Role("status")], ["Preparing metadata…"])] : []),
+        modes.tasks !== true ? null : h.div([h.Class("thread__actions")], [
           ...(canPause ? [h.button([
             h.Class("button button--compact"), h.Type("button"),
             h.Disabled(busy || model.dirty || model.loadState === "loading"),
@@ -245,10 +246,10 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
       ] : []),
       h.div([h.Class("thread__chat-controls")], [
         ...chatTabs({
-          id: thread.chatId, options: chatOptions, busy, canCreate: thread.loadState === "ready", creating: thread.creatingChat,
+          id: thread.chatId, options: chatOptions, busy, canCreate: taskAgents() && thread.loadState === "ready", creating: thread.creatingChat,
           label: "Task chats", onCreate: Message.ClickedNewTaskChat(), onSelect: (id) => Message.SelectedTaskChat({ id }),
         }, h),
-        ...(thread.chatId === null ? [] : [titleButton("chat", chatLabels.get(thread.chatId) ?? "")]),
+        ...(!taskAgents() || thread.chatId === null ? [] : [titleButton("chat", chatLabels.get(thread.chatId) ?? "")]),
         ...(titleEditor === null ? [] : [
           h.form([h.Class("thread__title-editor"), h.OnSubmit(Message.SubmittedTitleChange({ regenerate: false }))], [
             h.input([
@@ -320,7 +321,7 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ...(turnHint === "" ? [] : [h.p([h.Class("thread__hint"), h.Role("status")], [turnHint])]),
       ],
     }, h),
-    ...(thread.loadState !== "ready" ? [] : [h.div([h.Class("thread__usage-bar")], [
+    ...(!modes.agents || thread.loadState !== "ready" ? [] : [h.div([h.Class("thread__usage-bar")], [
       chatUsageView(thread, model.settings, h),
       providerUsageView(model, "chat", effectiveComposerModel(model.settings, "chat", thread.model), h),
     ])]),

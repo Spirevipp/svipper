@@ -1,3 +1,4 @@
+import { improveAgents } from "./access"
 import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Subscription } from "foldkit"
@@ -57,14 +58,14 @@ export const QueueImprovement = Command.define("QueueImprovement", {
 
 export const improveSubscriptions = Subscription.make<Model, Message>()((entry) => ({
   improveHistory: entry({ visible: Schema.Boolean }, {
-    modelToDependencies: (model) => ({ visible: model.page === "improve" }),
+    modelToDependencies: (model) => ({ visible: improveAgents() && model.page === "improve" }),
     dependenciesToStream: ({ visible }) => visible
       ? Stream.tick("2 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshImprove))
       : Stream.empty,
   }),
   usage: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, improve }) => ({
-      active: page === "improve" && improve.selected !== null && improve.requests.some(
+      active: improveAgents() && page === "improve" && improve.selected !== null && improve.requests.some(
         ({ chatId, status }) => chatId === improve.selected?.chatId && status === "running",
       ),
     }),

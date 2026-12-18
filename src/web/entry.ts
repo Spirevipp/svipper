@@ -1,3 +1,4 @@
+import { startWithFeatures } from "./access"
 import { BrowserKeyValueStore } from "@effect/platform-browser"
 import { Effect } from "effect"
 import { Runtime, Subscription } from "foldkit"
@@ -27,4 +28,4 @@ const application = Runtime.makeApplication({
   devTools: { Message },
 })
 
-Runtime.run(application, { flags: flags.pipe(Effect.provide(BrowserKeyValueStore.layerLocalStorage)) })
+void startWithFeatures(() => Runtime.run(application, { flags: flags.pipe(Effect.provide(BrowserKeyValueStore.layerLocalStorage)) }))

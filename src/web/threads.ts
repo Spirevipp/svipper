@@ -1,3 +1,4 @@
+import { taskAgents } from "./access"
 import { Effect, Schema, Stream } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Command, Render, Subscription } from "foldkit"
@@ -224,13 +225,13 @@ export const FocusChatDraft = Command.define("FocusChatDraft", {
 
 export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => ({
   taskQueue: entry({ active: Schema.Boolean }, {
-    modelToDependencies: ({ page }) => ({ active: page === "tasks" }),
+    modelToDependencies: ({ page }) => ({ active: taskAgents() && page === "tasks" }),
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("2 seconds").pipe(Stream.drop(1), Stream.map(Message.PollTaskQueue)) : Stream.empty,
   }),
   taskMetadata: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread, tasks, loadState }) => ({
-      active: (page === "graph" || page === "tasks") && thread === null && loadState === "ready"
+      active: taskAgents() && (page === "graph" || page === "tasks") && thread === null && loadState === "ready"
         && tasks.some(({ metadataPending }) => metadataPending === true),
     }),
     dependenciesToStream: ({ active }) => active
@@ -239,7 +240,7 @@ export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => 
   }),
   chatPoll: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread }) => ({
-      active: page === "tasks" && thread?.loadState === "ready" &&
+      active: taskAgents() && page === "tasks" && thread?.loadState === "ready" &&
         (thread.metadataPending === true || thread.turnState === "queued" || thread.turnState === "running"),
     }),
     dependenciesToStream: ({ active }) => active
@@ -248,7 +249,7 @@ export const chatSubscriptions = Subscription.make<Model, Message>()((entry) => 
   }),
   chatUsage: entry({ active: Schema.Boolean }, {
     modelToDependencies: ({ page, thread }) => ({
-      active: page === "tasks" && thread?.turnState === "running",
+      active: taskAgents() && page === "tasks" && thread?.turnState === "running",
     }),
     dependenciesToStream: ({ active }) => active
       ? Stream.tick("8 seconds").pipe(Stream.drop(1), Stream.map(Message.RefreshChatUsage)) : Stream.empty,

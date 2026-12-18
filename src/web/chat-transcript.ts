@@ -1,3 +1,4 @@
+import { modes } from "./access"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Subscription } from "foldkit"
 
@@ -6,6 +7,7 @@ import { Message, type Model } from "./model"
 import { BrowserApi } from "./services"
 
 const target = (model: Model) => {
+  if (!modes.agents) return null
   const { thread, improve, page } = model
   if (page === "tasks" && thread?.loadState === "ready" && thread.chatId !== null) {
     return { kind: "task" as const, chatId: thread.chatId, active: thread.turnState === "running" || thread.turnState === "queued" }

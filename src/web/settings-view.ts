@@ -1,3 +1,4 @@
+import { modes, sectionEnabled, setupEnabled } from "./access"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { composerModelAvailable } from "./chat-composer"
@@ -45,9 +46,9 @@ const sections = {
 
 const sectionLayout = (app: Model, h: HtmlBuilder<Message>): Html => {
   const selected = app.settingsSection
-  const visible = selected === "all" ? SettingsSection.literals.filter((section) => section !== "all") : [selected]
+  const visible = selected === "all" ? SettingsSection.literals.filter((section) => section !== "all").filter(sectionEnabled) : [selected]
   return h.div([h.Class("settings__layout")], [
-    h.nav([h.Class("panel settings__sidebar"), h.AriaLabel("Settings sections")], SettingsSection.literals.map((section) =>
+    h.nav([h.Class("panel settings__sidebar"), h.AriaLabel("Settings sections")], SettingsSection.literals.filter(sectionEnabled).map((section) =>
       h.button([
         h.Key(section), h.Type("button"), h.Class("settings__section-button"), h.AriaControls("settings-panels"),
         ...(selected === section ? [h.AriaCurrent("true")] : []),
@@ -109,10 +110,10 @@ export const settingsView = (app: Model, h: HtmlBuilder<Message>): Html => {
     h.div([h.Class("workspace__heading")], [
       h.div([], [
         h.h1([h.Class("workspace__title")], ["Settings"]),
-        h.p([h.Class("workspace__description")], ["Projects, OpenCode connections, and model defaults."]),
+        h.p([h.Class("workspace__description")], [modes.agents ? "Projects, OpenCode connections, and model defaults." : "Instance settings and appearance."]),
       ]),
-      h.div([h.Class("settings__actions")], [
-        h.button([h.Class("button"), h.Type("button"), h.OnClick(Message.OpenedSetup())], ["Start setup"]),
+      !modes.agents ? null : h.div([h.Class("settings__actions")], [
+        setupEnabled() ? h.button([h.Class("button"), h.Type("button"), h.OnClick(Message.OpenedSetup())], ["Start setup"]) : null,
         h.button([
           h.Class("button"), h.Type("button"), h.Disabled(model.busy), h.OnClick(emit(SettingsMessage.Refresh())),
         ], [model.busy && model.data === null ? "Loading…" : "Refresh"]),
