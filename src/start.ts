@@ -2,6 +2,9 @@ import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { Cause, Effect, Exit, FileSystem, Path, Runtime } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
+import { configuredInstance } from "./feature-config"
+import { canRun } from "./features"
+
 const exited = (name: string, child: ChildProcessSpawner.ChildProcessHandle) => child.exitCode.pipe(
   Effect.flatMap((code) => Effect.fail(new Error(`Svipper ${name} exited (code ${code}).`))),
 )
@@ -11,6 +14,7 @@ const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const root = path.resolve(import.meta.dir, "..")
+  const { features } = yield* configuredInstance(root)
   const handoff = yield* fs.makeTempDirectoryScoped({ prefix: "svipper-start-" })
   const readyFile = path.join(handoff, "web-ready")
   const dev = Bun.argv.includes("--dev")
@@ -36,7 +40,7 @@ const program = Effect.gen(function*() {
   }).pipe(Effect.timeout("30 seconds"))
   yield* Effect.raceFirst(waitForWeb, exited("web server", web))
 
-  yield* spawner.spawn(ChildProcess.make(process.execPath, ["src/improve-worker.ts"], childOptions)).pipe(
+  if (canRun(features.modes, "improve")) yield* spawner.spawn(ChildProcess.make(process.execPath, ["src/improve-worker.ts"], childOptions)).pipe(
     Effect.flatMap((worker) => exited("Improve worker", worker)),
     Effect.catch((error) => Effect.logError("Restart Svipper to start the Improve worker again.", error)),
     // Interrupt the worker monitor before its scope sends the shutdown signal to the child.

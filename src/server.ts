@@ -4,7 +4,8 @@ import { SecureRandom } from "effect/crypto"
 import { HttpRouter, HttpServer, HttpServerResponse, HttpStaticServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
-import { agentQueueLayer } from "./agent-queue"
+import { featureGuard, featureRoute } from "./feature-http"
+import { agentQueueFor } from "./agent-queue"
 import { Api } from "./api"
 import { chatTurnStoreLayer } from "./chat-turn-store"
 import { chatUsageLayer } from "./chat-usage"
@@ -13,15 +14,16 @@ import { configuredDatabaseLayer, storageStatusLayer } from "./db"
 import { DevelopmentServer } from "./development-server"
 import { httpHandlers, ideaHandlers } from "./http-handlers"
 import { improvementStoreLayer } from "./improvements"
-import { readInstanceConfig } from "./instance-config"
+import { configuredInstance } from "./feature-config"
+import { canRun } from "./features"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
-import { openCodeHostLayer } from "./opencode-host"
+import { disabledOpenCode, openCodeHostLayer } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
 import { providerSettingsStoreLayer } from "./provider-settings"
 import { projectsLayer } from "./projects"
 import { runChatWorker } from "./run-chat"
 import { runMetadataWorker } from "./run-metadata"
-import { taskStoreLayer } from "./task-store"
+import { taskStoreFor } from "./task-store"
 import { tokenUsageStoreLayer } from "./token-usage"
 
 const hostname = "127.0.0.1"
@@ -31,7 +33,7 @@ const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
-  const { stateDir } = yield* readInstanceConfig(root)
+  const { stateDir, features } = yield* configuredInstance(root)
   const dist = path.join(root, "dist")
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(development ? 5173 : 3000))
 
@@ -40,7 +42,8 @@ const program = Effect.gen(function*() {
   }
 
   const stores = Layer.mergeAll(
-    storageStatusLayer, taskStoreLayer, agentQueueLayer, improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer,
+    storageStatusLayer, taskStoreFor(features.modes.agents === true), agentQueueFor(features.modes.improve === true),
+    improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer,
     chatTurnStoreLayer, tokenUsageStoreLayer,
   )
     .pipe(
@@ -48,18 +51,20 @@ const program = Effect.gen(function*() {
       Layer.provide(Layer.succeed(CompletionNotification, notifyCompletion)),
       Layer.provide(SecureRandom.layerWebCrypto),
     )
-  const openCode = openCodeHostLayer(stateDir, true).pipe(Layer.provide(stores))
+  const openCode = features.modes.agents ? openCodeHostLayer(stateDir, true).pipe(Layer.provide(stores)) : disabledOpenCode
   const settings = openCodeSettingsLayer(root).pipe(Layer.provide(openCode))
   const chatUsage = chatUsageLayer(root).pipe(Layer.provide([stores, openCode]))
-  const chats = Layer.effectDiscard(Effect.all([
+  const chats = !canRun(features.modes, "tasks") ? Layer.empty : Layer.effectDiscard(Effect.all([
     Effect.forkScoped(runChatWorker(root, stateDir)), Effect.forkScoped(runMetadataWorker(root, "tasks")),
   ])).pipe(Layer.provide([stores, openCode]))
   const api = HttpApiBuilder.layer(Api, { openapiPath: "/api/openapi.json" }).pipe(
+    Layer.provide(featureGuard(features.modes)),
     Layer.provide([httpHandlers, ideaHandlers(stateDir)]),
     Layer.provide([stores, settings, chatUsage, chats, projectsLayer(root)]),
   )
-  const routes = development ? api : Layer.mergeAll(
-    api,
+  const appRoutes = Layer.mergeAll(api, featureRoute(features))
+  const routes = development ? appRoutes : Layer.mergeAll(
+    appRoutes,
     HttpRouter.add("GET", "/api", HttpServerResponse.empty({ status: 404 })),
     HttpRouter.add("GET", "/api/*", HttpServerResponse.empty({ status: 404 })),
     HttpStaticServer.layer({ root: dist, spa: true }),

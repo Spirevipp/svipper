@@ -7,7 +7,7 @@ import { cp, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { agentQueueLayer } from "./agent-queue"
+import { agentQueueFor, agentQueueLayer } from "./agent-queue"
 import {
   AgentRunManagedByImprove, ImprovementAlreadySubmitted, ImprovementControlConflict,
   ImprovementNotFailed, ImprovementNotFound, ImprovementOrderConflict,
@@ -390,4 +390,16 @@ test("the Improve migration retains the separate sessions and results of earlier
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+test("paused Improve jobs remain intact without blocking eligible external work", async () => {
+  await withDatabase(Effect.gen(function*() {
+    const store = yield* ImprovementStore
+    const request = yield* store.enqueue({ requestId: crypto.randomUUID(), prompt: "Deferred job" })
+    const queue = Context.get(yield* Layer.build(agentQueueFor(false)), AgentQueue)
+    const external = yield* queue.enqueue("BUILD")
+    expect(yield* queue.list).toEqual([external])
+    expect((yield* queue.claim("BUILD"))?.id).toBe(external.id)
+    expect(yield* store.list).toMatchObject([{ id: request.id, status: "queued" }])
+  }).pipe(Effect.scoped))
 })

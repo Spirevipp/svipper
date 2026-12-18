@@ -351,6 +351,7 @@ const saveTask = (
   input: TaskInput,
   newId: Effect.Effect<string>,
   edit?: { readonly id: string; readonly revision: number },
+  agents = true,
 ) => db.transaction((tx) => Effect.gen(function*() {
   const id = edit?.id ?? (yield* newId)
   const now = yield* Clock.currentTimeMillis
@@ -400,7 +401,7 @@ const saveTask = (
     yield* insertInitialChat(tx, row)
   } else {
     if (beforeEdit?.title !== input.title) yield* keepManualTaskTitle(tx, id)
-    if (completed) {
+    if (completed && agents) {
       yield* queueMetadata(tx, { kind: "task_summary", taskId: id }, true)
     }
     yield* tx.delete(taskTags).where(eq(taskTags.taskId, id))
@@ -433,7 +434,7 @@ const removeTask = (db: EffectSQLiteBunDatabase, id: string, revision: number) =
     yield* tx.delete(tasks).where(eq(tasks.id, id))
   }))
 
-export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
+export const taskStoreFor = (agents: boolean) => Layer.effect(TaskStore, Effect.gen(function*() {
   const db = yield* Database
   const notify = yield* CompletionNotification
   const random = yield* SecureRandom.SecureRandom
@@ -445,7 +446,7 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     create: (input) => mapStorageError(saveTask(db, input, newId)).pipe(
       Effect.catchTag("TaskNotFound", Effect.die), Effect.map(({ task }) => task),
     ),
-    update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit)).pipe(
+    update: (input, edit) => mapStorageError(saveTask(db, input, newId, edit, agents)).pipe(
       Effect.tap(({ completed }) => completed ? notify("A task was marked complete.") : Effect.void),
       Effect.map(({ task }) => task),
     ),
@@ -469,3 +470,5 @@ export const taskStoreLayer = Layer.effect(TaskStore, Effect.gen(function*() {
     changeChatQueue: (id, chatId, change) => mapStorageError(changeChatQueue(db, id, chatId, change)),
   })
 }))
+
+export const taskStoreLayer = taskStoreFor(true)

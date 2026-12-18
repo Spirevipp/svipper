@@ -14,8 +14,11 @@ export const nextAgentRunPosition = sql`(select coalesce(max(${agentRunPosition}
 
 const runFields = { id: agentRuns.id, kind: agentRuns.kind, status: agentRuns.status }
 
-const listAgentRuns = (db: EffectSQLiteBunDatabase) =>
-  db.select(runFields).from(agentRuns).orderBy(asc(agentRuns.id))
+const externalOnly = (db: Pick<EffectSQLiteBunDatabase, "select">) =>
+  notExists(db.select({ id: improvements.id }).from(improvements).where(eq(improvements.id, agentRuns.id)))
+
+const listAgentRuns = (db: EffectSQLiteBunDatabase, includeImprove: boolean) =>
+  db.select(runFields).from(agentRuns).where(includeImprove ? undefined : externalOnly(db)).orderBy(asc(agentRuns.id))
 
 const enqueueAgentRun = Effect.fn("enqueueAgentRun")(function*(db: EffectSQLiteBunDatabase, kind: AgentRunKind) {
   const run = yield* db.insert(agentRuns).values({ kind, position: nextAgentRunPosition }).returning(runFields).get()
@@ -27,13 +30,14 @@ export const claimAgentRun = Effect.fn("claimAgentRun")(function*(
   db: Pick<EffectSQLiteBunDatabase, "select" | "update">,
   kind: AgentRunKind,
   owner: "external" | "improve" = "external",
+  includeImprove = true,
 ) {
   const next = db.select({ id: agentRuns.id }).from(agentRuns)
-    .where(and(eq(agentRuns.kind, kind), eq(agentRuns.status, "queued")))
+    .where(and(eq(agentRuns.kind, kind), eq(agentRuns.status, "queued"), includeImprove ? undefined : externalOnly(db)))
     .orderBy(asc(agentRunPosition), asc(agentRuns.id)).limit(1)
   const buildSlotAvailable = kind === "BUILD" ? notExists(
     db.select({ id: agentRuns.id }).from(agentRuns)
-      .where(and(eq(agentRuns.kind, "BUILD"), eq(agentRuns.status, "running"))),
+      .where(and(eq(agentRuns.kind, "BUILD"), eq(agentRuns.status, "running"), includeImprove ? undefined : externalOnly(db))),
   ) : undefined
   const improveRequest = db.select({ id: improvements.id }).from(improvements)
     .where(eq(improvements.id, next))
@@ -60,16 +64,18 @@ const completeAgentRun = (db: EffectSQLiteBunDatabase, id: number) =>
     return { run: { ...run, status: "done" as const }, completed: true }
   }))
 
-export const agentQueueLayer = Layer.effect(AgentQueue, Effect.gen(function*() {
+export const agentQueueFor = (includeImprove: boolean) => Layer.effect(AgentQueue, Effect.gen(function*() {
   const db = yield* Database
   const notify = yield* CompletionNotification
   return AgentQueue.of({
-    list: mapStorageError(listAgentRuns(db)),
+    list: mapStorageError(listAgentRuns(db, includeImprove)),
     enqueue: (kind) => mapStorageError(enqueueAgentRun(db, kind)),
-    claim: (kind) => mapStorageError(claimAgentRun(db, kind)),
+    claim: (kind) => mapStorageError(claimAgentRun(db, kind, "external", includeImprove)),
     complete: (id) => mapStorageError(completeAgentRun(db, id)).pipe(
       Effect.tap(({ run, completed }) => completed ? notify(`Agent run #${run.id} finished.`) : Effect.void),
       Effect.map(({ run }) => run),
     ),
   })
 }))
+
+export const agentQueueLayer = agentQueueFor(true)

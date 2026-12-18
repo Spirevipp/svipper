@@ -458,6 +458,9 @@ const locationClient = (client: OpenCode.Interface, directory: string, databaseP
   }
 }
 
+const unavailable = () => Effect.fail(new OpenCodeError({ cause: "Agents are disabled" }))
+export const disabledOpenCode = Layer.succeed(OpenCodeHost, { open: unavailable, shared: unavailable })
+
 export const openCodeHostLayer = (stateDir: string, recoverUsage = false) => Layer.effect(
   OpenCodeHost,
   Effect.gen(function*() {

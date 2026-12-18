@@ -5,7 +5,8 @@ import { SecureRandom } from "effect/crypto"
 import { CompletionNotification, notifyCompletion } from "./completion-notification"
 import { configuredDatabaseLayer } from "./db"
 import { improvementStoreLayer } from "./improvements"
-import { readInstanceConfig } from "./instance-config"
+import { configuredInstance } from "./feature-config"
+import { canRun } from "./features"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { openCodeHostLayer } from "./opencode-host"
 import { providerSettingsStoreLayer } from "./provider-settings"
@@ -17,7 +18,8 @@ import { runWorker } from "./worker"
 const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
-  const { stateDir } = yield* readInstanceConfig(root)
+  const { stateDir, features } = yield* configuredInstance(root)
+  if (!canRun(features.modes, "improve")) return
   const stores = Layer.mergeAll(improvementStoreLayer, openCodeDefaultsStoreLayer, providerSettingsStoreLayer, tokenUsageStoreLayer)
     .pipe(
       Layer.provideMerge(configuredDatabaseLayer(root, stateDir)),
