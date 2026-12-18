@@ -14,6 +14,7 @@ import { providerUsageSubscriptions } from "./provider-usage"
 import { chatSubscriptions } from "./threads"
 import { themeSubscriptions } from "./theme"
 import "./style.css"
+import "./home.css"
 import "./help.css"
 
 const application = Runtime.makeApplication({

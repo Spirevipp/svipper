@@ -8,11 +8,13 @@ import { graphTaskCardContents, graphTaskCardId } from "./graph-card"
 import { EnableGraphNavigation } from "./graph-navigation"
 import { graphTaskPreview, graphTaskPreviewId } from "./graph-preview"
 import { helpButton, helpPanel } from "./help"
+import { homeView } from "./home"
+import { directory, svipperPages, workspaces } from "./workspaces"
 import { pageHelp } from "./page-help"
 import { ideasView } from "./ideas-view"
 import { improveView } from "./improve-view"
 import { hoverDropdown } from "./hover-dropdown"
-import { Message, Page, type Draft, type Model } from "./model"
+import { Message, type Draft, type Model } from "./model"
 import { searchSelect } from "./search-select"
 import { settingsView } from "./settings-view"
 import { providerUsageView } from "./provider-usage-view"
@@ -305,34 +307,11 @@ const taskGraphView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
 }
 
-const pages = {
-  ideas: {
-    label: "Ideas",
-    icon: "M9 18h6m-5 3h4m-5-5c0-2-3-3-3-7a6 6 0 1 1 12 0c0 4-3 5-3 7M2 8h1m18 0h1",
-  },
-  new: { label: "New", icon: "M12 5v14M5 12h14" },
-  tasks: {
-    label: "Tasks",
-    icon: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 8h18m-9 0v12m-5-8h1m-1 4h1m8-4h1",
-  },
-  graph: {
-    label: "Graph",
-    icon: "M12 9v4m-7 3v-3h14v3M12 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM5 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Zm14 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Z",
-  },
-  improve: {
-    label: "Improve",
-    icon: "M9 6q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6Zm10-3q0 3 3 3-3 0-3 3 0-3-3-3 3 0 3-3Zm-1 13q0 2.5 2.5 2.5-2.5 0-2.5 2.5 0-2.5-2.5-2.5 2.5 0 2.5-2.5Z",
-  },
-  settings: {
-    label: "Settings",
-    icon: "M10.5 2h3l.6 2.5 1.8.8L18.2 4l2.1 2.1-1.3 2.3.7 1.8 2.3.3v3l-2.3.3-.7 1.8 1.3 2.3-2.1 2.1-2.3-1.3-1.8.8-.6 2.5h-3l-.6-2.5-1.8-.8L5.8 20l-2.1-2.1L5 15.6l-.7-1.8L2 13.5v-3l2.3-.3L5 8.4 3.7 6.1 5.8 4l2.3 1.3 1.8-.8L10.5 2ZM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6Z",
-  },
-} as const
-
 const navSectionStarts = new Set<Model["page"]>(["new", "improve", "settings"])
 
 const pageView = (model: Model, h: HtmlBuilder<Message>): Html => {
   switch (model.page) {
+    case "home": return homeView(model, h)
     case "graph": return taskGraphView(model, h)
     case "new": return newThreadView(model, h)
     case "ideas": return ideasView(model, h)
@@ -375,11 +354,12 @@ const themeToggle = (model: Model, h: HtmlBuilder<Message>): Html => {
 export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   const scheme = activeTheme(model)
   const settings = model.settings.data
+  const pageLabel = model.page === "home" ? "Home" : workspaces[model.page].label
   const openedTitle = model.page === "tasks" ? model.tasks.find(({ id }) => id === model.thread?.taskId)?.title
     : model.page === "improve" ? model.improve.tasks.find(({ id }) => id === model.improve.selected?.taskId)?.title
       : model.page === "ideas" ? model.ideas.data?.ideas.find(({ id }) => id === model.ideas.selected)?.title : undefined
   return {
-    title: `${openedTitle ?? pages[model.page].label} · Svipper`,
+    title: `${openedTitle ?? pageLabel} · ${directory.name}`,
     body: h.div([
       h.Class([
         "app",
@@ -392,19 +372,22 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
       h.header([h.Class("app__header")], [
         h.div([h.Class("app__header-inner")], [
           h.div([h.Class("app__identity")], [
-            h.span([h.Class("app__brand")], ["Svipper"]),
+            h.a([
+              h.Class("app__brand"), h.Href("/"), h.DataAttribute("workspace-link", ""), h.Title("Home"),
+              ...(model.page === "home" ? [h.AriaCurrent("page")] : []),
+            ], [directory.name]),
             modes.agents ? providerUsageView(model, "header", settings?.defaults.model ?? settings?.catalog.defaultModel ?? null, h) : null,
           ]),
           h.div([h.Class("app__header-controls")], [
-            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], Page.literals.filter(pageEnabled).flatMap((page) => [
-              ...(navSectionStarts.has(page) ? [h.span([
+            h.nav([h.Class("app__nav"), h.AriaLabel("Svipper views"), h.OnMount(TrackTabIndicator())], svipperPages.filter(pageEnabled).flatMap((page, index) => [
+              ...(index > 0 && navSectionStarts.has(page) ? [h.span([
                 h.Key(`separator-${page}`), h.Class("app__nav-separator"), h.AriaHidden(true),
               ], [])] : []),
               h.button([
                 h.Key(page),
                 h.Class("app__tab"),
                 h.Type("button"),
-                h.AriaLabel(pages[page].label),
+                h.AriaLabel(workspaces[page].label),
                 h.AriaPressed(String(model.page === page)),
                 h.OnClick(Message.SelectedPage({ page })),
               ], [
@@ -413,11 +396,11 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
                   h.AriaHidden(true),
                   h.Xmlns("http://www.w3.org/2000/svg"),
                   h.ViewBox("0 0 24 24"),
-                ], [h.path([h.D(pages[page].icon)])]),
-                h.span([h.Class("app__tab-label")], [pages[page].label]),
+                ], [h.path([h.D(workspaces[page].icon)])]),
+                h.span([h.Class("app__tab-label")], [workspaces[page].label]),
               ]),
             ])),
-            helpButton("page-help", pages[model.page].label, h),
+            helpButton("page-help", pageLabel, h),
             helpPanel("page-help", pageHelp(model), h),
             themeToggle(model, h),
           ]),

@@ -8,6 +8,7 @@ const project = "Product & UI / Team"
 
 test("workspace and entity routes round-trip without using titles", () => {
   const routes: readonly [string, AppRoute][] = [
+    ["/", { page: "home" }],
     ["/new", { page: "new" }],
     ["/tasks", { page: "tasks", taskId: null, chatId: null }],
     [`/tasks/${taskId}`, { page: "tasks", taskId, chatId: null }],
@@ -30,7 +31,6 @@ test("workspace and entity routes round-trip without using titles", () => {
     expect(routePath(route)).toBe(path)
     expect(parseRoute(path)).toEqual(route)
   }
-  expect(parseRoute("/")).toEqual({ page: "graph", rootId: null })
 })
 
 test("entity routes reject malformed and unrecognized identifiers", () => {

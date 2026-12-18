@@ -15,6 +15,14 @@ const settings = {
 
 export function pageHelp(model: Model): HelpTopic {
   switch (model.page) {
+    case "home": return {
+      title: "Home",
+      summary: "Choose a workspace to open it. Select the application name in the header to return here.",
+      sections: [
+        ["Available tools", "This page lists the workspaces enabled on this instance. Read-only workspaces let you browse saved work."],
+        ["Shortcuts", "Bookmark a workspace or open its link in a new tab. Use the question mark in each workspace for help."],
+      ],
+    }
     case "ideas": return {
       title: "Ideas",
       summary: "Capture proposals and track their status in the selected project. Ideas are saved as project files.",

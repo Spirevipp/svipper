@@ -1,4 +1,4 @@
-import { landingPage, modes, pageEnabled, routeEnabled, sectionEnabled, setupEnabled, taskAgents } from "./access"
+import { modes, pageEnabled, routeEnabled, sectionEnabled, taskAgents } from "./access"
 import { Effect, Option, Schema } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { Command, Render, type Runtime, type Update } from "foldkit"
@@ -182,7 +182,7 @@ const RemoveTask = Command.define("RemoveTask", {
 
 export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResources> = ({ theme, systemTheme, improveModel, setupDismissed, preferredProject, chatPreferences, ideasPreferences, location }) => {
   const model: Model = {
-    theme, systemTheme, page: landingPage(), pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
+    theme, systemTheme, page: "home", pageEntrance: "initial", tasks: [], graphRootId: null, graphTaskId: null, loadState: "loading", draft: null,
     navigation: { path: location.path, position: location.position ?? 0, pending: null, error: null },
     taskList: { query: "", activity: [], expandedTaskIds: [], loadState: "loading", version: 0, overridingMessages: [], overrideError: null },
     graphTransition: { version: 0, active: false, fromRootId: null },
@@ -367,11 +367,6 @@ const openSetup = (model: Model) => ensureSettingsPageData({
   ...navigateToPage(model, "settings"), setup: { ...model.setup, step: "connections", error: null },
 })
 
-const checkFirstRun = (model: Model) =>
-  setupEnabled() && model.navigation.path === "/" && model.page === "graph" && model.pageEntrance === "initial" && model.loadState === "ready" &&
-    model.tasks.length === 0 && model.projects.data !== null && !model.setup.dismissed
-    ? openSetup(model) : { model }
-
 const openThread = (
   model: Model, id: string,
   { chatId = null, entrance = model.thread === null ? "slide" : "none" }: {
@@ -554,6 +549,7 @@ const resolveRoute = (model: Model): NavigationUpdate => {
       ...model, settingsSection: route.section, editingChatShortcut: null, chatShortcutError: null,
       setup: { ...model.setup, step: route.setupStep },
     }))
+    case "home":
     case "new": return { model: finishRoute(model) }
   }
 }
@@ -561,12 +557,12 @@ const resolveRoute = (model: Model): NavigationUpdate => {
 const activateRoute = (model: Model, path: string, position: number): NavigationUpdate => {
   const route = parseRoute(path)
   if (route !== null && !routeEnabled(route)) {
-    const fallback = route.page === "settings" ? "/settings" : "/" + landingPage()
+    const fallback = route.page === "settings" ? "/settings" : "/"
     const next = activateRoute(model, fallback, position)
     return { model: next.model, commands: [...(next.commands ?? []), WriteLocation({ path: fallback, position, replace: true })] }
   }
   const navigation = { path, position, pending: route, error: null }
-  if (route === null) return { model: { ...navigateToPage(model, landingPage()), navigation: { ...navigation, error: "This page could not be found." } } }
+  if (route === null) return { model: { ...navigateToPage(model, "home"), navigation: { ...navigation, error: "This page could not be found." } } }
   const next: Model = {
     ...navigateToPage(clearIdeaDrag(model), route.page), navigation, draft: null, error: null,
     thread: route.page === "tasks" && route.taskId !== null ? model.thread : null,
@@ -777,9 +773,8 @@ const updateModel = (model: Model, message: Message) =>
     }),
     RefreshProjectSettings: () => refreshProjects(model),
     ReceivedProjects: ({ data }) => {
-      const next = checkFirstRun({ ...model, projects: { ...model.projects, data, loading: false, error: null } })
-      const board = next.model.navigation.pending?.page === "ideas" ? { model: next.model, commands: [] } : loadIdeas(next.model)
-      return { model: board.model, commands: [...("commands" in next ? next.commands : []), ...board.commands] }
+      const next = { ...model, projects: { ...model.projects, data, loading: false, error: null } }
+      return next.navigation.pending?.page === "ideas" ? { model: next } : loadIdeas(next)
     },
     FailedProjectSettings: ({ error }) => ({
       model: { ...model, projects: { ...model.projects, loading: false, saving: false, error } },
@@ -1568,7 +1563,7 @@ const updateModel = (model: Model, message: Message) =>
       const draft = model.draft !== null && !model.dirty
         ? current === undefined ? null : taskDraft(current)
         : model.draft
-      return checkFirstRun({ ...withTasks(model, tasks), loadState: "ready", draft })
+      return { model: { ...withTasks(model, tasks), loadState: "ready", draft } }
     },
     FailedToLoadTasks: ({ background }) => background ? { model } : { model: { ...model, loadState: "failed" } },
     SavedTask: ({ task, keepEditor }) => {

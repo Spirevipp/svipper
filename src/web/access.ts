@@ -31,6 +31,7 @@ export const improveAgents = () => canRun(modes, "improve")
 export const setupEnabled = () => taskAgents() && modes["tasks.new"] && improveAgents() && modes["settings.projects"] === true
 export const pageEnabled = (page: AppRoute["page"]) => {
   switch (page) {
+    case "home":
     case "settings": return true
     case "graph": return !!modes["tasks.graph"]
     case "new": return !!modes["tasks.new"]
@@ -42,6 +43,3 @@ export const sectionEnabled = (section: typeof SettingsSection.Type) =>
 
 export const routeEnabled = (route: AppRoute) => pageEnabled(route.page) &&
   (route.page !== "settings" || (sectionEnabled(route.section) && (route.setupStep === null || setupEnabled())))
-
-const landingOrder: AppRoute["page"][] = ["graph", "tasks", "ideas", "improve"]
-export const landingPage = () => landingOrder.find(pageEnabled) ?? "settings"

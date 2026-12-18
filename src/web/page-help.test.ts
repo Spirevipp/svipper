@@ -15,7 +15,7 @@ const initial = init({
 test("help follows navigation, including focused settings and setup steps", () => {
   let model = initial
   for (const [path, title] of [
-    ["/graph", "Graph"], ["/new", "New task"], ["/tasks", "Tasks"], ["/improve", "Improve"],
+    ["/", "Home"], ["/graph", "Graph"], ["/new", "New task"], ["/tasks", "Tasks"], ["/improve", "Improve"],
     ["/settings", "Settings"], ["/settings/models", "Model defaults"], ["/settings/projects", "Projects"],
     ["/settings/setup", "Connections"], ["/settings/setup/layout", "Svipper layout"],
   ] as const) {

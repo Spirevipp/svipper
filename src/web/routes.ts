@@ -3,12 +3,13 @@ import { Schema } from "effect"
 import { ProjectName, TaskId } from "../api"
 import { IdeaId } from "../ideas-contract"
 
-export const Page = Schema.Literals(["ideas", "new", "tasks", "graph", "improve", "settings"])
+export const Page = Schema.Literals(["home", "ideas", "new", "tasks", "graph", "improve", "settings"])
 export const SettingsSection = Schema.Literals(["all", "connections", "models", "execution", "keybinds", "appearance", "projects"])
 export const SetupStep = Schema.Literals(["connections", "models", "projects", "layout"])
 export const IdeasViewMode = Schema.Literals(["list", "kanban"])
 const threadParams = { taskId: Schema.NullOr(TaskId), chatId: Schema.NullOr(TaskId) }
 export const AppRoute = Schema.Union([
+  Schema.Struct({ page: Schema.Literal("home") }),
   Schema.Struct({ page: Schema.Literal("new") }),
   Schema.Struct({ page: Schema.Literal("tasks"), ...threadParams }),
   Schema.Struct({ page: Schema.Literal("graph"), rootId: Schema.NullOr(TaskId) }),
@@ -32,7 +33,7 @@ export const parseRoute = (location: string): AppRoute | null => {
   const segments = pathname.replace(/\/$/u, "").slice(1).split("/")
   const [page, first, second, third] = segments
   switch (page) {
-    case "": return segments.length === 1 ? { page: "graph", rootId: null } : null
+    case "": return segments.length === 1 ? { page: "home" } : null
     case "new": return segments.length === 1 ? { page } : null
     case "graph": return segments.length === 1 ? { page, rootId: null }
       : segments.length === 2 && isTaskId(first) ? { page, rootId: first } : null
@@ -65,6 +66,7 @@ export const parseRoute = (location: string): AppRoute | null => {
 export const routePath = (route: AppRoute) => {
   const base = `/${route.page}`
   switch (route.page) {
+    case "home": return "/"
     case "new": return base
     case "tasks":
     case "improve":

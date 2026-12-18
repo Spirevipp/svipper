@@ -129,7 +129,7 @@ Each project value is a folder path. Relative paths are resolved from the config
 
 Choose a project in **New**. With one configured folder, Svipper selects it automatically. With an empty project list, it uses its source directory. A task stores the resolved folder when it is created so that its chats resume in the same place, and a follow-up inherits that folder unless you choose another project. Changes to configured paths apply to new tasks. If an existing task's folder moves, restore it at the saved path or start a new task in the new folder. Improve works in the Svipper source directory.
 
-On first run, or from **Settings → Start setup**, connect an OpenCode provider, choose model defaults, and add project folders. Finish setup to start a task. To integrate Svipper into your project, describe the layout you want and use **Draft Improve request** to review an editable request in Improve before queueing it. The draft shows the attached project directory. Queueing the request runs Improve from the Svipper source and grants the OpenCode session access to that project folder.
+Choose **Start setup** on Home or in Settings to connect an OpenCode provider, choose model defaults, and add project folders. Finish setup to start a task. To integrate Svipper into your project, describe the layout you want and use **Draft Improve request** to review an editable request in Improve before queueing it. The draft shows the attached project directory. Queueing the request runs Improve from the Svipper source and grants the OpenCode session access to that project folder.
 
 ### Ideas
 
@@ -162,6 +162,8 @@ Each project allocates the next number from its own files. Two branches can allo
 **Create Task** opens **New** with the Idea's project selected and a snapshot of the description and file path attached. Review the attachment and add instructions before queueing. The task and its agent chats stay local.
 
 ### Workspace links
+
+Home (`/`) lists the workspaces available on this instance. Select the application name in the header to return Home. On an empty instance with onboarding enabled, Home also offers **Start setup**.
 
 The tabs have their own paths. Use `/new`, `/tasks`, `/graph`, `/improve`, and `/settings` for their main views. Ideas uses `/ideas` for List and `/ideas/kanban` for Kanban.
 
