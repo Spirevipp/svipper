@@ -70,6 +70,48 @@ Use `SVIPPER_CONFIG_PATH` to select a JSON file or another config directory. A d
 
 Restart the web server and Improve worker together after changing paths. A standalone worker needs the same config and environment as the web server. The existing `SVIPPER_DB_PATH` override applies specifically to `svipper.sqlite`.
 
+## Instance features
+
+Use `featureProfile` in the instance configuration or set `SVIPPER_FEATURE_PROFILE`. Restart the entire instance and reload existing browser tabs after a change. Use the same configuration and environment for any standalone worker.
+
+| Profile | Behaviour |
+| --- | --- |
+| `custom` (default) | Read the sparse `features` object. Omitted features are enabled. |
+| `full` | Enable everything and ignore the custom list. |
+| `viewer` | Browse Ideas, Tasks, Graph, Improve and project settings in read-only mode. Agents are off. |
+
+Select the profile in the environment, then the local override, then the base file, in descending priority. In `custom`, merge individual keys from `svipper.json` and `svipper-override.json`, with local values taking precedence. **Named presets ignore both files' custom lists.** Individual environment variables override every profile. A disabled parent always disables its children.
+
+For example, keep manual task editing, make Ideas read-only, and disable Graph, Improve and OpenCode.
+
+```json
+{
+  "featureProfile": "custom",
+  "features": {
+    "agents": false,
+    "ideas": "readonly",
+    "tasks": { "graph": false },
+    "improve": false
+  }
+}
+```
+
+| Feature | Environment override | Effect of disabling |
+| --- | --- | --- |
+| `agents` | `SVIPPER_FEATURE_AGENTS` | Stop OpenCode, provider setup, agent queues and workers. Keep manual editing and locally saved history. |
+| `ideas` | `SVIPPER_FEATURE_IDEAS` | Remove Ideas and its API. |
+| `tasks` | `SVIPPER_FEATURE_TASKS` | Remove Tasks, Graph, New and their APIs. |
+| `tasks.graph` | `SVIPPER_FEATURE_TASKS_GRAPH` | Remove the graph view. |
+| `tasks.new` | `SVIPPER_FEATURE_TASKS_NEW` | Remove the New composer, follow-ups and new thread submissions. |
+| `improve` | `SVIPPER_FEATURE_IMPROVE` | Remove Improve and pause its worker. |
+| `settings.projects` | `SVIPPER_FEATURE_SETTINGS_PROJECTS` | Hide project administration and block edits. Ideas and New can still read the project list when enabled. |
+
+Use nested objects for dotted keys. Values are `true` or `false`. Ideas, Tasks, Improve and project settings also support `"readonly"`. Read-only Tasks includes Graph and disables New. A parent value can be set separately from child entries through another config layer. For example, use `SVIPPER_FEATURE_TASKS=readonly` with the JSON above. Invalid profiles, keys or values stop startup.
+
+Check `GET /api/features` for the active profile and resolved modes. Disabled routes fall back to an enabled workspace. Disabled feature APIs return 404 and restricted actions return 403. Agents being off also prevents loading live transcripts from OpenCode. Pending jobs remain in storage and normal recovery resumes when enabled again.
+
+This policy applies to the entire instance. Read-only mode protects application records and allows internal cache updates. Independently enabled agents and tools can still modify files within their own permissions. Control network access separately.
+
 ## Project folders and setup
 
 Svipper can live in your project or in a separate checkout. Choose how to track and update its source using your project's Git workflow. Configure named folders in `svipper.json`:
