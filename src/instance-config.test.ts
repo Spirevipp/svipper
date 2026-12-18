@@ -5,6 +5,27 @@ import { ConfigProvider, Effect, FileSystem, Path } from "effect"
 import { readInstanceConfig } from "./instance-config"
 import { projectPermissionResource, Projects, projectsLayer } from "./projects"
 
+test("only local overrides select bind addresses and invalid lists fail closed", async () => {
+  await Effect.runPromise(Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "svipper-bind-" })
+    const read = readInstanceConfig(root).pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: {} })),
+    )
+    const override = (settings: unknown) => fs.writeFileString(root + "/svipper-override.json", JSON.stringify(settings))
+    yield* fs.writeFileString(root + "/svipper.json", '{"bindInterface":"0.0.0.0"}')
+    expect((yield* read).bindInterfaces).toEqual(["127.0.0.1"])
+    yield* override({ bindInterface: "0.0.0.0" })
+    expect((yield* read).bindInterfaces).toEqual(["0.0.0.0"])
+    yield* override({ bindInterface: ["127.0.0.1", "10.0.0.8", "10.0.0.8"] })
+    expect((yield* read).bindInterfaces).toEqual(["127.0.0.1", "10.0.0.8"])
+    for (const bindInterface of [[], null, "10.0.0.0/24", "999.2.3.4", ["10.0.0.1", ""], ["0.0.0.0", "127.0.0.1"]]) {
+      yield* override({ bindInterface })
+      expect(String(yield* Effect.flip(read))).toContain("svipper-override.json")
+    }
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+})
+
 test("state and Ideas settings follow file and environment override precedence", async () => {
   await Effect.runPromise(Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
@@ -58,7 +79,7 @@ test("named projects merge per key and UI saves preserve unrelated override sett
     const override = path.join(root, "svipper-override.json")
     const base = '{"projects":{"Product":"product","Hardware":"hardware","Missing":"missing"}}'
     yield* fs.writeFileString(config, base)
-    yield* fs.writeFileString(override, '{"stateDir":"state","ideasDir":"notes","features":{"tasks":"readonly"},"custom":{"keep":true},"projects":{"Product":"personal"}}')
+    yield* fs.writeFileString(override, '{"stateDir":"state","ideasDir":"notes","bindInterface":["10.0.0.8","127.0.0.1"],"features":{"tasks":"readonly"},"custom":{"keep":true},"projects":{"Product":"personal"}}')
     const run = Effect.gen(function*() {
       const projects = yield* Projects
       const { projects: entries } = yield* projects.read
@@ -80,7 +101,7 @@ test("named projects merge per key and UI saves preserve unrelated override sett
       yield* projects.save({ name: "Product", path: null })
       expect((yield* projects.resolve("Product")).directory).toBe(yield* fs.realPath(path.join(root, "product")))
       expect(JSON.parse(yield* fs.readFileString(override))).toEqual({
-        stateDir: "state", ideasDir: "notes", features: { tasks: "readonly" }, custom: { keep: true }, projects: { Tools: "hardware" },
+        stateDir: "state", ideasDir: "notes", bindInterface: ["10.0.0.8", "127.0.0.1"], features: { tasks: "readonly" }, custom: { keep: true }, projects: { Tools: "hardware" },
       })
       expect(yield* fs.readFileString(config)).toBe(base)
     })

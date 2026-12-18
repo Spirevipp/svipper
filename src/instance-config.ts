@@ -1,10 +1,12 @@
 import { Config, Effect, FileSystem, Option, Path, Schema } from "effect"
+import { isIPv4 } from "node:net"
 
 import { ProjectName, ProjectPath } from "./api"
 import { defaultIdeasDir } from "./ideas-contract"
 
 const ProjectPaths = Schema.Record(ProjectName, ProjectPath)
 const decodeConfig = Schema.decodeUnknownEffect(Schema.Struct({
+  bindInterface: Schema.optionalKey(Schema.Union([Schema.String, Schema.NonEmptyArray(Schema.String)])),
   stateDir: Schema.optionalKey(ProjectPath), ideasDir: Schema.optionalKey(ProjectPath), projects: Schema.optionalKey(ProjectPaths),
 }))
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
@@ -38,6 +40,15 @@ export const readInstanceConfig = (sourceDir: string) => Effect.gen(function*() 
   })
   const base = baseFile === overrideFile ? undefined : yield* read(baseFile, isDirectory)
   const local = yield* read(overrideFile, baseFile !== overrideFile)
+  // Only a machine-local override may enable password-free access.
+  const bind = local?.config.bindInterface ?? "127.0.0.1"
+  const bindInterfaces = [...new Set(typeof bind === "string" ? [bind] : bind)]
+  if (!bindInterfaces.every(isIPv4)) {
+    return yield* Effect.fail(new Error(`Expected IPv4 addresses for bindInterface in ${overrideFile}.`))
+  }
+  if (bindInterfaces.length > 1 && bindInterfaces.includes("0.0.0.0")) {
+    return yield* Effect.fail(new Error(`Use 0.0.0.0 alone for bindInterface in ${overrideFile}.`))
+  }
   const stateDir = Option.getOrUndefined(stateOverride) ?? local?.config.stateDir ?? base?.config.stateDir
   return {
     configDir, configFile: baseFile, overrideFile,
@@ -47,6 +58,7 @@ export const readInstanceConfig = (sourceDir: string) => Effect.gen(function*() 
     baseProjects: base?.config.projects ?? {},
     localProjects: local?.config.projects ?? {},
     environmentProjects: Option.getOrElse(projectOverrides, () => ({})),
+    bindInterfaces,
     localContents: local?.raw ?? {},
   }
 })

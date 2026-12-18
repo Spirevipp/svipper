@@ -16,6 +16,7 @@ import { httpHandlers, ideaHandlers } from "./http-handlers"
 import { improvementStoreLayer } from "./improvements"
 import { configuredInstance } from "./feature-config"
 import { canRun } from "./features"
+import { listenOnInterface, listenerUrls } from "./lan-server"
 import { openCodeDefaultsStoreLayer } from "./opencode-defaults"
 import { disabledOpenCode, openCodeHostLayer } from "./opencode-host"
 import { openCodeSettingsLayer } from "./opencode-settings"
@@ -33,7 +34,8 @@ const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dir, "..")
-  const { stateDir, features } = yield* configuredInstance(root)
+  const { stateDir, bindInterfaces, features } = yield* configuredInstance(root)
+  const shared = bindInterfaces.length > 1 || bindInterfaces[0] !== hostname
   const dist = path.join(root, "dist")
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(development ? 5173 : 3000))
 
@@ -69,19 +71,30 @@ const program = Effect.gen(function*() {
     HttpRouter.add("GET", "/api/*", HttpServerResponse.empty({ status: 404 })),
     HttpStaticServer.layer({ root: dist, spa: true }),
   )
-  const server = HttpRouter.serve(routes, { disableListenLog: development }).pipe(
+  const server = HttpRouter.serve(routes, { disableListenLog: development || shared }).pipe(
     Layer.provideMerge(BunHttpServer.layer({
       hostname,
-      port: development ? 0 : port,
+      port: development || shared ? 0 : port,
       idleTimeout: 10,
     })),
   )
   const services = yield* Layer.build(server)
 
-  if (development) {
-    const { address } = Context.get(services, HttpServer.HttpServer)
+  const { address } = Context.get(services, HttpServer.HttpServer)
+  if (!("port" in address)) return yield* Effect.die(new Error("Expected a TCP listener."))
+  const frontend = development ? yield* Effect.gen(function*() {
     const vite = yield* DevelopmentServer
-    yield* vite.start({ root, hostname, port, apiUrl: HttpServer.formatAddress(address) })
+    return yield* vite.start({ root, hostname, port: shared ? 0 : port, apiUrl: HttpServer.formatAddress(address) })
+  }) : undefined
+
+  if (shared) {
+    for (const ip of bindInterfaces) {
+      yield* Effect.acquireRelease(
+        Effect.tryPromise(() => listenOnInterface(ip, port, address.port, frontend)),
+        listener => Effect.sync(() => { listener.close() }),
+      )
+    }
+    yield* Effect.logWarning(`HTTP without authentication on ${bindInterfaces.join(", ")}\n${listenerUrls(bindInterfaces, port).join("\n")}`)
   }
 
   const readyFile = yield* Config.option(Config.String("SVIPPER_WEB_READY_FILE"))

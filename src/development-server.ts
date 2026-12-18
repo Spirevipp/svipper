@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, type Cause, type Scope } from "effect"
+import type { ViteDevServer } from "vite"
 
 export class DevelopmentServer extends Context.Service<DevelopmentServer, {
   readonly start: (options: {
@@ -6,7 +7,7 @@ export class DevelopmentServer extends Context.Service<DevelopmentServer, {
     readonly hostname: string
     readonly port: number
     readonly apiUrl: string
-  }) => Effect.Effect<void, Cause.UnknownError, Scope.Scope>
+  }) => Effect.Effect<ViteDevServer, Cause.UnknownError, Scope.Scope>
 }>()("svipper/DevelopmentServer") {
   static readonly layer = Layer.succeed(DevelopmentServer, DevelopmentServer.of({
     start: Effect.fn("DevelopmentServer.start")(function*({ root, hostname, port, apiUrl }) {
@@ -24,7 +25,8 @@ export class DevelopmentServer extends Context.Service<DevelopmentServer, {
         (server) => Effect.promise(() => server.close()),
       )
       yield* Effect.tryPromise(() => server.listen())
-      yield* Effect.sync(() => server.printUrls())
+      if (port !== 0) yield* Effect.sync(() => server.printUrls())
+      return server
     }),
   }))
 }

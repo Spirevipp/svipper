@@ -42,6 +42,23 @@ Both commands launch the web server and Improve worker. Development reloads rest
 
 Use **?** in the header for help with the current page, Settings section or setup step. Press **Escape** to close the panel.
 
+### Share Svipper on a trusted network
+
+Svipper listens on `127.0.0.1` by default. To share it, add `bindInterface` to the gitignored `svipper-override.json` beside `svipper.json` and restart. Svipper only reads this setting from the local override. For example, to share a read-only instance on localhost and a VPN address, use the following settings.
+
+```json
+{
+  "featureProfile": "viewer",
+  "bindInterface": ["127.0.0.1", "10.8.0.2"]
+}
+```
+
+Replace `10.8.0.2` with an IPv4 address assigned to this machine. A single string such as `"10.8.0.2"` binds only that address. Use `"0.0.0.0"` alone to listen on every IPv4 interface, including interfaces that connect later. Startup fails if any selected address cannot be bound.
+
+Both `bun run start` and `bun run dev` print the available IP URLs. All addresses share one instance and port. Use the IP URLs directly. Shared listeners check the destination address and port against the HTTP Host header and require a matching HTTP Origin for writes.
+
+**Anyone who can reach the port can use all enabled features over unencrypted HTTP without a password.** Depending on the [instance profile](#instance-features), this can include project files, chat history, provider settings and running agents. Restrict access through network routing and the host firewall. Remove `bindInterface` and restart to return to localhost only.
+
 ### Foldkit inspection
 
 Run `SVIPPER_DEVTOOLS=1 bun run dev` to enable Foldkit’s authenticated loopback relay for that instance. Open Svipper in a browser and use Codex from the Svipper checkout with Node.js 22.19 or later on PATH. The [project configuration](.codex/config.toml) enables nine inspection tools, including `foldkit_list_runtimes`. Model snapshots and message history can contain task and chat content. Restart without the flag to disable the relay.
