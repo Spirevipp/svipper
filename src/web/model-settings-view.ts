@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import { ModelDefaultScope, PipelineJob, type ChatModel } from "../api"
+import { improveAgents, modes, taskAgents } from "./access"
 import { activeConnectionName } from "./connections-view"
 import { Message } from "./model"
 import { searchSelect } from "./search-select"
@@ -84,22 +85,32 @@ const modelRow = ({ id, label, selection, inherited, inheritLabel, change }: Mod
 }
 
 export const modelSettingsView = (model: SettingsModel, h: HtmlBuilder<Message>): Html => {
+  const pipelineJobs = PipelineJob.literals.filter(job => {
+    if (job === "improve_title") return improveAgents()
+    return taskAgents() && (job !== "new_task" || modes["tasks.new"])
+  })
+  const scopes = ModelDefaultScope.literals.filter(scope => {
+    if (scope === "chatModel") return taskAgents()
+    if (scope === "improveModel") return improveAgents()
+    if (scope === "pipelineModel") return pipelineJobs.length > 0
+    return true
+  })
   const openCodeDefault = model.data?.catalog.defaultModel ?? null
   const overall = defaultSelection(model, "model") ?? openCodeDefault
   const pipeline = defaultSelection(model, "pipelineModel") ?? overall
   return h.section([h.Class("panel settings__models"), h.AriaLabelledBy("model-defaults-title")], [
     h.div([h.Class("panel__heading")], [h.h2([h.Class("panel__title"), h.Id("model-defaults-title")], ["Model defaults"])]),
     h.form([h.Class("settings__body settings__form"), h.OnSubmit(emit(SettingsMessage.SubmitModelSettings()))], [
-      ...ModelDefaultScope.literals.map((scope) => modelRow({
+      ...scopes.map((scope) => modelRow({
         id: `settings-default-${scope}`, label: defaultLabels[scope],
         selection: defaultSelection(model, scope),
         inherited: scope === "model" ? openCodeDefault : overall,
         inheritLabel: scope === "model" ? "Use OpenCode default" : "Use default model",
         change: (field, value) => emit(SettingsMessage.ChangedDefaultSelection({ scope, field, value })),
       }, model, h)),
-      h.details([h.Class("settings__pipeline-overrides")], [
+      !pipelineJobs.length ? null : h.details([h.Class("settings__pipeline-overrides")], [
         h.summary([h.Class("settings__pipeline-summary")], ["Pipeline step overrides"]),
-        h.div([h.Class("settings__pipeline-steps")], PipelineJob.literals.map((job) => modelRow({
+        h.div([h.Class("settings__pipeline-steps")], pipelineJobs.map((job) => modelRow({
           id: `pipeline-${job}`, label: pipelineLabels[job],
           selection: pipelineSelection(model, job),
           inherited: pipeline,
