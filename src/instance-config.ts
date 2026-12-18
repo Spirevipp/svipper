@@ -43,6 +43,7 @@ export const readInstanceConfig = (sourceDir: string) => Effect.gen(function*() 
     configDir, configFile: baseFile, overrideFile,
     stateDir: stateDir === undefined ? path.join(sourceDir, ".svipper") : path.resolve(configDir, stateDir),
     ideasDir: Option.getOrUndefined(ideasOverride) ?? local?.config.ideasDir ?? base?.config.ideasDir ?? defaultIdeasDir,
+    baseContents: base?.raw ?? {},
     baseProjects: base?.config.projects ?? {},
     localProjects: local?.config.projects ?? {},
     environmentProjects: Option.getOrElse(projectOverrides, () => ({})),
