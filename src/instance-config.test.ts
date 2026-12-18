@@ -58,7 +58,7 @@ test("named projects merge per key and UI saves preserve unrelated override sett
     const override = path.join(root, "svipper-override.json")
     const base = '{"projects":{"Product":"product","Hardware":"hardware","Missing":"missing"}}'
     yield* fs.writeFileString(config, base)
-    yield* fs.writeFileString(override, '{"stateDir":"state","ideasDir":"notes","custom":{"keep":true},"projects":{"Product":"personal"}}')
+    yield* fs.writeFileString(override, '{"stateDir":"state","ideasDir":"notes","features":{"tasks":"readonly"},"custom":{"keep":true},"projects":{"Product":"personal"}}')
     const run = Effect.gen(function*() {
       const projects = yield* Projects
       const { projects: entries } = yield* projects.read
@@ -80,7 +80,7 @@ test("named projects merge per key and UI saves preserve unrelated override sett
       yield* projects.save({ name: "Product", path: null })
       expect((yield* projects.resolve("Product")).directory).toBe(yield* fs.realPath(path.join(root, "product")))
       expect(JSON.parse(yield* fs.readFileString(override))).toEqual({
-        stateDir: "state", ideasDir: "notes", custom: { keep: true }, projects: { Tools: "hardware" },
+        stateDir: "state", ideasDir: "notes", features: { tasks: "readonly" }, custom: { keep: true }, projects: { Tools: "hardware" },
       })
       expect(yield* fs.readFileString(config)).toBe(base)
     })

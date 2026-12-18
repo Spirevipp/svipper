@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { ChatNotFound, InvalidPrerequisites, TaskConflict, TaskNotFound, type TaskInput } from "./api"
 import { databaseLayer } from "./db"
 import { TaskStore } from "./services"
-import { taskStoreLayer } from "./task-store"
+import { taskStoreFor, taskStoreLayer } from "./task-store"
 
 const migrations = join(import.meta.dir, "..", "drizzle")
 
@@ -255,4 +255,18 @@ test("migrates original chats and snapshots only saved summaries from the same t
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+})
+
+test("manual edits and completion without agents do not enqueue metadata", async () => {
+  await Effect.runPromise(Effect.gen(function*() {
+    const store = yield* TaskStore
+    const record = yield* store.create(task("Manual"))
+    const done = yield* store.update({ ...task("Edited"), status: "done" }, record)
+    expect(done.title).toBe("Edited")
+    expect(done.metadataPending).not.toBeTrue()
+  }).pipe(
+    Effect.provide(taskStoreFor(false).pipe(Layer.provide(databaseLayer(":memory:", migrations)))),
+    Effect.provide(SecureRandom.layerWebCrypto),
+    Effect.provide(BunServices.layer),
+  ))
 })

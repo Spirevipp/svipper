@@ -260,7 +260,7 @@ export const improveView = (model: Model, h: HtmlBuilder<Message>): Html => {
     )) : []),
   ]
   return chatWorkspace({
-    id: "improve", title: "Improve", listLabel: "Improvement list", groups, intake: intake(model, h), onToggleList: Message.ToggledImproveList(),
+    id: "improve", title: modes.improve === "readonly" ? "Improve · Read-only" : "Improve", listLabel: "Improvement list", groups, intake: intake(model, h), onToggleList: Message.ToggledImproveList(),
     query, searchLabel: "Search improvements", onSearch: (query) => Message.ChangedImproveSearch({ query }),
     ...(conversation === undefined ? {} : { conversation, listOpen: selected?.listOpen ?? false, slide: selected?.slide ?? false }),
   }, h)

@@ -208,8 +208,8 @@ export const init: Runtime.ApplicationInit<Model, Message, Flags, BrowserResourc
     },
   }
   const settings = ensureSettingsPageData(model)
-  const activity = modes.tasks ? refreshChatActivity(settings.model) : settings
-  const improve = modes.improve ? refreshImprovements(activity.model) : activity
+  const activity = modes.tasks ? refreshChatActivity(settings.model) : { model: settings.model, commands: [] }
+  const improve = modes.improve ? refreshImprovements(activity.model) : { model: activity.model, commands: [] }
   const initial = activateRoute(improve.model, location.path, location.position ?? 0)
   return {
     model: { ...initial.model, pageEntrance: "initial" },

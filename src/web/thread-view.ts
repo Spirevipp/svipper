@@ -213,6 +213,12 @@ export const threadView = (model: Model, thread: NonNullable<Model["thread"]>, h
         ]),
       ]),
       h.h1([h.Class("thread__title"), h.Id("thread-title")], [task.title]),
+      ...(modes.tasks === "readonly" && task.description ? [
+        h.details([h.Class("thread__context")], [
+          h.summary([h.Class("thread__context-toggle")], ["Task description"]),
+          h.p([h.Class("thread__context-content")], [task.description]),
+        ]),
+      ] : []),
       ...(task.project == null ? [] : [
         h.p([h.Class("thread__project"), h.Title(task.project.directory)], [`Project · ${task.project.name}`]),
       ]),

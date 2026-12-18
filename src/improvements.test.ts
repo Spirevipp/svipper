@@ -399,6 +399,7 @@ test("paused Improve jobs remain intact without blocking eligible external work"
     const queue = Context.get(yield* Layer.build(agentQueueFor(false)), AgentQueue)
     const external = yield* queue.enqueue("BUILD")
     expect(yield* queue.list).toEqual([external])
+    expect((yield* Effect.flip(queue.complete(request.id)))._tag).toBe("AgentRunNotFound")
     expect((yield* queue.claim("BUILD"))?.id).toBe(external.id)
     expect(yield* store.list).toMatchObject([{ id: request.id, status: "queued" }])
   }).pipe(Effect.scoped))

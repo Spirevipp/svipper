@@ -318,7 +318,7 @@ export const ideasView = (model: Model, h: HtmlBuilder<Message>): Html => {
   ])
   return h.main([h.Key("ideas"), h.Class(`app__page workspace ideas${kanban ? " ideas--kanban" : split ? " ideas--split" : ""}`), h.AriaLabel("Ideas")], [
     h.div([h.Class("ideas__toolbar")], [
-      h.h1([h.Class("workspace__title")], ["Ideas"]),
+      h.h1([h.Class("workspace__title")], [modes.ideas === "readonly" ? "Ideas · Read-only" : "Ideas"]),
       h.div([h.Class("ideas__tools")], [
         h.div([h.Class("ideas__view-picker"), h.Role("group"), h.AriaLabel("Ideas view")], IdeasPreferences.fields.view.literals.map((view) => h.button([
           h.Key(view), h.Class("button button--compact ideas__view-option"), h.Type("button"),

@@ -50,9 +50,10 @@ export const claimAgentRun = Effect.fn("claimAgentRun")(function*(
   return run ?? null
 })
 
-const completeAgentRun = (db: EffectSQLiteBunDatabase, id: number) =>
+const completeAgentRun = (db: EffectSQLiteBunDatabase, id: number, includeImprove: boolean) =>
   db.transaction((tx) => Effect.gen(function*() {
-    const run = yield* tx.select(runFields).from(agentRuns).where(eq(agentRuns.id, id)).get()
+    const run = yield* tx.select(runFields).from(agentRuns)
+      .where(and(eq(agentRuns.id, id), includeImprove ? undefined : externalOnly(tx))).get()
     if (run === undefined) return yield* new AgentRunNotFound({ id })
     if (run.status === "queued") return yield* new AgentRunNotRunning({ id })
     if (run.status === "done") return { run, completed: false }
@@ -71,7 +72,7 @@ export const agentQueueFor = (includeImprove: boolean) => Layer.effect(AgentQueu
     list: mapStorageError(listAgentRuns(db, includeImprove)),
     enqueue: (kind) => mapStorageError(enqueueAgentRun(db, kind)),
     claim: (kind) => mapStorageError(claimAgentRun(db, kind, "external", includeImprove)),
-    complete: (id) => mapStorageError(completeAgentRun(db, id)).pipe(
+    complete: (id) => mapStorageError(completeAgentRun(db, id, includeImprove)).pipe(
       Effect.tap(({ run, completed }) => completed ? notify(`Agent run #${run.id} finished.`) : Effect.void),
       Effect.map(({ run }) => run),
     ),

@@ -1,4 +1,4 @@
-import { taskAgents } from "./access"
+import { modes, taskAgents } from "./access"
 import type { Html, HtmlBuilder } from "foldkit/html"
 
 import type { Task, TaskChatActivity } from "../api"
@@ -116,7 +116,7 @@ export const tasksView = (model: Model, editor: Html | null, h: HtmlBuilder<Mess
     )) : []),
   ]
   return chatWorkspace({
-    id: "tasks", title: "Tasks", listLabel: "Task list", groups, onToggleList: Message.ToggledTaskList(),
+    id: "tasks", title: modes.tasks === "readonly" ? "Tasks · Read-only" : "Tasks", listLabel: "Task list", groups, onToggleList: Message.ToggledTaskList(),
     query, searchLabel: "Search tasks", onSearch: (query) => Message.ChangedTaskSearch({ query }),
     ...(thread === null ? {} : {
       listOpen: thread.listOpen, slide: thread.entrance === "slide", expanding: origin !== null, withDetails: editor !== null,

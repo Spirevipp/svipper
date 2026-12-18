@@ -13,7 +13,7 @@ export const projectsView = (state: Model["projects"], h: HtmlBuilder<Message>):
   const canSave = !busy && draft !== null && Schema.is(ProjectName)(draft.name.trim()) && Schema.is(ProjectPath)(draft.path.trim())
   return h.section([h.Class("panel projects"), h.AriaLabelledBy("projects-heading")], [
     h.div([h.Class("panel__heading projects__heading")], [
-      h.h2([h.Class("panel__title"), h.Id("projects-heading")], ["Projects"]),
+      h.h2([h.Class("panel__title"), h.Id("projects-heading")], [modes["settings.projects"] === "readonly" ? "Projects · Read-only" : "Projects"]),
       h.div([h.Class("settings__actions")], [
         modes["settings.projects"] !== true ? null : h.button([
           h.Class("button button--compact button--primary"), h.Type("button"), h.Id("projects-add"),
@@ -66,7 +66,7 @@ export const projectsView = (state: Model["projects"], h: HtmlBuilder<Message>):
             h.div([h.Class("projects__target")], [
               h.strong([], [project.name]),
               h.code([h.Title(project.directory)], [project.path]),
-              ...(modes["settings.projects"] !== true || project.source === "environment" ? [h.span([h.Class("projects__hint")], ["From environment"])] : []),
+              ...(project.source === "environment" ? [h.span([h.Class("projects__hint")], ["From environment"])] : []),
               ...(project.available ? [] : [h.span([h.Class("projects__hint")], ["Folder unavailable"])]),
             ]),
             h.div([h.Class("settings__actions")], [
